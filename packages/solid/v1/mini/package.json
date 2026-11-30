@@ -1,0 +1,5 @@
+{
+  "main": "../../dist/v1/cjs/mini.js",
+  "module": "../../dist/v1/esm/mini.js",
+  "types": "../../dist/v1/cjs/mini.d.ts"
+}
