@@ -16,23 +16,26 @@ function withRuntime(config: UserConfig, conditions: readonly string[]): UserCon
 }
 
 /**
- * The `./v1` build: the adapter from src/index.ts, with Solid 1's calls. Its
- * declarations re-export the main entry's, which name only what both majors
- * export, so the two entries share one set of types.
+ * The `./v1` and `./v1/mini` builds: the adapter from src/index.ts and
+ * src/mini.ts, with Solid 1's calls. Their declarations re-export the main
+ * build's, which name only what both majors export, so each pair of entries
+ * shares one set of types.
  */
 function solid1Build(config: UserConfig): UserConfig {
   const format = config.format === "cjs" ? "cjs" : "esm";
   return withRuntime(
     {
       ...config,
-      entry: ["src/index.ts"],
+      entry: ["src/index.ts", "src/mini.ts"],
       outDir: `dist/v1/${format}`,
       plugins: [
         config.plugins,
         {
           name: "lunarhue:v1-types",
           generateBundle() {
-            this.emitFile({ type: "asset", fileName: "index.d.ts", source: `export * from "../../${format}/index.js";\n` });
+            for (const name of ["index", "mini"]) {
+              this.emitFile({ type: "asset", fileName: `${name}.d.ts`, source: `export * from "../../${format}/${name}.js";\n` });
+            }
           },
         },
       ],

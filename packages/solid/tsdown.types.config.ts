@@ -1,3 +1,3 @@
 import { typesBuild } from "../../tsdown.base.ts";
 
-export default typesBuild(["index", "plugins", "text"]);
+export default typesBuild(["index", "plugins", "text", "mini"]);

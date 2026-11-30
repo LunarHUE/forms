@@ -17,7 +17,8 @@
     "dist",
     "v1",
     "plugins",
-    "text"
+    "text",
+    "mini"
   ],
   "main": "./dist/cjs/index.js",
   "module": "./dist/esm/index.js",
@@ -71,6 +72,28 @@
       "require": {
         "types": "./dist/cjs/text.d.ts",
         "default": "./dist/cjs/text.js"
+      }
+    },
+    "./mini": {
+      "@lunarhue/source": "./src/mini.ts",
+      "import": {
+        "types": "./dist/esm/mini.d.ts",
+        "default": "./dist/esm/mini.js"
+      },
+      "require": {
+        "types": "./dist/cjs/mini.d.ts",
+        "default": "./dist/cjs/mini.js"
+      }
+    },
+    "./v1/mini": {
+      "@lunarhue/source": "./src/mini.ts",
+      "import": {
+        "types": "./dist/v1/esm/mini.d.ts",
+        "default": "./dist/v1/esm/mini.js"
+      },
+      "require": {
+        "types": "./dist/v1/cjs/mini.d.ts",
+        "default": "./dist/v1/cjs/mini.js"
       }
     },
     "./package.json": "./package.json"
@@ -162,6 +185,27 @@
         "dist/esm/plugins.js": "{ history, persist, rules, rebase, bind, dirty, baselineOnSubmit }",
         "dist/esm/text.js": "{ masked }"
       }
+    },
+    {
+      "name": "solid/mini + inputProps",
+      "import": {
+        "dist/esm/mini.js": "{ createForms, createForm, inputProps }"
+      },
+      "limit": "3.5 kB"
+    },
+    {
+      "name": "solid/mini + inputProps + perField()",
+      "import": {
+        "dist/esm/mini.js": "{ createForms, createForm, inputProps, perField }"
+      },
+      "limit": "3.75 kB"
+    },
+    {
+      "name": "solid/v1/mini + inputProps",
+      "import": {
+        "dist/v1/esm/mini.js": "{ createForms, createForm, inputProps }"
+      },
+      "limit": "3.5 kB"
     }
   ]
 }

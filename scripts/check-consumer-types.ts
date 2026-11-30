@@ -130,6 +130,44 @@ export declare const signInForm: FormOf<typeof signIn>;
 export const BoundText = signInForm.TextField;
 `;
 
+// Solid's /mini: the same form as React's, through createForm, with full's refuse.
+const solidMini = `
+import { createForm, createForms, fieldValidators, observe, perField, refuse, text, transform, type FieldApi, type FormOf } from "@lunarhue/forms-solid/mini";
+import type { refuse as fromPlugins } from "@lunarhue/forms-solid/plugins";
+
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+export const oneCopy: Same<typeof fromPlugins, typeof refuse> = true;
+
+export const forms = createForms({ subscribe: perField() });
+
+export const Query = forms.fieldset<string>(
+  transform((value) => value.trimStart()),
+  text((value) => value.toUpperCase()),
+  observe((value) => console.log(value)),
+);
+
+export const search = forms.define(
+  {
+    defaultValues: { q: "", page: 1 },
+    validate: { fields: fieldValidators({ q: (value: string) => (value ? undefined : { message: "Type something." }) }) },
+    onSubmit: (value) => value.q,
+  },
+  Query.at("q"),
+);
+
+export const label = (field: FieldApi<string>) => field.text;
+
+export const filtered = forms.define((options: { readonly brand: string }) => ({ defaultValues: { q: "", brand: options.brand } }));
+export const createFiltered = () => createForm(filtered, { brand: "acme" }, { id: "filtered" });
+
+export const TextField = (_props: { readonly field: FieldApi<string>; readonly label: string }) => null;
+export const withFields = createForms({ fields: { TextField } });
+export const signIn = withFields.define({ defaultValues: { email: "" } });
+export declare const signInForm: FormOf<typeof signIn>;
+export const BoundText = signInForm.TextField;
+export const state = () => signInForm.state;
+`;
+
 const ours = (name: string) => ({ [`@lunarhue/forms-${name}`]: `packages/${name}` });
 const react = { ...ours("react"), react: "packages/react/node_modules/react", "@types/react": "packages/react/node_modules/@types/react" };
 const solid = { ...ours("solid"), "solid-js": "packages/solid/node_modules/solid-js", "@solidjs/web": "packages/solid/node_modules/@solidjs/web" };
@@ -138,6 +176,7 @@ const consumers: readonly Consumer[] = [
   { name: "react", source: plugins("react"), links: react },
   { name: "solid", source: plugins("solid"), links: solid },
   { name: "react/mini", source: reactMini, links: react },
+  { name: "solid/mini", source: solidMini, links: solid },
   {
     name: "react + schema + bind",
     source: reactSchemaBind,
