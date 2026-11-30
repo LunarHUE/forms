@@ -24,23 +24,22 @@ const sourceCondition = "@lunarhue/source";
 
 const external = /^(react|react-dom|solid-js|@solidjs\/web|valibot)(\/|$)/;
 
-// The third member names the only framework a fixture exists for. /mini is React only.
-const forms: readonly (readonly [form: string, label: string, only?: string])[] = [
+const forms: readonly (readonly [form: string, label: string])[] = [
   ["bare", "Bare form, one field bound by hand"],
   ["validator", "+ a field validator"],
   ["schema", "+ a Valibot schema"],
   ["plugins", "+ mask and rules"],
   ["registered", "Registered field component"],
-  ["registered-mini", "Registered field component on /mini", "react"],
+  ["registered-mini", "Registered field component on /mini"],
   ["arrays", "+ an array: items, add, remove, move"],
   ["everything", "Everything on"],
   ["devtools", "Bare form + devtools()"],
-  ["search", "Search box: one required field", "react"],
-  ["search-mini", "Search box on /mini", "react"],
-  ["search-mini-per-field", "Search box on /mini + perField()", "react"],
-  ["login", "Login: two fields, a Valibot schema", "react"],
-  ["login-mini", "Login on /mini", "react"],
-  ["login-mini-per-field", "Login on /mini + perField()", "react"],
+  ["search", "Search box: one required field"],
+  ["search-mini", "Search box on /mini"],
+  ["search-mini-per-field", "Search box on /mini + perField()"],
+  ["login", "Login: two fields, a Valibot schema"],
+  ["login-mini", "Login on /mini"],
+  ["login-mini-per-field", "Login on /mini + perField()"],
 ];
 
 const frameworks = [
@@ -91,10 +90,9 @@ const column = (framework: string, mode: Mode): string => `${framework} ${mode =
 const columns = frameworks.flatMap(([, name]) => modes.map((mode) => column(name, mode)));
 
 const rows: { name: string; sizes: Record<string, number> }[] = [];
-for (const [form, label, only] of forms) {
+for (const [form, label] of forms) {
   const sizes: Record<string, number> = {};
   for (const [framework, name, plugins] of frameworks) {
-    if (only && only !== framework) continue;
     for (const mode of modes) sizes[column(name, mode)] = await measure(framework, plugins(), form, mode);
   }
   rows.push({ name: label, sizes });
