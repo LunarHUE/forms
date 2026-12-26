@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { define, each, field, withFields, withRows, type FieldsetInput, type FormRows, type HeadlessForm, type KeyedRows } from "../index.js";
+import { define, each, field, withEngine, withFields, withRows, type FieldsetInput, type FormRows, type HeadlessForm, type KeyedRows } from "../index.js";
 import { cellsOf } from "../internal/form-state.js";
+import { createSubmissionEngine } from "../submission/engine.js";
 import type { DefinitionInstance } from "./definition.js";
 
 const defineRows = withRows(withFields(define));
@@ -98,6 +99,84 @@ describe("withRows", () => {
     // To the very array the form started with.
     form.reset();
     expect([at(0) === first, at(1) === second, form.field("members").get().dirty]).toEqual([true, true, false]);
+  });
+});
+
+describe("instances whose props choose the key function", () => {
+  type By = "id" | "name";
+  const swapped = [{ id: "g", name: "Ada" }, { id: "a", name: "Grace" }];
+
+  const defineBy = (onEngine: () => void, onConfig: (by: By) => void) =>
+    withRows(withFields(withEngine((hooks) => {
+      onEngine();
+      return createSubmissionEngine(hooks);
+    })))((by: By) => {
+      onConfig(by);
+      return { fields: { title: field("Lab"), members: each(member, { keyOf: (row) => row[by] }) }, defaultValues: { members: [ada, grace] } };
+    });
+
+  /** A definition that calls `during` with itself once, while the engine or the config of its first mount runs. */
+  function chosen(from: "engine" | "config", during: (definition: ReturnType<typeof defineBy>) => void) {
+    let pending = true;
+    const reenter = (at: typeof from) => {
+      if (at !== from || !pending) return;
+      pending = false;
+      during(definition);
+    };
+    const config = vi.fn<(by: By) => void>(() => { reenter("config"); });
+    const definition = defineBy(() => { reenter("engine"); }, config);
+    return { definition, config };
+  }
+
+  /** Which of the first two rows, and so which handles, each new row is. */
+  function expectMatches({ form, rows, at }: ReturnType<typeof mount>, by: By) {
+    const [first, second] = [at(0), at(1)];
+    const name = rows.field(first, "name");
+    const matched = by === "id" ? [second, first] : [first, second];
+    const value = by === "id" ? "Grace" : "Ada";
+    const write = [
+      () => { form.field("members").setValue(swapped); },
+      () => { form.reset({ values: { title: "", members: swapped.map((row) => ({ ...row })) } }); },
+    ];
+    for (const change of write) {
+      change();
+      expect([at(0) === matched[0], at(1) === matched[1]]).toEqual([true, true]);
+      expect(rows.field(first, "name")).toBe(name);
+      expect(name.get().value).toBe(value);
+      form.field("members").setValue([ada, grace]);
+      expect([at(0) === first, at(1) === second]).toEqual([true, true]);
+    }
+  }
+
+  it("each match with their own, one after the other", () => {
+    const { definition, config } = chosen("engine", () => {});
+    const [byId, byName] = [mount(definition, "id"), mount(definition, "name")];
+    definition.resolve("name");
+    expectMatches(byId, "id");
+    expectMatches(byName, "name");
+    expect(config.mock.calls).toEqual([["id"], ["name"], ["name"]]);
+  });
+
+  it.each(["engine", "config"] as const)("keep it when the %s resolves the definition during the mount", (from) => {
+    const { definition, config } = chosen(from, ({ resolve }) => { resolve("name"); });
+    expectMatches(mount(definition, "id"), "id");
+    expect(config.mock.calls).toEqual([["id"], ["name"]]);
+  });
+
+  it.each(["engine", "config"] as const)("keep it when the %s mounts another instance during the mount", (from) => {
+    const inner: ReturnType<typeof mount>[] = [];
+    const { definition, config } = chosen(from, (self) => { inner.push(mount(self, "name")); });
+    expectMatches(mount(definition, "id"), "id");
+    expect(inner).toHaveLength(1);
+    for (const form of inner) expectMatches(form, "name");
+    expect(config.mock.calls).toEqual([["id"], ["name"]]);
+  });
+
+  it.each(["engine", "config"] as const)("keep it after a mount whose %s threw", (from) => {
+    const { definition } = chosen(from, () => { throw new Error("Not now"); });
+    expect(() => mount(definition, "name")).toThrow("Not now");
+    definition.resolve("name");
+    expectMatches(mount(definition, "id"), "id");
   });
 });
 
