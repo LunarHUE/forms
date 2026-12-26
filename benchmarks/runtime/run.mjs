@@ -38,7 +38,7 @@ function buildHash() {
   const dir = dirname(entry);
   const files = readdirSync(dir, { recursive: true })
     .filter((file) => file.endsWith(".js"))
-    .toSorted();
+    .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const hash = createHash("sha256");
   for (const file of files) hash.update(`${file}\0`).update(readFileSync(join(dir, file)));
   return hash.digest("hex").slice(0, 16);
