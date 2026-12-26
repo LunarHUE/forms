@@ -45,10 +45,19 @@ beforeEach(() => {
 
 function TagInput({ rows, row, sku }: { readonly rows: KeyedRows<Tag>; readonly row: Row; readonly sku: string }) {
   const label = rows.field(row, "label");
-  const { value } = useFieldState(label);
+  const { value, dirty, touched } = useFieldState(label);
   const { value: id } = useFieldState(rows.field(row, "id"));
   useCommits(commits, `${sku} ${id}`);
-  return <input ref={useTextRef(label)} aria-label={`${sku} ${id}`} value={value} onChange={(event) => label.setValue(event.target.value)} />;
+  return (
+    <input
+      ref={useTextRef(label)}
+      aria-label={`${sku} ${id}`}
+      data-flags={`${dirty ? "dirty" : ""} ${touched ? "touched" : ""}`.trim()}
+      value={value}
+      onChange={(event) => label.setValue(event.target.value)}
+      onBlur={() => label.setTouched()}
+    />
+  );
 }
 
 function Line({ rows, row }: { readonly rows: EachRows<typeof lines>; readonly row: Row }) {
@@ -69,6 +78,7 @@ function Order() {
 
 const input = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
 const shown = () => screen.queryAllByRole<HTMLInputElement>("textbox").map((element) => `${element.getAttribute("aria-label")}: ${element.value}`);
+const flags = () => screen.queryAllByRole("textbox").map((element) => `${element.getAttribute("aria-label")}: ${element.dataset["flags"]}`);
 
 function mounted() {
   if (!form) throw new Error("No form is mounted.");
@@ -110,6 +120,24 @@ it("renders only the inner row that was edited, and only its list for a move", (
   commits.clear();
   act(() => inner.move(red, 1));
   expect([commits.get("pen"), commits.get("ink"), commits.get("ink red")]).toEqual([1, undefined, undefined]);
+});
+
+it("shows dirty and touched on the edited input alone, through moves, a removal and a reset", () => {
+  render(<Order />);
+  const { form: made, rows, pen, inner, red, blue } = mounted();
+  commits.clear();
+  fireEvent.blur(input("pen red"));
+  fireEvent.change(input("pen red"), { target: { value: "crimson" } });
+  expect(Object.fromEntries(commits)).toEqual({ "pen red": 2 });
+  act(() => rows.move(pen, 1));
+  act(() => inner.move(red, 1));
+  expect(flags()).toEqual(["ink red: ", "pen blue: ", "pen red: dirty touched"]);
+  act(() => inner.remove(blue));
+  expect(flags()).toEqual(["ink red: ", "pen red: dirty touched"]);
+  fireEvent.change(input("pen red"), { target: { value: "red" } });
+  expect(flags()).toEqual(["ink red: ", "pen red: touched"]);
+  act(() => made.reset());
+  expect(flags()).toEqual(["pen red: ", "pen blue: ", "ink red: "]);
 });
 
 it("removes a parent with its inner rows, ignores late writes and goes back on a reset", () => {

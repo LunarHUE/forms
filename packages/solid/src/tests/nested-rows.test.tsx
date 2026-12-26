@@ -51,7 +51,17 @@ function TagInput(props: { readonly rows: KeyedRows<Tag>; readonly row: Row; rea
     values.push(name);
     return state().value;
   };
-  return <input ref={ref} name={name} value={value()} onInput={(event) => label.setValue(event.currentTarget.value)} />;
+  const flags = () => `${state().dirty ? "dirty" : ""} ${state().touched ? "touched" : ""}`.trim();
+  return (
+    <input
+      ref={ref}
+      name={name}
+      data-flags={flags()}
+      value={value()}
+      onInput={(event) => label.setValue(event.currentTarget.value)}
+      onBlur={() => label.setTouched()}
+    />
+  );
 }
 
 function Line(props: { readonly rows: EachRows<typeof lines>; readonly row: Row }) {
@@ -109,6 +119,27 @@ it("keeps the input, focus and selection of an inner row through moves of its pa
   await settle();
   expect(values).toEqual(["pen-red"]);
   expect(await form.submit()).toMatchObject({ result: ["ink: red", "pen: blue,crimson"] });
+});
+
+it("shows dirty and touched on the edited input alone, through moves, a removal and a reset", async () => {
+  const { host, form, rows, pen, inner, red, blue } = setup();
+  const flags = () => [...host.querySelectorAll("input")].map(({ name, dataset }) => `${name}: ${dataset["flags"]}`);
+  get(host, "[name=pen-red]").dispatchEvent(new FocusEvent("blur"));
+  await settle();
+  typeText(get(host, "[name=pen-red]"), "crimson");
+  await settle();
+  expect(flags()).toEqual(["pen-red: dirty touched", "pen-blue: ", "ink-red: "]);
+  rows.move(pen, 1);
+  inner.move(red, 1);
+  await settle();
+  expect(flags()).toEqual(["ink-red: ", "pen-blue: ", "pen-red: dirty touched"]);
+  inner.remove(blue);
+  typeText(get(host, "[name=pen-red]"), "red");
+  await settle();
+  expect(flags()).toEqual(["ink-red: ", "pen-red: touched"]);
+  form.reset();
+  await settle();
+  expect(flags()).toEqual(["pen-red: ", "pen-blue: ", "ink-red: "]);
 });
 
 it("removes a parent with its inner rows, ignores late writes, goes back on a reset and stops when disposed", async () => {

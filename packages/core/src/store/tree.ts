@@ -1,16 +1,7 @@
+import { hasOwn, isPlainObject, own as childOf } from "../internal/equality.js";
 import type { Path, PathSegment } from "../path.js";
 
-/** True when `key` is an own property of `object`. Inherited names such as `constructor` don't count. */
-export function hasOwn(object: object, key: PathSegment): boolean {
-  return Object.prototype.hasOwnProperty.call(object, key);
-}
-
-/** True for a plain object: one whose prototype is `Object.prototype` or `null`. Arrays are not plain objects. */
-export function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const proto: unknown = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
+export { childOf, hasOwn, isPlainObject };
 
 /**
  * True for the values the store looks inside: arrays and plain objects.
@@ -19,11 +10,6 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
  */
 export function isContainer(value: unknown): value is object {
   return Array.isArray(value) || isPlainObject(value);
-}
-
-/** The own property `key` of `container`, or undefined. */
-export function childOf(container: object, key: PathSegment): unknown {
-  return hasOwn(container, key) ? Reflect.get(container, key) : undefined;
 }
 
 /** True when one path starts with the other. */
@@ -82,21 +68,6 @@ export function copyTree(value: unknown): unknown {
   if (!isContainer(value)) return value;
   const copy = copyOf(value);
   for (const key of Object.keys(copy)) define(copy, key, copyTree(Reflect.get(copy, key)));
-  return copy;
-}
-
-/**
- * `patch`'s own keys written over a copy of `target`, one level deep. A
- * target that is not a plain object counts as an empty one. Returns `target`
- * itself when it is a plain object that already holds every key of `patch`
- * with the same value.
- */
-export function merge(target: unknown, patch: Record<string, unknown>): unknown {
-  const base = isPlainObject(target) ? target : undefined;
-  const keys = Object.keys(patch).filter((key) => !base || !hasOwn(base, key) || !Object.is(base[key], patch[key]));
-  if (base && keys.length === 0) return base;
-  const copy = copyOf(base ?? {});
-  for (const key of keys) define(copy, key, patch[key]);
   return copy;
 }
 

@@ -52,14 +52,14 @@
     "signup": {
       "lunarhue": {
         "total": {
-          "min": 256729,
-          "gzip": 81411,
-          "brotli": 70572
+          "min": 256571,
+          "gzip": 81389,
+          "brotli": 70574
         },
         "forms": {
-          "min": 37060,
-          "gzip": 13956,
-          "brotli": 12735
+          "min": 36903,
+          "gzip": 13906,
+          "brotli": 12682
         },
         "app": {
           "min": 3731,
@@ -88,14 +88,14 @@
     "profile": {
       "lunarhue": {
         "total": {
-          "min": 345811,
-          "gzip": 106955,
-          "brotli": 92839
+          "min": 345672,
+          "gzip": 106898,
+          "brotli": 92728
         },
         "forms": {
-          "min": 46515,
-          "gzip": 17385,
-          "brotli": 15824
+          "min": 46345,
+          "gzip": 17328,
+          "brotli": 15764
         },
         "app": {
           "min": 5105,
@@ -124,14 +124,14 @@
     "backoffice": {
       "lunarhue": {
         "total": {
-          "min": 362929,
-          "gzip": 112502,
-          "brotli": 97572
+          "min": 362764,
+          "gzip": 112461,
+          "brotli": 97508
         },
         "forms": {
-          "min": 63039,
-          "gzip": 22669,
-          "brotli": 20661
+          "min": 62869,
+          "gzip": 22613,
+          "brotli": 20550
         },
         "app": {
           "min": 12627,

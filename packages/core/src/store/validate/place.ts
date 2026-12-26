@@ -3,7 +3,7 @@ import type { Path } from "../../path.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
 import type { ValidatorResult } from "../../validator.js";
 import type { StoreCore } from "../core.js";
-import { errorList } from "../handles.js";
+import { errorList } from "../../internal/write.js";
 import { addErrors, type Placed } from "../placed.js";
 import type { Spec, Tags } from "./inputs.js";
 
