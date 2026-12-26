@@ -12,7 +12,7 @@ import type { SubmissionEngine } from "../../../core/src/submission/engine.js";
  * first mount effects can submit.
  */
 function createConnection<V extends object, Props, Result>(
-  { definition, engine }: MountFormOptions<V, Props, Result>,
+  { engine, ...options }: MountFormOptions<V, Props, Result>,
   ...props: ResolveArgs<Props>
 ) {
   let connected = true;
@@ -25,7 +25,7 @@ function createConnection<V extends object, Props, Result>(
       cancel,
     };
   };
-  const { form } = mountForm({ definition, engine: gated }, ...props);
+  const { form } = mountForm({ ...options, engine: gated }, ...props);
   return {
     form,
     connect(this: void) {

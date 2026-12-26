@@ -3,9 +3,11 @@ import { Activity, type ReactNode, Suspense, use, useEffect, useState } from "re
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it } from "vitest";
 import { defineForm } from "../../core/src/define/definition.js";
-import { type HeadlessForm, mountForm } from "../../core/src/define/headless.js";
+import { type HeadlessForm, mountForm, type MountFormOptions } from "../../core/src/define/headless.js";
+import { field, validate } from "../../core/src/fields/field.js";
 import type { StateHandle } from "../../core/src/internal/field-handle.js";
 import { createSubmissionEngine } from "../../core/src/submission/engine.js";
+import { validateFields } from "../../core/src/validation/run.js";
 import { useFieldState, useHeadlessForm, useSubmitStatus } from "./test/headless.js";
 import { type Commits, settle, useCommits } from "./test/helpers.js";
 
@@ -23,11 +25,14 @@ const saves: { readonly values: Values; readonly done: (result: string) => void;
 const commits: Commits = new Map();
 /** Each form a `Contact` committed, in order. */
 const forms: ContactForm[] = [];
+/** The email each run of `checkEmail` saw. */
+const checked: string[] = [];
 
 beforeEach(() => {
   saves.length = 0;
   commits.clear();
   forms.length = 0;
+  checked.length = 0;
 });
 
 const contact = defineForm(({ name }: { readonly name: string }) => ({
@@ -38,6 +43,17 @@ const contact = defineForm(({ name }: { readonly name: string }) => ({
     }),
 }));
 
+const fields = {
+  email: field(
+    "",
+    validate((value: string) => {
+      checked.push(value);
+      return value ? undefined : { message: "Required" };
+    }),
+  ),
+};
+const checkEmail: MountFormOptions<Values, { readonly name: string }, string>["validate"] = (form) => validateFields(form, fields);
+
 interface FieldProps {
   readonly handle: StateHandle<string>;
   readonly label: string;
@@ -45,11 +61,12 @@ interface FieldProps {
 
 function Field({ handle, label }: FieldProps) {
   useCommits(commits, label);
-  const { value, dirty, touched } = useFieldState(handle);
+  const { value, dirty, touched, errors } = useFieldState(handle);
   return (
     <input
       aria-label={label}
       data-dirty={dirty}
+      data-errors={errors.map(({ message }) => message).join(", ")}
       data-touched={touched}
       value={value}
       onChange={(event) => handle.setValue(event.target.value)}
@@ -64,9 +81,15 @@ function Status({ form, label }: { readonly form: ContactForm; readonly label: s
   return <output aria-label={label}>{state.status === "succeeded" ? `succeeded: ${state.result}` : state.status}</output>;
 }
 
-function Contact({ name, id: prefix }: { readonly name: string; readonly id?: string }) {
+interface ContactProps {
+  readonly name: string;
+  readonly id?: string;
+  readonly check?: typeof checkEmail;
+}
+
+function Contact({ name, id: prefix, check }: ContactProps) {
   const id = prefix ?? "";
-  const form = useHeadlessForm({ definition: contact, engine: createSubmissionEngine }, { name });
+  const form = useHeadlessForm({ definition: contact, engine: createSubmissionEngine, validate: check }, { name });
   useCommits(commits, `${id}form`);
   useEffect(() => {
     if (forms[forms.length - 1] !== form) forms.push(form);
@@ -136,6 +159,7 @@ function Loader({ text, children }: { readonly text: Promise<string>; readonly c
 
 const input = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
 const type = (label: string, value: string) => fireEvent.change(input(label), { target: { value } });
+const errors = (label: string) => input(label).dataset["errors"];
 const status = (label = "status") => screen.getByLabelText(label).textContent;
 const click = (name: string) => fireEvent.click(screen.getByText(name));
 
@@ -237,6 +261,96 @@ describe("submission", () => {
     saves[1]?.done("saved");
     await act(settle);
     expect(status()).toBe("succeeded: saved");
+  });
+});
+
+describe("validation", () => {
+  it("shows the issue instead of saving, then saves the corrected values", async () => {
+    render(<Contact name="Ada" check={checkEmail} />);
+    commits.clear();
+    await submit();
+    expect(status()).toBe("invalid");
+    expect(errors("email")).toBe("Required");
+    expect(errors("name")).toBe("");
+    expect(saves).toEqual([]);
+    expect(new Set(commits.keys())).toEqual(new Set(["email", "status"]));
+
+    type("name", "Grace");
+    type("email", "grace@example.com");
+    await submit();
+    expect(status()).toBe("submitting");
+    expect(errors("email")).toBe("");
+    expect(saves.map(({ values }) => values)).toEqual([{ name: "Grace", email: "grace@example.com" }]);
+    saves[0]?.done("saved");
+    await act(settle);
+    expect(status()).toBe("succeeded: saved");
+    expect(checked).toEqual(["", "grace@example.com"]);
+  });
+
+  it("keeps the issues of two forms apart", async () => {
+    render(
+      <>
+        <Contact name="Ada" id="first " check={checkEmail} />
+        <Contact name="Bo" id="second " check={checkEmail} />
+      </>,
+    );
+    await submit("first form");
+    expect([errors("first email"), status("first status")]).toEqual(["Required", "invalid"]);
+    expect([errors("second email"), status("second status")]).toEqual(["", "idle"]);
+
+    type("second email", "bo@example.com");
+    await submit("second form");
+    expect(saves.map(({ values }) => values)).toEqual([{ name: "Bo", email: "bo@example.com" }]);
+    expect([errors("first email"), status("first status")]).toEqual(["Required", "invalid"]);
+  });
+
+  it("blocks a child's mount effect that submits twice in StrictMode, then saves the correction", async () => {
+    const results: Promise<{ readonly status: string }>[] = [];
+    const options = { definition: contact, engine: createSubmissionEngine, validate: checkEmail };
+    function AutoSubmit({ form }: { readonly form: ContactForm }) {
+      useEffect(() => {
+        results.push(form.submit());
+      }, [form]);
+      return <Field handle={form.field("email")} label="email" />;
+    }
+    function Page() {
+      const form = useHeadlessForm(options, { name: "Ada" });
+      return (
+        <>
+          <AutoSubmit form={form} />
+          <button type="button" onClick={() => void form.submit()}>
+            save
+          </button>
+        </>
+      );
+    }
+    render(<Page />);
+    await act(settle);
+    // The unmount in between cancelled the first submission. Its issue was replaced, not repeated.
+    expect((await Promise.all(results)).map((result) => result.status)).toEqual(["cancelled", "invalid"]);
+    expect(errors("email")).toBe("Required");
+    expect(saves).toEqual([]);
+
+    type("email", "ada@example.com");
+    click("save");
+    await act(settle);
+    expect(saves.map(({ values }) => values.email)).toEqual(["ada@example.com"]);
+    expect(errors("email")).toBe("");
+  });
+
+  it("keeps the issues while an Activity hides the form, and checks nothing until it is shown", async () => {
+    render(<Hideable><Contact name="Ada" check={checkEmail} /></Hideable>);
+    await submit();
+    click("hide or show");
+    expect(await current().submit()).toMatchObject({ status: "cancelled" });
+    expect(checked).toEqual([""]);
+
+    click("hide or show");
+    expect(errors("email")).toBe("Required");
+    type("email", "ada@example.com");
+    await submit();
+    expect(saves.map(({ values }) => values.email)).toEqual(["ada@example.com"]);
+    expect(errors("email")).toBe("");
   });
 });
 
