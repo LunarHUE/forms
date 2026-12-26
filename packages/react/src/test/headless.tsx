@@ -2,7 +2,16 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { useSyncExternalStore } from "#lunarhue/react";
 // Relative, because core doesn't export the 0.3 form yet.
 import type { ResolveArgs } from "../../../core/src/define/definition.js";
-import { type HeadlessForm, type MountedForm, mountForm, type MountFormOptions, type SubmitStatus } from "../../../core/src/define/headless.js";
+import {
+  type Featured,
+  type FeaturesOption,
+  type HeadlessForm,
+  type LooseFeatures,
+  type MountedForm,
+  mountForm,
+  type MountFormOptions,
+  type SubmitStatus,
+} from "../../../core/src/define/headless.js";
 import type { FieldTimingConnection, FieldTimingSource, Timed, TimedHandle } from "../../../core/src/define/field-timing.js";
 import {
   type FieldsetError,
@@ -12,6 +21,7 @@ import {
   type MountTimedOptions,
 } from "../../../core/src/define/with-output.js";
 import { fieldRows, type FieldRowsOptions, type RowsForm } from "../../../core/src/define/field-rows.js";
+import type { NoFeatures } from "../../../core/src/features/plan.js";
 import type { ArrayRows } from "../../../core/src/fields/array-rows.js";
 import type { Fieldset, FieldsetInput } from "../../../core/src/fields/fieldset.js";
 import type { Row, RowList } from "../../../core/src/fields/rows.js";
@@ -19,6 +29,21 @@ import type { FieldState, StateHandle } from "../../../core/src/internal/field-h
 import type { FormKey } from "../../../core/src/internal/form-state.js";
 import type { SubmissionEngine } from "../../../core/src/submission/engine.js";
 import { type AsyncChecks, createAsyncChecks } from "../../../core/src/validation/async.js";
+
+/**
+ * What this needs from a feature named `connection`. Written out here, so that
+ * a substitute works and no form bundles core's `connection()` through this.
+ */
+interface Connectable {
+  connect(this: void): void;
+  disconnect(this: void): void;
+}
+
+/** The APIs of a form's features. Any names will do, but a `connection` must be one that this can drive. */
+interface AdapterFeatures {
+  readonly connection?: Connectable;
+  readonly [name: string]: unknown;
+}
 
 /** What a hook mounts its form with. */
 interface Connection {
@@ -29,12 +54,32 @@ interface Connection {
   readonly onDisconnect: (stop: () => void) => void;
 }
 
+/** Runs every task, even after one throws, then throws the first error. */
+function runAll(tasks: readonly (() => void)[]) {
+  let thrown: { readonly error: unknown } | undefined;
+  for (const task of tasks) {
+    try {
+      task();
+    } catch (error) {
+      thrown ??= { error };
+    }
+  }
+  if (thrown) throw thrown.error;
+}
+
+/** The form's `connection` feature, found by name. The hooks' types check that it is one. */
+function connectionOf(form: object): Connectable | undefined {
+  const { connection }: { readonly connection?: Connectable } = form;
+  return connection;
+}
+
 /**
  * Calls `mount` with a connection that can be turned off and on again.
  * `dispose` can't do that, since it is final. It starts connected, so a
- * child's first mount effects can submit.
+ * child's first mount effects can submit. The form's `connection` feature, if
+ * it has one, starts its resources only at the first `connect`.
  */
-function createConnection<T>(engine: SubmissionEngine, mount: (connection: Connection) => T) {
+function createConnection<T extends { readonly form: object }>(engine: SubmissionEngine, mount: (connection: Connection) => T) {
   let connected = true;
   const stops: (() => void)[] = [];
   let cancel: (() => void) | undefined;
@@ -51,21 +96,23 @@ function createConnection<T>(engine: SubmissionEngine, mount: (connection: Conne
     isConnected: () => connected,
     onDisconnect: (stop) => { stops.push(stop); },
   });
+  const features = connectionOf(mounted.form);
+  /** Cancels the pending work and refuses more until `connect`. The state stays. */
+  const disconnect = () => {
+    // Set first, because cancelling notifies listeners and one of them may submit or start other work.
+    connected = false;
+    // The features last, so they still work when the cancellation is published, as in `dispose`.
+    runAll([...stops, () => cancel?.(), () => features?.disconnect()]);
+  };
   return {
     mounted,
     connect(this: void) {
+      // Set first, because a resource may submit as it starts.
       connected = true;
+      // If one throws, React removes the component and runs `disconnect` as for any other.
+      features?.connect();
     },
-    /** Cancels the pending work and refuses more until `connect`. The state stays. */
-    disconnect(this: void) {
-      // Set first, because cancelling notifies listeners and one of them may submit or start other work.
-      connected = false;
-      try {
-        for (const stop of stops) stop();
-      } finally {
-        cancel?.();
-      }
-    },
+    disconnect,
   };
 }
 
@@ -82,13 +129,16 @@ function createConnection<T>(engine: SubmissionEngine, mount: (connection: Conne
  * new form. In development, StrictMode also runs the effects twice when a
  * Suspense boundary shows its content again, and that cancels pending work.
  *
- * `dispose` is never called. `mountForm` installs no features, so it has
- * nothing more to clean up. The rows of `mountFields` keep their identity
- * while hidden, so `onStale` isn't called for them then, nor after an unmount.
- * An adapter for forms with features needs a way to stop and restart them, as
- * `onActive` does in 0.2.
+ * A feature named `connection` is connected and disconnected with the form, so
+ * the resources that others added to it stop and restart. A render that React
+ * drops runs the features' setups, but starts no resource.
+ *
+ * `dispose` is never called, and neither is what a setup gives `onCleanup`. So
+ * a feature must hold its resources through `connection`. The rows of
+ * `mountFields` keep their identity while hidden, so `onStale` isn't called for
+ * them then, nor after an unmount.
  */
-function useConnection<T>(engine: SubmissionEngine, mount: (connection: Connection) => T): T {
+function useConnection<T extends { readonly form: object }>(engine: SubmissionEngine, mount: (connection: Connection) => T): T {
   const [{ mounted, connect, disconnect }] = useState(() => createConnection(engine, mount));
   // A layout effect, so that it runs before the children's effects, which may submit.
   useLayoutEffect(connect, [connect]);
@@ -98,12 +148,16 @@ function useConnection<T>(engine: SubmissionEngine, mount: (connection: Connecti
   return mounted;
 }
 
-/** `mountForm` for a component. */
+/** `mountForm` for a component. Its `features` are added once for each form it makes. */
+export function useHeadlessForm<V extends object, Props, Result, Features extends AdapterFeatures = NoFeatures>(
+  options: MountFormOptions<V, Props, Result> & FeaturesOption<MountedForm<V, Result>, Features>,
+  ...props: ResolveArgs<Props>
+): Featured<MountedForm<V, Result>, Features>["form"];
 export function useHeadlessForm<V extends object, Props, Result>(
-  options: MountFormOptions<V, Props, Result>,
+  options: MountFormOptions<V, Props, Result> & FeaturesOption<MountedForm<V, Result>, object>,
   ...props: ResolveArgs<Props>
 ): HeadlessForm<V, Awaited<Result>> {
-  return useConnection(options.engine, ({ engine }) => mountForm({ ...options, engine }, ...props).form);
+  return useConnection(options.engine, ({ engine }) => mountForm({ ...options, engine }, ...props)).form;
 }
 
 /**
@@ -158,31 +212,39 @@ function connectTiming(source: FieldTimingSource, { isConnected, onDisconnect }:
  * `mountFields` for a component. With `rows: fieldRows()` the form has `rows`.
  * With `timing: fieldTiming()` it has `validate`, and its handles `handleBlur`.
  * Only then does it wrap the checks, so the other forms don't pay for it.
+ * `features` works as in `useHeadlessForm`, on the form with its rows and timed handles.
  */
-export function useFieldsForm<F extends Fieldset, Props, Result>(
-  options: MountFieldRowsOptions<F, Props, Result> & MountTimedOptions<F, Props, Result>,
+export function useFieldsForm<F extends Fieldset, Props, Result, Features extends AdapterFeatures = NoFeatures>(
+  options: MountFieldRowsOptions<F, Props, Result> & MountTimedOptions<F, Props, Result> &
+    FeaturesOption<Timed<F, RowsForm<F, Result>>, Features>,
   ...props: ResolveArgs<Props>
-): Timed<F, RowsForm<F, Result>>["form"];
-export function useFieldsForm<F extends Fieldset, Props, Result>(
-  options: MountTimedOptions<F, Props, Result>,
+): Featured<Timed<F, RowsForm<F, Result>>, Features>["form"];
+export function useFieldsForm<F extends Fieldset, Props, Result, Features extends AdapterFeatures = NoFeatures>(
+  options: MountTimedOptions<F, Props, Result> &
+    FeaturesOption<Timed<F, MountedForm<FieldsetInput<F>, Result, FieldsetError>>, Features>,
   ...props: ResolveArgs<Props>
-): Timed<F, MountedForm<FieldsetInput<F>, Result, FieldsetError>>["form"];
-export function useFieldsForm<F extends Fieldset, Props, Result>(
-  options: MountFieldRowsOptions<F, Props, Result>,
+): Featured<Timed<F, MountedForm<FieldsetInput<F>, Result, FieldsetError>>, Features>["form"];
+export function useFieldsForm<F extends Fieldset, Props, Result, Features extends AdapterFeatures = NoFeatures>(
+  options: MountFieldRowsOptions<F, Props, Result> &
+    FeaturesOption<RowsForm<F, Result>, Features>,
   ...props: ResolveArgs<Props>
-): RowsForm<F, Result>["form"];
-export function useFieldsForm<F extends Fieldset, Props, Result>(
-  options: MountFieldsOptions<F, Props, Result>,
+): Featured<RowsForm<F, Result>, Features>["form"];
+export function useFieldsForm<F extends Fieldset, Props, Result, Features extends AdapterFeatures = NoFeatures>(
+  options: MountFieldsOptions<F, Props, Result> &
+    FeaturesOption<MountedForm<FieldsetInput<F>, Result, FieldsetError>, Features>,
   ...props: ResolveArgs<Props>
-): HeadlessForm<FieldsetInput<F>, Awaited<Result>, FieldsetError>;
+): Featured<MountedForm<FieldsetInput<F>, Result, FieldsetError>, Features>["form"];
 export function useFieldsForm<F extends Fieldset, Props, Result>(
-  options: MountFieldsOptions<F, Props, Result>,
+  options: MountFieldsOptions<F, Props, Result> & { readonly features?: LooseFeatures | undefined },
   ...props: ResolveArgs<Props>
 ): HeadlessForm<FieldsetInput<F>, Awaited<Result>, FieldsetError> {
   return useConnection(options.engine, (connection) => {
     const timing = options.timing && connectTiming(options.timing, connection);
-    return mountFields({ ...options, engine: connection.engine, timing }, ...props).form;
-  });
+    // The overloads typed it for the form that `rows` and `timing` give.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const features = options.features as FeaturesOption<MountedForm<FieldsetInput<F>, Result, FieldsetError>, object>["features"];
+    return mountFields({ ...options, engine: connection.engine, timing, features }, ...props);
+  }).form;
 }
 
 /**
