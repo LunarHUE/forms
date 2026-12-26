@@ -77,7 +77,8 @@ describe("withSubmission", () => {
   });
 
   it("refuses wrong defaults", () => {
-    define({ defaultValues: { title: "" }, submitDefaults: { action: "draft", notify: false } });
+    const definition = define({ defaultValues: { title: "" }, submitDefaults: { action: "draft", notify: false } });
+    expectTypeOf(mountForm({ definition, engine }).form.submit).parameters.toEqualTypeOf<[overrides?: Partial<SaveArguments>]>();
     // @ts-expect-error `notify` has no default.
     define({ defaultValues: { title: "" }, submitDefaults: { action: "draft" } });
     // @ts-expect-error The action is one of two literals.
@@ -91,7 +92,7 @@ describe("withSubmission", () => {
   it("takes a union without defaults", () => {
     const command = pipe(defineForm, withSubmission<Command>());
     const { form } = mountForm({ definition: command({ defaultValues: { title: "" } }), engine });
-    void form.submit({ action: "schedule", at: "09:00" });
+    expectTypeOf(form.submit({ action: "schedule", at: "09:00" })).toEqualTypeOf<Promise<Settlement<Command, undefined>>>();
     // @ts-expect-error `at` is missing.
     void form.submit({ action: "schedule" });
     // @ts-expect-error A union can't have defaults.
@@ -142,7 +143,7 @@ describe("withSubmission", () => {
   });
 
   it("needs the arguments' type", () => {
-    withSubmission<SaveArguments>();
+    expectTypeOf(withSubmission<SaveArguments>()).toBeFunction();
     // @ts-expect-error Without it `submit` couldn't be typed.
     withSubmission();
   });
@@ -201,6 +202,7 @@ describe("other steps", () => {
 
   it("goes last, and only once", () => {
     const step = withSubmission<SaveArguments>();
+    expectTypeOf(pipe(defineForm, step)).toEqualTypeOf<typeof define>();
     // @ts-expect-error An option after it would lose the arguments.
     void (() => pipe(defineForm, step, configOption<Summary>("summary")));
     // @ts-expect-error So would fields.

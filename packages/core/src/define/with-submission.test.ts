@@ -38,7 +38,7 @@ const click = (submit: () => unknown) => Reflect.apply(submit, undefined, [{ typ
 const taken = { message: "Taken" };
 
 function setup(onSubmit: (values: Values, ctx: Context) => unknown = () => "saved", use: SubmissionEngine = engine) {
-  const config = vi.fn(({ id, action }: Props) => ({
+  const config = vi.fn<(props: Props) => { defaultValues: Values; submitDefaults: SaveArguments; onSubmit: typeof onSubmit }>(({ id, action }: Props) => ({
     defaultValues: { title: id, body: "" },
     submitDefaults: { action, notify: false },
     onSubmit,
@@ -91,7 +91,7 @@ describe("arguments", () => {
 
   it("joins a pending submission and keeps the first arguments", async () => {
     const pending = deferred<string>();
-    const onSubmit = vi.fn(() => pending.promise);
+    const onSubmit = vi.fn<() => Promise<string>>(() => pending.promise);
     const { form } = setup(onSubmit).mount();
     const first = form.submit({ action: "publish" });
     expect(form.submit({ notify: true })).toBe(first);
@@ -199,7 +199,7 @@ describe("reject", () => {
   });
 
   it("cancels a submit after dispose with its arguments", async () => {
-    const onSubmit = vi.fn();
+    const onSubmit = vi.fn<() => void>();
     const { form, dispose } = setup(onSubmit).mount();
     dispose();
     expect(await form.submit({ notify: true })).toEqual({ status: "cancelled", intent: { action: "draft", notify: true } });
@@ -251,7 +251,7 @@ describe("composition", () => {
   });
 
   it("leaves an ordinary form's submit and context alone", async () => {
-    const onSubmit = vi.fn(() => 1);
+    const onSubmit = vi.fn<() => number>(() => 1);
     const { form } = mountForm({ definition: defineForm({ defaultValues: { title: "" }, onSubmit }), engine });
     expect(await click(form.submit)).toEqual({ status: "succeeded", intent: undefined, result: 1 });
     expect(onSubmit.mock.calls).toEqual([[{ title: "" }, { input: { title: "" }, props: undefined }]]);
