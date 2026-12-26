@@ -1,4 +1,4 @@
-import type { FieldState, StateHandle } from "@lunarhue/forms-core";
+import type { FieldState, RowFieldHandle, RowFieldState, StateHandle } from "@lunarhue/forms-core";
 import { snapshotReader } from "./reader.js";
 
 /**
@@ -19,6 +19,9 @@ import { snapshotReader } from "./reader.js";
  * right after.
  */
 // Not `Accessor`: declarations inferred from this would name it through @solidjs/signals, which a strict install hides.
-export function createFieldState<T, E>(handle: StateHandle<T, E>): () => FieldState<T, E> {
+export function createFieldState<T, E>(handle: StateHandle<T, E>): () => FieldState<T, E>;
+/** Reads one field of a row, from `form.rows(name).field(row, key)`. Its state has only the value. */
+export function createFieldState<T>(handle: RowFieldHandle<T>): () => RowFieldState<T>;
+export function createFieldState(handle: RowFieldHandle<unknown> | StateHandle<unknown, unknown>): () => RowFieldState<unknown> {
   return snapshotReader(handle.get, handle["~initial"] ?? handle.get, handle.subscribe);
 }
