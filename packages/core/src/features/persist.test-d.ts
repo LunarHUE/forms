@@ -12,7 +12,7 @@ import type { PersistOptions, StorageLike } from "../plugins/persist.js";
 import { createSubmissionEngine } from "../submission/engine.js";
 import { type Connection, connection } from "./connection.js";
 import { feature, type FeatureStep } from "./feature.js";
-import { type Journal, journal } from "./journal.js";
+import { type Journal, journal, type OriginJournal } from "./journal.js";
 import { persist, type PersistForm } from "./persist.js";
 
 const engine = createSubmissionEngine;
@@ -49,7 +49,7 @@ describe("persist", () => {
   });
 
   it("needs a journal and a connection before it", () => {
-    expectTypeOf(persist).returns.toEqualTypeOf<FeatureStep<"persist", { journal: Journal; connection: Connection }, void>>();
+    expectTypeOf(persist).returns.toEqualTypeOf<FeatureStep<"persist", { journal: OriginJournal; connection: Connection }, void>>();
     // @ts-expect-error The connection is missing.
     mountForm({ definition, engine, features: (plan, made) => pipe(plan, journal(), persist(made, "draft")) });
     // @ts-expect-error The journal is missing.
@@ -58,11 +58,14 @@ describe("persist", () => {
     mountForm({ definition, engine, features: (plan, made) => pipe(plan, persist(made, "draft"), journal(), connection()) });
   });
 
-  it("takes others with the same names, and a journal without runAs", () => {
-    const otherJournal = feature({ name: "journal", setup: (): Journal => ({ subscribe: () => () => {} }) });
+  it("takes others with the same names, if the journal has runAs", () => {
+    const otherJournal = feature({ name: "journal", setup: (): OriginJournal => ({ subscribe: () => () => {}, runAs: (_origin, fn) => fn() }) });
     const otherConnection = feature({ name: "connection", setup: (): Connection => ({ add: () => () => {}, connect: () => {}, disconnect: () => {} }) });
     const { form } = mountForm({ definition, engine, features: (plan, made) => pipe(plan, otherJournal(), otherConnection(), persist(made, "draft")) });
-    expectTypeOf(form.journal).toEqualTypeOf<Journal>();
+    expectTypeOf(form.journal).toEqualTypeOf<OriginJournal>();
+    const listenOnly = feature({ name: "journal", setup: (): Journal => ({ subscribe: () => () => {} }) });
+    // @ts-expect-error This one has no runAs.
+    mountForm({ definition, engine, features: (plan, made) => pipe(plan, listenOnly(), connection(), persist(made, "draft")) });
     const wrong = feature({ name: "connection", setup: () => ({ connect: () => {} }) });
     // @ts-expect-error This one takes no resources.
     mountForm({ definition, engine, features: (plan, made) => pipe(plan, journal(), wrong(), persist(made, "draft")) });

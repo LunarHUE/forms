@@ -12,8 +12,7 @@ import type { StorageLike } from "../plugins/persist.js";
 import { createSubmissionEngine } from "../submission/engine.js";
 import { connection } from "./connection.js";
 import { feature } from "./feature.js";
-import { history } from "./history.js";
-import { type Journal, journal, type JournalTransaction } from "./journal.js";
+import { journal, type JournalTransaction, type OriginJournal } from "./journal.js";
 import { persist } from "./persist.js";
 
 const engine = createSubmissionEngine;
@@ -309,7 +308,8 @@ describe("cleanup", () => {
     const listeners = new Set<object>();
     const counted = feature({
       name: "journal",
-      setup: (): Journal => ({
+      setup: (): OriginJournal => ({
+        runAs: (_origin, fn) => fn(),
         subscribe(listener) {
           listeners.add(listener);
           return () => { listeners.delete(listener); };
@@ -431,24 +431,6 @@ describe("with other features", () => {
     form.connection.connect();
     expect(seen).toHaveLength(1);
     expect(seen[0]?.patches.filter(({ member }) => member === "values").map(({ key }) => key)).toEqual(["phone", "code"]);
-  });
-
-  it("saves what history undoes, and clear keeps the restored values from being undone", () => {
-    const { storage, draft } = memory('{"phone":"1","code":""}');
-    const { form } = mountForm({
-      definition,
-      engine,
-      features: (plan, made) => pipe(plan, journal(), connection(), history(made), persist(made, { key: "draft", storage })),
-    });
-    form.connection.connect();
-    expect(form.history.status.get().canUndo).toBe(true);
-    form.history.clear();
-    form.field("phone").setValue("2");
-    vi.runAllTimers();
-    expect(draft()).toBe('{"phone":"2","code":""}');
-    expect([form.history.undo(), form.history.undo()]).toEqual([true, false]);
-    vi.runAllTimers();
-    expect(draft()).toBe('{"phone":"1","code":""}');
   });
 
   it("restores rows, and refuses saved rows with one key twice", () => {

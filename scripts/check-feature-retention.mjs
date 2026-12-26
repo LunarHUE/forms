@@ -70,6 +70,7 @@ for (const provider of [undefined, "replacement()", "journal()"]) {
   const has = (name) => modules.some((id) => id.endsWith(`/features/${name}.js`));
   assert.equal(has("history"), provider !== undefined, `${provider} build, history`);
   assert.equal(has("journal"), provider === "journal()", `${provider} build, journal of history`);
+  assert.ok(!has("persist"), `${provider} build, persist of history`);
   assert.ok(!modules.some((id) => /\/(field|array)-rows\.js$/.test(id)), "history brings no rows");
 }
 
@@ -116,6 +117,7 @@ for (const providers of [undefined, "otherJournal(), otherConnection()", "journa
   const has = (name) => modules.some((id) => id.endsWith(`/${name}.js`));
   assert.equal(has("features/persist"), providers !== undefined, `${providers} build, persist`);
   for (const name of ["journal", "connection"]) assert.equal(has(`features/${name}`), providers?.includes(`${name}()`) ?? false, `${providers} build, ${name} of persist`);
+  assert.ok(!has("features/history"), `${providers} build, history of persist`);
   assert.ok(!modules.some((id) => /\/(plugins|store)\/\w+\.js$/.test(id)), `${providers} build, 0.2 modules`);
 }
 

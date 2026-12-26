@@ -1,13 +1,13 @@
 import { isPlainObject, own } from "../internal/equality.js";
+import { restoreOrigin } from "../internal/restore-origin.js";
 import type { PersistOptions, StorageLike } from "../plugins/persist.js";
 import type { Connection } from "./connection.js";
 import { feature, type FeatureContext } from "./feature.js";
-import type { AnySnapshot, Journal } from "./journal.js";
+import type { AnySnapshot, OriginJournal } from "./journal.js";
 
 /** What `persist` needs of the form it writes to. Any form from the mount functions fits. */
 export interface PersistForm {
   get(this: void): Pick<AnySnapshot, "values">;
-  run<T>(this: void, fn: () => T): T;
   // `never`, since a form's own keys and values are narrower than any wide type here.
   field(this: void, key: never): {
     readonly setValue: (this: void, value: never, options: { readonly replace: true; readonly edited: false }) => void;
@@ -34,7 +34,7 @@ function defaultStorage(): StorageLike | undefined {
 }
 
 /** Returns the `start` of the form's connection resource. */
-function createPersistence(journal: Journal, form: PersistForm, { key, storage }: PersistOptions): () => () => void {
+function createPersistence(journal: OriginJournal, form: PersistForm, { key, storage }: PersistOptions): () => () => void {
   const initial = form.get().values;
   // The values that need no save. A reset can bring back this very object, so a draft clears it.
   let saved: object | undefined = initial;
@@ -79,7 +79,7 @@ function createPersistence(journal: Journal, form: PersistForm, { key, storage }
       const value: unknown = JSON.parse(text);
       if (typeof value !== "object" || value === null || !isPlainObject(value)) throw new TypeError("The saved value isn't an object.");
       saved = undefined;
-      form.run(() => {
+      journal.runAs(restoreOrigin, () => {
         for (const [name, item] of Object.entries(value)) {
           // Changed before the form was connected, so newer than what was saved.
           if (!Object.is(own(before, name), own(initial, name))) continue;
@@ -157,14 +157,16 @@ function createPersistence(journal: Journal, form: PersistForm, { key, storage }
  *   form. A saved value that doesn't parse, isn't an object or that the form
  *   refuses is removed, and the form keeps its values. When a listener throws
  *   on the restored values, they stay and `connect` throws its error.
- * - **History.** `history` records the restored values as a step. Call its
- *   `clear` after the first `connect` so that nobody can undo them.
+ * - **History.** `history` doesn't record the restored values as a step. Edits
+ *   from before and after them can be undone, and what that leaves is saved.
+ *   Connect outside `run`, since a `run` that also writes something else is one
+ *   step with the restored values in it.
  */
 export const persist = /* @__PURE__ */ feature({
   name: "persist",
   requires: ["journal", "connection"],
   setup(
-    { form: { journal, connection }, onCleanup }: FeatureContext<{ journal: Journal; connection: Connection }>,
+    { form: { journal, connection }, onCleanup }: FeatureContext<{ journal: OriginJournal; connection: Connection }>,
     form: PersistForm,
     options: string | PersistOptions,
   ): void {
