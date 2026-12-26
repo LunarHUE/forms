@@ -26,8 +26,9 @@ const ageSchema: StandardSchemaV1<string, number> = {
     validate: (value) => (value === "" ? { issues: [{ message: "No age" }] } : { value: Number(value) }),
   },
 };
+const required = vi.fn<(value: string) => { message: string } | undefined>();
 const fields = {
-  name: field("", validate((value: string) => (value ? undefined : { message: "Required" }))),
+  name: field("", validate((value: string) => required(value))),
   age: schemaField(ageSchema, ""),
   password: field(""),
   confirm: field(
@@ -49,6 +50,7 @@ const signup = pipe(defineForm, withFields, withOutput)({ fields, onSubmit });
 const timing = fieldTiming();
 
 beforeEach(() => {
+  required.mockReset().mockImplementation((value) => (value ? undefined : { message: "Required" }));
   onSubmit.mockReset().mockResolvedValue("saved");
   onNext.mockReset();
   commits.clear();
@@ -151,8 +153,10 @@ describe("blur", () => {
     type("name", "a");
     type("name", "");
     expect(errors()).toEqual(["", "", "", ""]);
+    expect(required).not.toHaveBeenCalled();
     const notified = countCommits();
     fireEvent.blur(input("name"));
+    expect(required).toHaveBeenCalledTimes(1);
     expect(input("name").dataset["touched"]).toBe("true");
     expect(input("age").dataset["touched"]).toBe("false");
     expect(errors()).toEqual(["Required", "", "", ""]);
