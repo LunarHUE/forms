@@ -32,6 +32,7 @@ const fieldsetModules = [
   "internal/find-row.js",
   "internal/issues.js",
   "validation/check.js",
+  "validation/fieldset-issues.js",
   "validation/fieldset.js",
 ];
 
