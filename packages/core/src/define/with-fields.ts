@@ -21,11 +21,11 @@ type FieldsDefaults<F extends Fieldset> = [] extends DefaultsArgs<F>
   : { readonly defaultValues: DefaultsArgs<F>[0] };
 
 /** A config whose input type comes from `fields`, not from `defaultValues`. */
-type FieldsConfig<Options extends ConfigOption, F extends Fieldset, Props, Result> = {
+export type FieldsConfig<Options extends ConfigOption, F extends Fieldset, Props, Result, Output = FieldsetInput<F>> = {
   readonly fields: F;
-} & Pick<DefinitionConfig<FieldsetInput<F>, FieldsetInput<F>, Props, Result>, "onSubmit"> &
+} & Pick<DefinitionConfig<FieldsetInput<F>, Output, Props, Result>, "onSubmit"> &
   FieldsDefaults<NoInfer<F>> &
-  OptionsFor<Options, FieldsetInput<F>, FieldsetInput<F>, Props, Result>;
+  OptionsFor<Options, FieldsetInput<F>, Output, Props, Result>;
 
 /** A config without fields, as the define function took it before `withFields`. */
 type ValuesConfig<Options extends ConfigOption, Input, Props, Result> = DefinitionConfig<Input, Input, Props, Result> & {
