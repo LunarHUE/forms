@@ -49,7 +49,7 @@ const fixtures = [
       export const create = (values) => createFormState(values, Object.is);
     `,
     modules: stateModules,
-    check({ create }) {
+    check: ({ create }) => {
       const state = create({ name: "" });
       state.setValue("name", "Ada");
       assert.deepEqual(state.get().dirty, { name: true });
@@ -83,10 +83,11 @@ const fixtures = [
   },
 ];
 
+const comparePaths = (a, b) => a.localeCompare(b);
 const rows = await Promise.all(fixtures.map(async ({ name, code, modules, check }) => {
   const bundle = await bundleOf(code);
   // The whole list, so handles, an engine, a feature or a 0.2 store can't slip in.
-  assert.deepEqual(bundle.modules, modules.toSorted(), `${name}: retained modules`);
+  assert.deepEqual(bundle.modules, modules.toSorted(comparePaths), `${name}: retained modules`);
   // `equalValues` shares its module with helpers the state always needs, so
   // look for its Date comparison.
   assert.ok(!bundle.code.includes(".getTime("), `${name}: equalValues`);
@@ -148,5 +149,5 @@ async function bundleOf(code, treeshake) {
   const modules = Object.entries(output[0].modules)
     .filter(([id, { renderedLength }]) => id !== entry && id !== native && renderedLength > 0)
     .map(([id]) => relative(dist, id).split(sep).join("/"));
-  return { code: output[0].code, modules: modules.toSorted() };
+  return { code: output[0].code, modules: modules.toSorted(comparePaths) };
 }

@@ -71,9 +71,9 @@ export function createNativeForm<V extends NativeValues<V>>(
   const push = (previous?: { readonly values: Readonly<Values> }) => {
     const { values, errors } = state.get();
     each(element.elements, (control, property) => {
-      const value = values[control.name]!;
+      const value = values[control.name];
       // The caret stays when this is what the control already holds.
-      if (value !== previous?.values[control.name]) control[property] = value;
+      if (value !== undefined && value !== previous?.values[control.name]) control[property] = value;
       control.ariaInvalid = errors[control.name] ? "true" : null;
     });
   };
@@ -103,14 +103,14 @@ export function createNativeForm<V extends NativeValues<V>>(
   });
   push();
   const unsubscribe = state.subscribe((_, previous) => push(previous));
-  const types = Object.keys(listeners);
-  types.forEach((type) => element.addEventListener(type, listeners[type]!));
+  const entries = Object.entries(listeners);
+  entries.forEach(([type, listener]) => element.addEventListener(type, listener));
 
   return {
     ...form,
     dispose() {
       unsubscribe();
-      types.forEach((type) => element.removeEventListener(type, listeners[type]!));
+      entries.forEach(([type, listener]) => element.removeEventListener(type, listener));
     },
   };
 }
