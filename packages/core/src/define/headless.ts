@@ -6,28 +6,36 @@ import { createFormState, type FormState } from "../internal/form-state.js";
 import { createTransactionState, type TransactionState } from "../internal/transaction.js";
 import type { FormResetOptions } from "../store.js";
 import type { Settlement, Snapshot, SubmissionEngine } from "../submission/engine.js";
+import type { SubmittedErrors } from "../submission/place.js";
 import type { PlatformAbortSignal } from "../value.js";
-import type { Definition, ResolveArgs } from "./definition.js";
+import type { Definition, ResolveArgs, ResolvedDefinition } from "./definition.js";
+import type { ConfigOption } from "./extension.js";
 import { mount, type Mounted } from "./mount.js";
+import type { SubmissionDefinition, SubmissionWiring } from "./with-submission.js";
 
 /** The form's current or last submission. A cancelled one is shown as idle. */
-export type SubmitStatus<Result> =
+export type SubmitStatus<Result, Intent = undefined> =
   | { readonly status: "idle" }
   | { readonly status: "submitting" }
-  | Settlement<undefined, Result>;
+  | Settlement<Intent, Result>;
 
-/** One form without a framework. */
-export interface HeadlessForm<V, Result, E = FormError> extends Pick<FormState<V, E>, "get" | "subscribe" | "run"> {
+/**
+ * One form without a framework. `Intent` is one submission's arguments and
+ * `Call` is what `submit` takes to make them. An ordinary form has neither.
+ */
+export interface HeadlessForm<V, Result, E = FormError, Intent = undefined, Call extends readonly unknown[] = []>
+  extends Pick<FormState<V, E>, "get" | "subscribe" | "run"> {
   /** Returns the handle of a top-level field, the same one on every call. */
   readonly field: FieldHandles<V, E>;
   /** It changes on its own, so subscribe to it apart from the form's state. */
-  readonly status: Pick<TransactionState<SubmitStatus<Result>>, "get" | "subscribe">;
+  readonly status: Pick<TransactionState<SubmitStatus<Result, Intent>>, "get" | "subscribe">;
   /**
    * Passes the current values to `onSubmit`, or settles as `invalid` without
    * calling it when `validate` returned false. While a submission is pending,
-   * returns that one's promise. Throws inside `run`, whose writes may still roll back.
+   * returns that one's promise and ignores the new arguments. Throws inside
+   * `run`, whose writes may still roll back.
    */
-  submit(this: void): Promise<Settlement<undefined, Result>>;
+  submit(this: void, ...call: Call): Promise<Settlement<Intent, Result>>;
   /**
    * Cancels the pending submission and resets the state, then tells the
    * listeners, so one that submits sends the new values. Throws inside `run`,
@@ -84,7 +92,26 @@ export interface MountTransformOptions<V extends object, Output, Props, Result> 
   readonly validate: ValidateForm<NoInfer<V>, NoInfer<Output>>;
 }
 
-export type MountedForm<V, Result, E = FormError> = Pick<Mounted<HeadlessForm<V, Awaited<Result>, E>, undefined, Awaited<Result>>, "form" | "dispose">;
+/** For a definition made with `withSubmission` or `withReject`. */
+export interface MountSubmissionOptions<V extends object, Props, Result, Intent, Call extends readonly unknown[]>
+  extends Pick<MountFormOptions<V, Props, Result>, "engine" | "validate"> {
+  readonly definition: Pick<SubmissionDefinition<ConfigOption, V, V, Props, Result, Intent, Call>, "resolve">;
+}
+
+/** The same for one whose `onSubmit` takes something else than the form holds. */
+export interface MountSubmissionTransformOptions<V extends object, Output, Props, Result, Intent, Call extends readonly unknown[]>
+  extends Pick<MountTransformOptions<V, Output, Props, Result>, "engine" | "validate"> {
+  readonly definition: Pick<SubmissionDefinition<ConfigOption, V, Output, Props, Result, Intent, Call>, "resolve">;
+}
+
+export type MountedForm<V, Result, E = FormError, Intent = undefined, Call extends readonly unknown[] = []> = Pick<
+  Mounted<HeadlessForm<V, Awaited<Result>, E, Intent, Call>, Intent, Awaited<Result>>,
+  "form" | "dispose"
+>;
+
+interface Wired<V extends object> {
+  readonly "~submission": SubmissionWiring<V, unknown, unknown[]>;
+}
 
 const idle = { status: "idle" } as const;
 
@@ -122,7 +149,18 @@ const idle = { status: "idle" } as const;
  *     validateFields(form, fields) && { input, output: await toBooking(input, signal) },
  * });
  * ```
+ *
+ * A definition made with `withSubmission` adds arguments to `submit`, and
+ * `intent` and `reject` to `onSubmit`'s context. Any engine works with it.
  */
+export function mountForm<V extends object, Props, Result, Intent, Call extends readonly unknown[]>(
+  options: MountSubmissionOptions<V, Props, Result, Intent, Call>,
+  ...props: ResolveArgs<Props>
+): MountedForm<V, Result, FormError, Intent, Call>;
+export function mountForm<V extends object, Output, Props, Result, Intent, Call extends readonly unknown[]>(
+  options: MountSubmissionTransformOptions<V, Output, Props, Result, Intent, Call>,
+  ...props: ResolveArgs<Props>
+): MountedForm<V, Result, FormError, Intent, Call>;
 export function mountForm<V extends object, Props, Result>(
   options: MountFormOptions<V, Props, Result>,
   ...props: ResolveArgs<Props>
@@ -131,21 +169,27 @@ export function mountForm<V extends object, Output, Props, Result>(
   options: MountTransformOptions<V, Output, Props, Result>,
   ...props: ResolveArgs<Props>
 ): MountedForm<V, Result>;
+// In here the call and its intent are unknown. Only the overloads tie them to the definition.
 export function mountForm<V extends object, Output, Props, Result>(
-  { definition, engine, validate }: FormSource<V, Output, Props, Result> & {
+  { definition, engine, validate }: Pick<FormSource<V, Output, Props, Result>, "engine"> & {
+    readonly definition: { readonly resolve: (...props: ResolveArgs<Props>) => ResolvedDefinition<V, Output, Props, Result, never> };
     readonly validate?: ValidateForm<V, Output, true> | undefined;
   },
   ...props: ResolveArgs<Props>
-): MountedForm<V, Result> {
-  type Form = HeadlessForm<V, Awaited<Result>>;
+): MountedForm<V, Result, FormError, unknown, unknown[]> {
+  type Form = HeadlessForm<V, Awaited<Result>, FormError, unknown, unknown[]>;
+  type Status = SubmitStatus<Awaited<Result>, unknown>;
   const { form, dispose } = mount(
     {
-      definition,
+      // `mount` adds `intent` and `reject` to the handler's context when the hooks have `place`.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      definition: definition as FormSource<V, Output, Props, Result>["definition"],
       engine,
       features: featurePlan<Form>({ field: true, get: true, subscribe: true, run: true, status: true, submit: true, reset: true }),
-      createStore: ({ defaultValues }) => {
+      createStore: (resolved: ResolvedDefinition<V, Output, Props, Result> & Partial<Wired<V>>) => {
+        const { defaultValues, "~submission": wiring } = resolved;
         const state = createFormState(defaultValues, equalValues);
-        const status = createTransactionState<SubmitStatus<Awaited<Result>>>(idle);
+        const status = createTransactionState<Status>(idle);
         let depth = 0;
         const refuseInRun = (name: string) => {
           if (depth > 0) throw new Error(`Call ${name}() after run(), not inside it.`);
@@ -161,9 +205,9 @@ export function mountForm<V extends object, Output, Props, Result>(
             }
           });
         return {
-          store: { state, status, run, refuseInRun, field: createFieldHandles(state) },
+          store: { state, status, run, refuseInRun, wiring, field: createFieldHandles(state) },
           hooks: {
-            prepare: (signal, _intent: undefined) => {
+            prepare: (signal, _intent: unknown) => {
               // `onSubmit` takes the form's own type, which is only readonly in snapshots.
               // Read before the checks, which may write to the form.
               // oxlint-disable-next-line typescript/no-unsafe-type-assertion
@@ -184,20 +228,22 @@ export function mountForm<V extends object, Output, Props, Result>(
               // oxlint-disable-next-line typescript/no-unsafe-type-assertion
               return checked === true ? { input, output: input as unknown as Output } : checked;
             },
-            publish: (next: SubmitStatus<Awaited<Result>>) => status.set(next.status === "cancelled" ? idle : next),
+            publish: (next: Status) => status.set(next.status === "cancelled" ? idle : next),
+            ...(wiring && { place: (input: V, errors: SubmittedErrors<V>) => wiring.place(state, input, errors) }),
           },
         };
       },
-      createForm: ({ state, status, run, refuseInRun, field }, submission): Form => {
+      createForm: ({ state, status, run, refuseInRun, wiring, field }, submission): Form => {
         return {
           field,
           get: state.get,
           subscribe: state.subscribe,
           run,
           status: { get: status.get, subscribe: status.subscribe },
-          submit() {
+          submit(...call) {
             refuseInRun("submit");
-            return submission.submit(undefined);
+            // An ordinary form ignores what it is called with, such as a click event.
+            return submission.submit(wiring?.intent(...call));
           },
           reset(options) {
             refuseInRun("reset");
