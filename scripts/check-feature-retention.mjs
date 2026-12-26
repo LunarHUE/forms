@@ -89,6 +89,18 @@ for (const tracked of [false, true]) {
   assert.equal(rowModules.length, tracked ? 3 : 0, `${tracked ? "with" : "without"} fieldRows, row modules: ${rowModules.join(", ")}`);
 }
 
+for (const timed of [false, true]) {
+  // `fieldTiming` is imported either way too. Without it, a mounted form checks only on submit.
+  const { modules } = await bundle("timing", `
+    import { fieldTiming } from "../packages/core/dist/esm/define/field-timing.js";
+    import { mountFields } from "../packages/core/dist/esm/define/with-output.js";
+
+    export const mount = options => mountFields({ ...options${timed ? ", timing: fieldTiming()" : ""} });
+  `);
+  const timingModules = ["define/field-timing", "validation/fieldset-timing", "validation/timing"].filter((name) => modules.some((id) => id.endsWith(`/${name}.js`)));
+  assert.equal(timingModules.length, timed ? 3 : 0, `${timed ? "with" : "without"} fieldTiming, timing modules: ${timingModules.join(", ")}`);
+}
+
 async function bundle(name, source) {
   const input = join(import.meta.dir, `${name}-consumer.js`);
   const result = await build({

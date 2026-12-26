@@ -23,8 +23,14 @@ export interface RowsForm<F extends Fieldset, Result> extends Omit<Mounted<F, Re
 
 /** Connects the rows of one form, for `mountFields`. */
 export interface FieldRowsConnection<F extends Fieldset> {
-  /** Throws when two rows of a starting value have the same key. */
-  readonly wrapState: (state: FormState<FieldsetInput<F>>) => FormState<FieldsetInput<F>>;
+  /**
+   * Throws when two rows of a starting value have the same key. `wrapRest`
+   * wraps the result once more, and what the rows write goes through it too.
+   */
+  readonly wrapState: (
+    state: FormState<FieldsetInput<F>>,
+    wrapRest?: (state: FormState<FieldsetInput<F>>) => FormState<FieldsetInput<F>>,
+  ) => FormState<FieldsetInput<F>>;
   readonly extend: <Result>(mounted: Mounted<F, Result>) => RowsForm<F, Result>;
 }
 
@@ -99,11 +105,11 @@ export function fieldRows({ onStale }: FieldRowsOptions = {}): FieldRowsSource {
   return <F extends Fieldset>(fields: F): FieldRowsConnection<F> => {
     const arrays = new Map<string, ArrayRows<AnyRow>>();
     return {
-      wrapState(given) {
+      wrapState(given, wrapRest = (state) => state) {
         // Every key used below is an `each` field's, whose value is an array.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         const state = given as unknown as RowsState;
-        const wrapped: RowsState = {
+        const following: RowsState = {
           ...state,
           setValue(key, value, options) {
             const rows = arrays.get(key);
@@ -120,11 +126,14 @@ export function fieldRows({ onStale }: FieldRowsOptions = {}): FieldRowsSource {
             });
           },
         };
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+        const result = wrapRest(following as unknown as typeof given);
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+        const wrapped = result as unknown as RowsState;
         for (const [key, node] of Object.entries(fields)) {
           if (isEachField(node)) arrays.set(key, createArrayRows(wrapped, key, { keyOf: node.keyOf, onStale }));
         }
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        return wrapped as unknown as typeof given;
+        return result;
       },
       extend: ({ form, dispose }) => ({
         // `EachKey` allows only the names that `wrapState` put in the map.
