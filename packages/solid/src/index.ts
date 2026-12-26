@@ -34,6 +34,7 @@ export type {
 } from "./forms.js";
 export { createField, createValidator } from "./field.js";
 export { createFieldState } from "./field-state.js";
+export { createTextRef } from "./text-ref.js";
 export { createItems, Items } from "./items.js";
 export type { ItemsProps } from "./items.js";
 export type {

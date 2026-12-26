@@ -27,6 +27,9 @@ export const hydrate: typeof solidHydrate = (code, element, options) => {
   return solidHydrate(code, element, options);
 };
 
+/** Solid's `hydrate`, on a page where an earlier root may have been used. */
+export { hydrate as hydrateLater } from "solid-js/web";
+
 /** The Solid major the tests run on. */
 export const major: 1 | 2 = 1;
 

@@ -6,6 +6,9 @@ import { createEffect as effect } from "solid-js";
 export { hydrate, render, renderToString } from "@solidjs/web";
 export { Errored, flush } from "solid-js";
 
+/** Solid's `hydrate`, on a page where an earlier root may have been used. */
+export { hydrate as hydrateLater } from "@solidjs/web";
+
 /** The Solid major the tests run on. */
 export const major: 1 | 2 = 2;
 
