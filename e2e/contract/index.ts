@@ -10,7 +10,12 @@ export { type Capability, type Framework, frameworkNamed, frameworks } from "./f
 export {
   appElementId,
   clientEntry,
+  hydrateLaterEvent,
+  hydrateRoots,
+  hydrateTogether,
   indexTitle,
+  laterElementId,
+  laterParam,
   type RenderedPage,
   type RenderPage,
   statusFor,
