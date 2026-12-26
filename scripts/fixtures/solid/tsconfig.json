@@ -7,6 +7,7 @@
     "customConditions": ["@lunarhue/source"],
     "declaration": true,
     "emitDeclarationOnly": true,
+    "rootDir": "..",
     "outDir": "dist"
   },
   "include": ["*.tsx"]

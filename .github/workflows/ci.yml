@@ -69,14 +69,6 @@ jobs:
       - if: steps.setup.outputs.docs-only != 'true'
         run: bun scripts/check-feature-retention.mjs
       - if: steps.setup.outputs.docs-only != 'true'
-        name: Measure and exercise headless form bundles
-        shell: bash
-        run: bun scripts/size-headless.mjs | tee -a "$GITHUB_STEP_SUMMARY"
-      - if: steps.setup.outputs.docs-only != 'true'
-        name: Measure and exercise native form bundles
-        shell: bash
-        run: node scripts/size-native.mjs | tee -a "$GITHUB_STEP_SUMMARY"
-      - if: steps.setup.outputs.docs-only != 'true'
         run: bun run size
       # Builds a few real forms from source and prints their sizes, with no limits.
       - if: steps.setup.outputs.docs-only != 'true'
@@ -92,6 +84,16 @@ jobs:
         name: Measure consumer type instantiations
         run: bun benchmarks/typescript/run.ts | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
+      # These read the build output too. They come last so their tables land in
+      # the log tail that CI tools show.
+      - if: steps.setup.outputs.docs-only != 'true'
+        name: Measure and exercise headless form bundles
+        shell: bash
+        run: bun scripts/size-headless.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: steps.setup.outputs.docs-only != 'true'
+        name: Measure and exercise native form bundles
+        shell: bash
+        run: node scripts/size-native.mjs | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The docs site builds the packages from source, so a package change runs
   # this too. A change to Markdown alone counts as docs and skips it.
