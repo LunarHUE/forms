@@ -72,6 +72,11 @@ export interface DefinitionInstance {
   disconnect(this: void): void;
   /** Cancels the pending submission and refuses others for good. */
   dispose(this: void): void;
+  /**
+   * Internal: runs each later commit in `batch`, for an adapter whose effects would otherwise run between
+   * the listeners of one commit. Only a form with timed checks has it, since its edits write several fields.
+   */
+  readonly "~batch"?: (batch: <T>(fn: () => T) => T) => void;
 }
 
 /** A form's definition. One definition makes any number of instances. */
