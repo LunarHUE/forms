@@ -75,7 +75,7 @@ describe("submitProps", () => {
     expect(onSubmit.mock.calls[0]?.[1].at).toBe(at);
     expect(events.map((event) => [event.submitter, event.defaultPrevented])).toEqual([[publish, true]]);
     expect(element.outerHTML).toBe(before);
-    expect([publish.name, publish.value, { ...publish.dataset }]).toEqual(["", "", {}]);
+    expect([publish.name, publish.value, Object.keys(publish.dataset)]).toEqual(["", "", []]);
   });
 
   it("uses the default button for Enter", async () => {
