@@ -36,6 +36,8 @@ export interface SubmissionHooks<V, O, I, E, R, P> {
   publish(state: { readonly status: "submitting"; readonly intent: I } | Settlement<I, R>): void;
   /** Gets each settlement that `quietSaves` keeps from `publish`. Other engines don't call it. */
   quiet?(state: Settlement<I, R>): void;
+  /** The `get` of the form, by which `quietSaves` lets a feature of that form watch the attempts. */
+  readonly key?: object;
 }
 
 /** One engine per mounted form. Stores own validation, error placement and notifications. */
