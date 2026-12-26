@@ -122,12 +122,16 @@ export interface MountTimedOptions<F extends Fieldset, Props, Result> extends Mo
 /** The form inside `mountFields`, where its call and its intent are unknown. */
 type LooseForm<F extends Fieldset, Result> = MountedForm<FieldsetInput<F>, Result, FieldsetError, unknown, unknown[]>["form"];
 
-/** Validates one submission's input and puts the issues on the top-level fields they are in. */
-function checkOutput<F extends Fieldset>(
+/**
+ * Validates one submission's input and puts the issues on the top-level fields they are in.
+ * `place` can swap each error for a copy, once its path is the current one.
+ */
+export function checkOutput<F extends Fieldset>(
   form: Pick<FormState<FieldsetInput<F>>, "get" | "run" | "update">,
   fields: F & CheckSiblings<F>,
   { input, signal }: ValidateContext<FieldsetInput<F>>,
   start?: StartSubmit,
+  place = (error: FieldsetError) => error,
 ) {
   // Before the checks, so that an edit from here on counts as newer.
   const claim = start?.();
@@ -140,7 +144,7 @@ function checkOutput<F extends Fieldset>(
       const { values } = form.get();
       const current = found.flatMap((issue) => {
         const path = currentPath(fields, issue, input, values);
-        return path ? [toError({ ...issue, path })] : [];
+        return path ? [place(toError({ ...issue, path }))] : [];
       });
       for (const key of claim?.() ?? Object.keys(fields)) {
         // This also clears the older issues, which this run replaces even where the value was edited.

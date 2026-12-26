@@ -1,13 +1,17 @@
 import type { SubmissionEngine } from "../submission/engine.js";
 import type { Define } from "./define.js";
-import { defineForm, type Definition, type DefinitionInstance } from "./definition.js";
-import { mountHeadless } from "./headless.js";
+import { defineForm, type DefinitionInstance, type ResolvedDefinition } from "./definition.js";
+import { type MountHeadlessOptions, mountHeadless } from "./headless.js";
 
-/** Mounts `definition` with `engine`, which `disconnect` turns off and `connect` turns on again. */
-function mountInstance<V extends object, Props, Result>(
-  definition: Definition<V, V, Props, Result>,
+/** What `withValidation` puts in a resolved config. */
+export interface ValidationHooks<V extends object> {
+  readonly "~validation": Required<Pick<MountHeadlessOptions<V, V, unknown, unknown, object>, "check" | "wrapState">>;
+}
+
+/** Mounts a resolved config with `engine`, which `disconnect` turns off and `connect` turns on again. */
+function mountInstance<V extends object>(
+  resolved: ResolvedDefinition<V, V, undefined, unknown> & Partial<ValidationHooks<V>>,
   engine: SubmissionEngine,
-  props: Parameters<typeof definition.resolve>,
 ): DefinitionInstance {
   let connected = true;
   let cancel: (() => void) | undefined;
@@ -21,7 +25,7 @@ function mountInstance<V extends object, Props, Result>(
     };
   };
   // Not `mountForm`, which brings what only features and submission steps use.
-  const mounted = mountHeadless({ definition, engine: gated, finish: (form) => form }, ...props);
+  const mounted = mountHeadless({ definition: { resolve: () => resolved }, engine: gated, finish: (form) => form, ...resolved["~validation"] });
   return {
     ...mounted,
     connect() {
@@ -55,7 +59,7 @@ export const withEngine = (engine: SubmissionEngine): Define => {
       ...definition,
       // The adapters' types check the values and the props.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      "~mount": (...props) => mountInstance(definition as never, engine, props as never),
+      "~mount": (...props) => mountInstance(definition.resolve(...(props as never)) as never, engine),
     };
   };
   return Object.assign(mountable, { optionNames: [] });
