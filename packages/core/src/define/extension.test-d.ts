@@ -164,6 +164,9 @@ describe("invalid options", () => {
       readonly a: string;
       readonly b: string;
     }
+    interface Pattern extends ConfigOption {
+      readonly [key: `audit-${string}`]: string;
+    }
     interface Wide extends ConfigOption {
       readonly [key: string]: unknown;
     }
@@ -174,6 +177,8 @@ describe("invalid options", () => {
     configOption<Summary>("sumary");
     // @ts-expect-error two keys
     configOption<Two>("a");
+    // @ts-expect-error a pattern represents more than one option name
+    configOption<Pattern>("audit-log");
     // @ts-expect-error a wide key would type every config key
     configOption<Wide>("a");
     // @ts-expect-error onSubmit is reserved

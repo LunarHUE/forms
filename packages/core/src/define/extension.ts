@@ -74,7 +74,7 @@ type OptionName<Option extends ConfigOption, Name = OptionKeys<Option>> = [Name]
   : Name extends string
     ? [OptionKeys<Option>] extends [Name]
       ? // A record keyed by a wide string has no literal key.
-        string extends Name
+        {} extends Record<Name, 1>
         ? OptionError<"An option's key must be a string literal.">
         : Name extends ReservedName
           ? OptionError<`Option "${Name}" is reserved.`>
