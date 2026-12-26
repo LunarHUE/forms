@@ -16,7 +16,7 @@ export {
   statusFor,
   testIds,
 } from "./page.js";
-export { type ProbeField, type ProbeSource, type ProbeState, readProbe, startProbe } from "./probe.js";
+export { type ProbeField, type ProbeSource, type ProbeState, readProbe, startProbe, startSourceProbe } from "./probe.js";
 export { countRender } from "./renders.js";
 export { type ServerView, statusText, type SubmitLabels } from "./scenario.js";
 export { type Pages, type ScenarioId, scenarioAt, scenarios } from "./scenarios.js";
@@ -32,6 +32,7 @@ export { persistScenario } from "./scenarios/persist.js";
 export { type Line, type Order, rendersScenario } from "./scenarios/renders.js";
 export { type Delivery, rulesScenario } from "./scenarios/rules.js";
 export { saveScenario } from "./scenarios/save.js";
+export { standaloneScenario } from "./scenarios/standalone.js";
 
 /** The plugins every app passes to its one `createForms`. */
 export const sharedPlugins = [valibot(), devtoolsPlugin] as const;

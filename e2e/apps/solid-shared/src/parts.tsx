@@ -4,6 +4,7 @@ import {
   type ProbeSource,
   sharedPlugins,
   startProbe,
+  startSourceProbe,
   statusText,
   type SubmitLabels,
   testIds,
@@ -72,6 +73,24 @@ interface ProbeProps {
 export function Probe(props: ProbeProps) {
   let element: HTMLPreElement | undefined;
   afterHydration(() => (element ? startProbe(element, props.store, props.sources) : undefined));
+  return (
+    <pre
+      ref={(pre) => {
+        element = pre;
+      }}
+      data-testid={testIds.probe}
+    />
+  );
+}
+
+interface SourceProbeProps {
+  readonly source: ProbeSource;
+}
+
+/** The state probe of a form that has no store. */
+export function SourceProbe(props: SourceProbeProps) {
+  let element: HTMLPreElement | undefined;
+  afterHydration(() => (element ? startSourceProbe(element, props.source) : undefined));
   return (
     <pre
       ref={(pre) => {

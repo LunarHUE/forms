@@ -146,3 +146,12 @@ export function startProbe(element: Element, store: AnyFormStore, sources: Sourc
     fieldListeners.clear();
   };
 }
+
+/** `startProbe` for a source alone, such as a form from the standalone `define`, which has no store. */
+export function startSourceProbe(element: Element, source: ProbeSource): () => void {
+  const write = (): void => {
+    element.textContent = JSON.stringify(source.get(), null, 2);
+  };
+  write();
+  return source.subscribe(write);
+}
