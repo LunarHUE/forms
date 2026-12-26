@@ -24,8 +24,93 @@ interface Fixtures {
 const [firstFramework] = frameworks;
 if (firstFramework === undefined) throw new Error("contract/frameworks.ts lists no framework.");
 
+/** The events a Firefox page has seen, kept in the page itself. */
+interface InputLog {
+  readonly entries: string[];
+  dropped: number;
+}
+
+declare global {
+  interface Window {
+    e2eInputLog?: InputLog;
+  }
+}
+
+/**
+ * Runs in the page before its own scripts. Records pointer, mouse, click and
+ * focus events with their target and the active element, never values or text.
+ * It only listens, and keeps the log in the page so that no protocol message
+ * is sent while an action runs.
+ */
+function recordInput(): void {
+  const limit = 200;
+  const log: InputLog = { entries: [], dropped: 0 };
+  window.e2eInputLog = log;
+  // Playwright sends only this function to the page, so its helpers live inside it.
+  // oxlint-disable-next-line unicorn/consistent-function-scoping
+  const describe = (target: EventTarget | null): string => {
+    if (!(target instanceof Element)) return target === document ? "document" : target === window ? "window" : "none";
+    const tag = target.localName;
+    // The position tells apart buttons that differ only in their text.
+    const position = Array.prototype.indexOf.call(document.getElementsByTagName(tag), target);
+    const attributes = ["id", "type", "name", "data-testid"].flatMap((name) => {
+      const value = target.getAttribute(name);
+      return value === null ? [] : [`[${name}=${JSON.stringify(value)}]`];
+    });
+    return `${tag}#${position}${attributes.join("")}`;
+  };
+  const record = (type: string, target: EventTarget | null): void => {
+    const time = new Date(performance.timeOrigin + performance.now()).toISOString();
+    log.entries.push(
+      `${time} ${type} target=${describe(target)} active=${describe(document.activeElement)} hasFocus=${document.hasFocus()}`,
+    );
+    if (log.entries.length > limit) {
+      log.entries.shift();
+      log.dropped += 1;
+    }
+  };
+  // Shows that the recorder ran when no event follows.
+  record("start", document);
+  for (const type of ["pointerdown", "mousedown", "mouseup", "click", "focusin", "focusout"]) {
+    window.addEventListener(type, (event) => record(type, event.target), { capture: true, passive: true });
+  }
+}
+
+/** The page's input log as text, or why there is none. Never throws, and gives up on a page that doesn't answer. */
+async function readInputLog(page: Page): Promise<string> {
+  if (page.isClosed()) return "No input log: the page was closed.";
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<string>((resolve) => {
+    timer = setTimeout(() => resolve("No input log: the page didn't answer in 2 seconds."), 2_000);
+  });
+  const read = page
+    .evaluate(() => {
+      const log = window.e2eInputLog;
+      if (log === undefined) return "No input log: the recorder didn't run in this document.";
+      return [`${log.dropped} earlier entries dropped.`, ...log.entries].join("\n");
+    })
+    .catch(() => "No input log: the page closed or navigated during the read.");
+  try {
+    return await Promise.race([read, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export const test = base.extend<Fixtures & Options>({
   framework: [firstFramework, { option: true }],
+  // Clicks sometimes do nothing in Firefox, and traces don't record DOM events.
+  // An unexpected Firefox failure attaches the events its page saw.
+  page: async ({ page, browserName }, use, testInfo) => {
+    if (browserName !== "firefox") {
+      await use(page);
+      return;
+    }
+    await page.addInitScript(recordInput);
+    await use(page);
+    if (testInfo.status === testInfo.expectedStatus || testInfo.status === "passed") return;
+    await testInfo.attach("firefox-input-events", { body: await readInputLog(page), contentType: "text/plain" });
+  },
   knownFailure: [
     async ({ framework, browserName }, use, testInfo) => {
       const key = testInfo.titlePath.join(" > ");

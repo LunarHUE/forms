@@ -4,6 +4,7 @@ import {
   type ProbeSource,
   sharedPlugins,
   startProbe,
+  startSourceProbe,
   statusText,
   type SubmitLabels,
   testIds,
@@ -60,6 +61,17 @@ interface ProbeProps {
 export function Probe({ store, sources }: ProbeProps) {
   const element = useRef<HTMLPreElement>(null);
   useEffect(() => (element.current ? startProbe(element.current, store, sources) : undefined), [store, sources]);
+  return <pre ref={element} data-testid={testIds.probe} />;
+}
+
+interface SourceProbeProps {
+  readonly source: ProbeSource;
+}
+
+/** The state probe of a form that has no store. */
+export function SourceProbe({ source }: SourceProbeProps) {
+  const element = useRef<HTMLPreElement>(null);
+  useEffect(() => (element.current ? startSourceProbe(element.current, source) : undefined), [source]);
   return <pre ref={element} data-testid={testIds.probe} />;
 }
 

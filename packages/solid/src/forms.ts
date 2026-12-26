@@ -4,6 +4,7 @@ import type {
   ChoiceValue,
   Combined,
   DefineConfig,
+  DefinedForm,
   DefinedValue,
   DefineParts,
   DisabledInvalid,
@@ -16,6 +17,7 @@ import type {
   FormError,
   FormsConfig,
   FormStore,
+  HeadlessForm,
   HasChoice,
   IntentArgs,
   Needs,
@@ -31,9 +33,11 @@ import type {
   Plugins,
   PluginsFor,
   PluginsOf,
+  ResolveArgs,
   SchemaValue,
   StandardSchemaV1,
   Submission,
+  SubmitStatus,
   ValidatorInput,
   ValueOf,
   WithChoice,
@@ -544,15 +548,47 @@ export interface SolidFormDefinition<
  */
 export type FormOf<D> = D extends { readonly "~form"?: infer T } ? T : never;
 
+/** The form `createForm` makes from a definition of the standalone `define`. */
+export interface SolidHeadlessForm<V, Result> extends Omit<HeadlessForm<V, Result>, "status"> {
+  /** The current or last submission. */
+  readonly status: Accessor<SubmitStatus<Result>>;
+}
+
 /**
  * Makes the form. Call it in a component body: the form's subscriptions end
  * with that owner. `options` is required when the definition was made with
  * the function form of `define`, and absent otherwise.
  */
-export const createForm: <V, E, I, R, O, F extends FieldComponents, P extends Plugins, const X extends Plugins = []>(
-  definition: SolidFormDefinition<V, E, I, R, O, F, P>,
-  ...args: CreateFormArgs<NoInfer<O>, NoInfer<E>, NoInfer<V>, X>
-) => SolidForm<V, E, I, R, F, Combined<P, X>> =
+export const createForm: {
+  /**
+   * Takes a definition made with `withRows`, as the next signature does. The form also has `rows`,
+   * which `createRows` takes the result of.
+   */
+  <V extends object, Props, Result, Rows>(
+    // Only `resolve`, since `~types` has the awaited result, which an async `onSubmit` doesn't return.
+    definition: Pick<DefinedForm<V, V, Props, Result>, "resolve"> & {
+      readonly "~mount": (...props: readonly unknown[]) => { readonly form: { readonly rows: Rows } };
+    },
+    ...props: ResolveArgs<NoInfer<Props>>
+  ): SolidHeadlessForm<V, Awaited<Result>> & { readonly rows: Rows };
+  /**
+   * Takes a definition from the standalone `define` and the props its config
+   * callback asks for, read once. Only `status` is an accessor. To track a
+   * field, set a signal from the `subscribe` and `get` of its handle. When the
+   * owner is disposed, the form cancels its pending submission and refuses
+   * later ones.
+   */
+  <V extends object, Props, Result>(
+    // `Result` comes only from `resolve`, as above. `unknown` keeps the check of the other types in `~types`.
+    definition: DefinedForm<V, V, Props, unknown> & Pick<DefinedForm<V, V, Props, Result>, "resolve">,
+    ...props: ResolveArgs<NoInfer<Props>>
+  ): SolidHeadlessForm<V, Awaited<Result>>;
+  // Last, so that `ReturnType<typeof createForm>` and the like still read this one.
+  <V, E, I, R, O, F extends FieldComponents, P extends Plugins, const X extends Plugins = []>(
+    definition: SolidFormDefinition<V, E, I, R, O, F, P>,
+    ...args: CreateFormArgs<NoInfer<O>, NoInfer<E>, NoInfer<V>, X>
+  ): SolidForm<V, E, I, R, F, Combined<P, X>>;
+} =
   // The runtime builds the form the definition's types describe.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   createFormRuntime as never;

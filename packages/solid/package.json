@@ -106,6 +106,47 @@
   },
   "size-limit": [
     {
+      "name": "solid, standalone define",
+      "import": {
+        "dist/esm/index.js": "{ define, createForm }"
+      },
+      "limit": "4 kB"
+    },
+    {
+      "name": "solid, standalone define + field state",
+      "import": {
+        "dist/esm/index.js": "{ define, createForm, createFieldState }"
+      },
+      "limit": "4 kB"
+    },
+    {
+      "name": "solid, standalone define + field state + text ref",
+      "import": {
+        "dist/esm/index.js": "{ define, createForm, createFieldState, createTextRef }"
+      },
+      "limit": "4 kB"
+    },
+    {
+      "name": "./v1, standalone define",
+      "import": {
+        "dist/v1/esm/index.js": "{ define, createForm }"
+      },
+      "limit": "4 kB"
+    },
+    {
+      "name": "solid, standalone define + keyed rows",
+      "import": {
+        "dist/esm/index.js": "{ define, each, field, withFields, withRows, createForm, createFieldState, createTextRef, createRows }"
+      },
+      "limit": "5.5 kB"
+    },
+    {
+      "name": "0.2 and 0.3 together",
+      "path": "dist/esm/index.js",
+      "import": "*",
+      "limit": "18 kB"
+    },
+    {
       "name": "solid, fields bound by hand",
       "import": {
         "dist/esm/index.js": "{ createForms, createForm }"
@@ -128,20 +169,20 @@
     },
     {
       "name": ".",
-      "path": "dist/esm/index.js",
+      "path": "../../scripts/fixtures/legacy/solid.js",
       "import": "*",
       "limit": "15.5 kB"
     },
     {
       "name": "./v1",
-      "path": "dist/v1/esm/index.js",
+      "path": "../../scripts/fixtures/legacy/solid-v1.js",
       "import": "*",
       "limit": "15.5 kB"
     },
     {
       "name": "solid + valibot()",
       "import": {
-        "dist/esm/index.js": "*",
+        "../../scripts/fixtures/legacy/solid.js": "*",
         "../schema/dist/esm/valibot.js": "{ valibot }"
       },
       "limit": "16 kB"
@@ -149,7 +190,7 @@
     {
       "name": "solid + dirty()",
       "import": {
-        "dist/esm/index.js": "*",
+        "../../scripts/fixtures/legacy/solid.js": "*",
         "dist/esm/plugins.js": "{ dirty }"
       },
       "limit": "16 kB"
@@ -157,7 +198,7 @@
     {
       "name": "solid, everything on",
       "import": {
-        "dist/esm/index.js": "*",
+        "../../scripts/fixtures/legacy/solid.js": "*",
         "../schema/dist/esm/valibot.js": "{ valibot }",
         "dist/esm/plugins.js": "{ history, persist, rules, rebase, bind, dirty, baselineOnSubmit }",
         "dist/esm/text.js": "{ masked }"

@@ -5,6 +5,7 @@
 // forms code plus the fixture's own few lines. Run from the repo root:
 //
 //   bun run size:forms
+//   bun run build && bun run size:forms --built   # resolve consumer exports
 //   bun run size:forms --json   # the same sizes as JSON, for scripts/size-report.ts
 //
 // In GitHub Actions the table also goes to the job summary, unless --json is
@@ -21,6 +22,7 @@ const fixtures = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 
 // Workspace packages export their source under this condition.
 const sourceCondition = "@lunarhue/source";
+const built = process.argv.includes("--built");
 
 const external = /^(react|react-dom|solid-js|@solidjs\/web|valibot)(\/|$)/;
 
@@ -60,8 +62,8 @@ async function measure(framework: string, plugins: PluginOption[], form: string,
     mode,
     root: join(fixtures, framework),
     // The devtools fixture pulls in the panel, whose stylesheet is a virtual module.
-    plugins: [panelCss(), ...plugins],
-    resolve: { conditions: [sourceCondition, ...defaultClientConditions] },
+    plugins: built ? plugins : [panelCss(), ...plugins],
+    resolve: built ? {} : { conditions: [sourceCondition, ...defaultClientConditions] },
     define: { "process.env.NODE_ENV": JSON.stringify(mode) },
     build: {
       write: false,
@@ -112,9 +114,11 @@ if (json) {
     ),
   ].join("\n");
 
-  console.log("Minified, brotli. React, Solid and Valibot are external.\n");
+  const title = built ? "Form sizes from built packages" : "Form sizes";
+  const details = "Minified, brotli. React, Solid and Valibot are external.";
+  console.log(`${title}. ${details}\n`);
   console.log(table);
 
   const summary = process.env["GITHUB_STEP_SUMMARY"];
-  if (summary) appendFileSync(summary, `### Form sizes\n\nMinified, brotli. React, Solid and Valibot are external.\n\n${table}\n`);
+  if (summary) appendFileSync(summary, `### ${title}\n\n${details}\n\n${table}\n`);
 }

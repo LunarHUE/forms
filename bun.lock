@@ -219,6 +219,7 @@
       "version": "0.2.0",
       "devDependencies": {
         "@lunarhue/forms-core": "workspace:^",
+        "jsdom": "catalog:",
         "solid-js": "catalog:",
         "zustand": "catalog:",
       },

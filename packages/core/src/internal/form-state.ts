@@ -1,0 +1,180 @@
+import type { FormError } from "../errors.js";
+import type { WriteOptions } from "../handle.js";
+import type { FormResetOptions } from "../store.js";
+import type { DeepReadonly } from "../value.js";
+import { own, sameEntries, sameList } from "./equality.js";
+import { createTransactionState, type TransactionState } from "./transaction.js";
+
+/** The top-level field names of `V`. */
+export type FormKey<V> = keyof V & string;
+
+/** The top-level fields a flag is on for. A field that is missing is off. */
+export type FormFlags<V> = { readonly [K in FormKey<V>]?: true };
+
+/** The top-level fields that have errors. A list is never empty. */
+export type FormErrors<V, E = FormError> = { readonly [K in FormKey<V>]?: readonly E[] };
+
+/**
+ * Everything the form state holds, as one immutable value. A member keeps its
+ * identity until its own contents change, so `===` tells whether it did.
+ */
+export interface FormStateSnapshot<V, E = FormError> {
+  /** The input values, before any schema transform. */
+  readonly values: DeepReadonly<V>;
+  /** What `values` is compared with and `reset()` goes back to. */
+  readonly baseline: DeepReadonly<V>;
+  /** The fields whose value differs from the baseline. */
+  readonly dirty: FormFlags<V>;
+  readonly touched: FormFlags<V>;
+  /** The errors of each field that has any, its validation issues first and then its user errors. */
+  readonly errors: FormErrors<V, E>;
+  /** The validation issues alone. Each list is also the start of the field's list in `errors`. */
+  readonly issues: FormErrors<V, E>;
+}
+
+/** Identifies one check of a field. A submit's has as `older` the check that was pending when it started. */
+export interface CheckMark {
+  readonly older?: CheckMark | undefined;
+}
+
+/**
+ * The top-level fields that had their first check. Each has a mark of its
+ * latest check when that one was asynchronous, which tells a late result
+ * whether it still counts.
+ *
+ * A mark that is itself a key is a check whose delay a blur wants to end. It
+ * is in here so that a `run` that throws takes that back too.
+ */
+export type FirstChecks = ReadonlyMap<string | CheckMark, CheckMark | undefined>;
+
+/**
+ * The state of one form. Each write is one commit, and `run` makes several
+ * writes one commit that a throw rolls back whole. A write, or an outermost
+ * `run`, that leaves the contents as they were wakes nobody.
+ *
+ * `aside` holds the fields that had their first check, for the validation
+ * timings, which alone add to it. The form keeps it because only the form sees
+ * every `reset`, which clears it, and every `run`.
+ */
+export interface FormState<V, E = FormError> extends Pick<TransactionState<FormStateSnapshot<V, E>, FirstChecks>, "get" | "run" | "subscribe" | "beforeWrite" | "aside"> {
+  /**
+   * Replaces one field's value. A user edit, the default, also clears the
+   * field's user errors. Does nothing when the value is the same by `Object.is`.
+   */
+  setValue<K extends FormKey<V>>(this: void, key: K, value: V[K], options?: WriteOptions): void;
+  setTouched(this: void, key: FormKey<V>, touched?: boolean): void;
+  /** Replaces one field's user errors. An empty list clears them. Validation issues stay. */
+  setErrors(this: void, key: FormKey<V>, errors: readonly E[]): void;
+  /**
+   * Goes back to the baseline, or to the value the form started with, or to
+   * new `values`. The result is the new baseline, and every flag and error is cleared.
+   */
+  reset(this: void, options?: FormResetOptions<V>): void;
+  /**
+   * Replaces whole members of the snapshot in one commit and checks nothing.
+   * Only for internal functions such as `setIssues`, which stay apart so that
+   * a form that doesn't use them doesn't ship them.
+   */
+  update(this: void, change: Partial<FormStateSnapshot<V, E>>): void;
+}
+
+/** `FormStateSnapshot` without its key types, which the public type of `createFormState` checks. */
+type Loose = Readonly<Record<keyof FormStateSnapshot<never>, object>>;
+
+const members = ["values", "baseline", "dirty", "touched", "errors", "issues"] as const;
+
+const pristine = (values: object): Loose => ({ values, baseline: values, dirty: {}, touched: {}, errors: {}, issues: {} });
+
+/** `record` with `value` at `key`, or without `key` when `value` is undefined. A copy unless nothing changes. */
+function put(record: object, key: string, value: unknown): object {
+  if (own(record, key) === value) return record;
+  const next: Record<string, unknown> = { ...record, [key]: value };
+  if (value === undefined) delete next[key];
+  return next;
+}
+
+/** The list at `key` of an `errors` or `issues` record. Empty when there is none. */
+export function listAt(record: object, key: string): readonly unknown[] {
+  // Only lists are ever put in these two records.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  return (own(record, key) ?? []) as readonly unknown[];
+}
+
+/** `record` with `list` at `key`, or without `key` when the list is empty. */
+export const putList = (record: object, key: string, list: readonly unknown[]): object => put(record, key, list.length > 0 ? list : undefined);
+
+/**
+ * `next` with each member that has the contents of `old`'s replaced by it, or
+ * `old` itself when all do. When none has to be replaced, `next` itself, so an
+ * outer `run` commits the very state that a `run` inside it left.
+ */
+function settle(next: Loose, old: Loose): Loose {
+  const settled: Record<keyof Loose, object> = { ...next };
+  for (const member of members) {
+    if (sameEntries(next[member], old[member], member === "errors" || member === "issues" ? sameList : Object.is)) settled[member] = old[member];
+  }
+  return [old, next].find((state) => sameEntries(settled, state)) ?? settled;
+}
+
+/**
+ * Makes the state of one form. `initial` is the first value and baseline, a
+ * plain object. The state never changes the objects it is given and shares
+ * them instead of copying, so the caller mustn't change them either.
+ *
+ * `equals` decides whether a field is dirty. It has no default, so a form with
+ * its own comparison doesn't ship `equalValues`.
+ */
+export function createFormState<V extends object, E = FormError>(
+  initial: V,
+  equals: (value: unknown, baseline: unknown) => boolean,
+): FormState<V, E> {
+  const state = createTransactionState<Loose, FirstChecks>(pristine(initial));
+
+  const update = (change: Partial<Loose>) => {
+    const old = state.get();
+    state.set(settle({ ...old, ...change }, old));
+  };
+
+  const form = {
+    update,
+    aside: state.aside,
+    get: state.get,
+    subscribe: state.subscribe,
+    beforeWrite: state.beforeWrite,
+    run: <T>(fn: () => T): T =>
+      state.run(() => {
+        const before = state.get();
+        const result = fn();
+        // Writes that undo each other leave equal contents in new objects.
+        state.set(settle(state.get(), before));
+        return result;
+      }),
+    setValue(key: string, value: unknown, options?: WriteOptions) {
+      const { values, baseline, dirty, errors, issues } = state.get();
+      if (Object.is(own(values, key), value)) return;
+      update({
+        // Not `put`, since a field set to undefined keeps its key.
+        values: { ...values, [key]: value },
+        dirty: put(dirty, key, equals(value, own(baseline, key)) ? undefined : true),
+        errors: options?.edited === false ? errors : put(errors, key, own(issues, key)),
+      });
+    },
+    setTouched(key: string, touched = true) {
+      update({ touched: put(state.get().touched, key, touched || undefined) });
+    },
+    setErrors(key: string, user: readonly E[]) {
+      const { errors, issues } = state.get();
+      update({ errors: putList(errors, key, [...listAt(issues, key), ...user]) });
+    },
+    reset(options?: FormResetOptions<V>) {
+      // One transaction, so a refused reset keeps both and listeners see both reset.
+      state.run(() => {
+        state.aside.current = undefined;
+        update(pristine(options?.values ?? (options?.to === "initial" ? initial : state.get().baseline)));
+      });
+    },
+  };
+  // The members are keyed by plain strings inside. The interface ties each key to its value type.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  return form as unknown as FormState<V, E>;
+}

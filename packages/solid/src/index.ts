@@ -29,9 +29,13 @@ export type {
   SolidForm,
   SolidFormDefinition,
   SolidForms,
+  SolidHeadlessForm,
   ValidateProp,
 } from "./forms.js";
 export { createField, createValidator } from "./field.js";
+export { createFieldState } from "./field-state.js";
+export { createRows } from "./rows.js";
+export { createTextRef } from "./text-ref.js";
 export { createItems, Items } from "./items.js";
 export type { ItemsProps } from "./items.js";
 export type {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { encodeSegment, errorId, fieldId, optionId } from "./ids.js";
+import { encodeSegment, errorId, fieldId, optionId } from "./identity.js";
 
 describe("ids", () => {
   it("keeps a dotted key apart from the nested path", () => {

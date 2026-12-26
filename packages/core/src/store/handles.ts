@@ -5,7 +5,7 @@ import type { AnyFormStore } from "../store.js";
 import type { ValidatorInput } from "../validator.js";
 import type { StoreCore } from "./core.js";
 import { freeze } from "./freeze.js";
-import { fieldId } from "./ids.js";
+import { fieldId } from "../internal/identity.js";
 import { isPlainObject, merge } from "./tree.js";
 import type { Validation } from "./runner.js";
 

@@ -1,6 +1,11 @@
 name: Setup
 description: Install Bun, then Node and the dependencies unless only docs changed.
 
+inputs:
+  run-all:
+    description: "'true' to skip the docs-only check and run everything."
+    default: "false"
+
 outputs:
   docs-only:
     description: "'true' when every file changed since the base is docs."
@@ -15,11 +20,11 @@ runs:
         bun-version-file: package.json
 
     # Pull requests compare with their base branch, pushes with the commit
-    # before them. Anything else, or a base git can't find, runs everything.
+    # before them. Anything else, run-all, or a base git can't find, runs everything.
     - id: changes
       shell: bash
       env:
-        BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event_name == 'push' && github.event.before || '' }}
+        BASE: ${{ inputs.run-all != 'true' && (github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event_name == 'push' && github.event.before) || '' }}
       run: |
         docs_only=$(bun scripts/docs-only.ts "$BASE")
         echo "docs-only=$docs_only" >> "$GITHUB_OUTPUT"

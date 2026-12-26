@@ -1,4 +1,10 @@
 export { attach } from "./attach.js";
+export { define } from "./define/define.js";
+export { configOption } from "./define/extension.js";
+export { withFields } from "./define/with-fields.js";
+export { withRows } from "./define/with-rows.js";
+export { each } from "./fields/each.js";
+export { field } from "./fields/field.js";
 export { createFormsCore } from "./forms-core.js";
 export { branch } from "./store/branch.js";
 export { debounced, pipe, recheckOnSubmit, validateOn } from "./validate-timing.js";
@@ -12,9 +18,33 @@ export { fieldValidators } from "./store/validate/fields.js";
 export { formValidator } from "./store/validate/form.js";
 export { invalidFields, subscribeInvalid } from "./invalid.js";
 export { splitPath } from "./path.js";
-export { encodeSegment, errorId, fieldId, optionId } from "./store/ids.js";
+export { encodeSegment, errorId, fieldId, optionId } from "./internal/identity.js";
 export { perField, type Subscribe } from "./store/cells.js";
 
+// What `define` returns. A declaration tsc writes for a consumer's form names
+// it, and `Definition` is the `createFormsCore` one.
+export type {
+  Definition as DefinedForm,
+  DefinitionInstance,
+  InputOf,
+  OutputOf,
+  PropsOf,
+  ResolveArgs,
+  ResultOf,
+} from "./define/definition.js";
+export type { ConfigOption, ExtendedDefine, ExtendedDefinition, OptionStep } from "./define/extension.js";
+export type { FieldsDefine, FieldsOption } from "./define/with-fields.js";
+export type { FormRows, RowsDefine, RowsDefinition } from "./define/with-rows.js";
+export type { EachField, EachOptions } from "./fields/each.js";
+export type { KeyedRows, RowFieldHandle, RowFieldState } from "./fields/keyed-rows.js";
+export type { Row, RowList } from "./fields/rows.js";
+export type { DefaultField, Field } from "./fields/field.js";
+export type { FieldsetInput } from "./fields/fieldset.js";
+// What `useForm` and `createForm` return for one, and what its members give.
+export type { HeadlessForm, SubmitStatus } from "./define/headless.js";
+export type { FieldHandles, FieldState, StateHandle } from "./internal/field-handle.js";
+export type { FormStateSnapshot } from "./internal/form-state.js";
+export type { Settlement } from "./submission/engine.js";
 export type {
   AttachedPart,
   BaselineAt,

@@ -28,8 +28,24 @@ interface Consumer {
   readonly links: Readonly<Record<string, string>>;
 }
 
-const plugins = (adapter: string) => `
-import { createForms, defineField, type FieldApi, type refuse as fromMain } from "@lunarhue/forms-${adapter}";
+const plugins = (adapter: string, hook: string, fieldHook: string, textRef: string, rowsHook: string) => `
+import {
+  configOption,
+  createForms,
+  define,
+  defineField,
+  each,
+  field,
+  ${hook},
+  ${fieldHook},
+  ${textRef},
+  ${rowsHook},
+  withFields,
+  withRows,
+  type ConfigOption,
+  type FieldApi,
+  type refuse as fromMain,
+} from "@lunarhue/forms-${adapter}";
 import { history, refuse, ruled, rules } from "@lunarhue/forms-${adapter}/plugins";
 import { digits, masked } from "@lunarhue/forms-${adapter}/text";
 
@@ -52,6 +68,38 @@ export const order = forms.define(
 );
 
 export const undoLimit = history(10);
+
+export interface Summary extends ConfigOption {
+  readonly summary: (values: this["~form"]["input"]) => string;
+}
+export const summary = configOption<Summary>("summary");
+export const defineSummary = summary(define);
+export const defineContact = withFields(defineSummary);
+export const address = { street: field(""), city: field("Oslo") };
+
+export const profile = define({ defaultValues: { name: "" }, onSubmit: async (values) => values.name.length });
+export const invite = define((props: { readonly email: string }) => ({ defaultValues: { email: props.email } }));
+export const summarized = defineSummary({ defaultValues: { name: "" }, summary: (values) => values.name });
+export const contact = defineContact({ fields: { name: field(""), address }, summary: (values) => values.address.city });
+
+export const useInvite = (email: string) => ${hook}(invite, { email });
+export const useContact = () => ${hook}(contact);
+export const useStreet = () => useContact().field("address");
+export const readContact = () => useContact().get();
+export const readStreet = () => useStreet().get();
+export const useStreetState = () => ${fieldHook}(useStreet());
+export const useNameRef = () => ${textRef}(${hook}(profile).field("name"));
+export const members = each({ id: field(""), name: field("") }, { keyOf: ({ id }) => id });
+export const defineRows = withRows(defineContact);
+export const team = defineRows({ fields: { members }, summary: (values) => String(values.members.length) });
+export const useTeam = () => ${hook}(team);
+export const useMembers = () => useTeam().rows("members");
+export const useMemberRows = () => ${rowsHook}(useMembers());
+export const useFirstName = () => {
+  const [row] = useMembers().get().rows;
+  return row && ${fieldHook}(useMembers().field(row, "name"));
+};
+export const submitProfile = () => ${hook}(profile).submit();
 `;
 
 // Valibot, zustand and devtools with React, zod and a signal with Solid, so
@@ -135,8 +183,8 @@ const react = { ...ours("react"), react: "packages/react/node_modules/react", "@
 const solid = { ...ours("solid"), "solid-js": "packages/solid/node_modules/solid-js", "@solidjs/web": "packages/solid/node_modules/@solidjs/web" };
 
 const consumers: readonly Consumer[] = [
-  { name: "react", source: plugins("react"), links: react },
-  { name: "solid", source: plugins("solid"), links: solid },
+  { name: "react", source: plugins("react", "useForm", "useFieldState", "useTextRef", "useRows"), links: react },
+  { name: "solid", source: plugins("solid", "createForm", "createFieldState", "createTextRef", "createRows"), links: solid },
   { name: "react/mini", source: reactMini, links: react },
   {
     name: "react + schema + bind",

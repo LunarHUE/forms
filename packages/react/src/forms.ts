@@ -3,7 +3,9 @@ import type {
   AnyFormStore,
   Combined,
   DefineConfig,
+  DefinedForm,
   DefinedValue,
+  DefinitionInstance,
   DefineParts,
   DisabledInvalid,
   ErrorOf,
@@ -12,6 +14,7 @@ import type {
   FormsConfig,
   FormSnapshot,
   FormStore,
+  HeadlessForm,
   IntentArgs,
   InvalidField,
   NamedParts,
@@ -23,13 +26,14 @@ import type {
   Plugins,
   PluginsOf,
   PluginsFor,
+  ResolveArgs,
   SchemaValue,
   StandardSchemaV1,
   Submission,
   ValueOf,
 } from "@lunarhue/forms-core";
 import { attach, createFormsCore, invalidFields, subscribeInvalid } from "@lunarhue/forms-core";
-import { createContext, createElement, Fragment, type ReactElement, type ReactNode, useContext, useMemo, useState } from "react";
+import { createContext, createElement, Fragment, type ReactElement, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { type AnyScope, makeScope } from "./bound.js";
 import { generatedIdUsed, useId, useSyncExternalStore } from "#lunarhue/react";
 import type { HandleLike, IsEqual } from "./field.js";
@@ -468,6 +472,16 @@ export const createForms: <const P extends Plugins = [], E = FormError, F extend
   return forms as never;
 };
 
+/** What `useForm` keeps for the form it made. Only a form from the standalone `define` has an `instance`. */
+interface MadeForm {
+  readonly definition: object;
+  readonly form: object;
+  readonly instance?: DefinitionInstance | undefined;
+}
+
+/** React before 19 warns about a layout effect on the server, where neither kind runs. */
+const useBrowserLayoutEffect = typeof document === "undefined" ? useEffect : useLayoutEffect;
+
 /**
  * Makes the form on the first render and returns the same object on every
  * render after. The store and the bound components are made in a `useState`
@@ -480,20 +494,58 @@ export const createForms: <const P extends Plugins = [], E = FormError, F extend
  * does, `useForm` makes a new form from it with the current arguments and
  * returns that one from then on. The old form's values are dropped.
  */
-export const useForm: <V, E, I, R, O, F extends FieldComponentMap, P extends Plugins, const X extends Plugins = []>(
-  definition: ReactFormDefinition<V, E, I, R, O, F, P>,
-  ...args: UseFormArgs<NoInfer<O>, NoInfer<E>, NoInfer<V>, X>
-) => FormInstance<V, E, I, R, F, Combined<P, X>> = (definition, ...args) => {
+export const useForm: {
+  /**
+   * Takes a definition made with `withRows`, as the next signature does. The form also has `rows`,
+   * which `useRows` takes the result of.
+   */
+  <V extends object, Props, Result, Rows>(
+    // Only `resolve`, since `~types` has the awaited result, which an async `onSubmit` doesn't return.
+    definition: Pick<DefinedForm<V, V, Props, Result>, "resolve"> & {
+      readonly "~mount": (...props: readonly unknown[]) => { readonly form: { readonly rows: Rows } };
+    },
+    ...props: ResolveArgs<NoInfer<Props>>
+  ): HeadlessForm<V, Awaited<Result>> & { readonly rows: Rows };
+  /**
+   * Takes a definition from the standalone `define` and the props its config
+   * callback asks for, read on the first render only. The form's members don't
+   * subscribe the component. Read a field with `useFieldState`. Pass the
+   * `subscribe` and `get` of `form` or `form.status` to `useSyncExternalStore`.
+   *
+   * An unmount cancels the pending submission and refuses later ones. So does
+   * an `Activity` that hides the component, until it is shown again. The
+   * form's values stay.
+   */
+  <V extends object, Props, Result>(
+    // `Result` comes only from `resolve`, as above. `unknown` keeps the check of the other types in `~types`.
+    definition: DefinedForm<V, V, Props, unknown> & Pick<DefinedForm<V, V, Props, Result>, "resolve">,
+    ...props: ResolveArgs<NoInfer<Props>>
+  ): HeadlessForm<V, Awaited<Result>>;
+  // Last, so that `ReturnType<typeof useForm>` and the like still read this one.
+  <V, E, I, R, O, F extends FieldComponentMap, P extends Plugins, const X extends Plugins = []>(
+    definition: ReactFormDefinition<V, E, I, R, O, F, P>,
+    ...args: UseFormArgs<NoInfer<O>, NoInfer<E>, NoInfer<V>, X>
+  ): FormInstance<V, E, I, R, F, Combined<P, X>>;
+} = (definition: object, ...args: readonly unknown[]) => {
   const generatedId = useId();
-  const make = () => {
+  const make = (): MadeForm => {
+    const { "~mount": mount }: Pick<DefinedForm<never, never, never, never>, "~mount"> = definition;
+    const instance = mount?.(...args);
+    if (instance) return { definition, form: instance.form, instance };
     const maker = makers.get(definition);
     if (maker === undefined) throw new Error(problem("form:definition"));
-    return maker(args, generatedId);
+    return { definition, form: maker(args, generatedId) };
   };
-  const [form, setForm] = useState(make);
+  const [made, setMade] = useState(make);
   // A hot reload runs the module again and passes a new definition while React keeps the old form.
   // Swap in a form from the new definition. React renders again at once, before any child sees the old one.
-  if (madeFrom.get(form) !== definition) setForm(make());
+  if (made.definition !== definition) setMade(make());
+  const { form, instance } = made;
+  // React also runs the cleanup below when an `Activity` hides the component and when StrictMode mounts it
+  // twice, so it must not dispose the form. A layout effect connects before the children's effects may submit.
+  useBrowserLayoutEffect(() => instance?.connect(), [instance]);
+  // Not the layout effect's cleanup, which also runs when a Suspense fallback replaces the component.
+  useEffect(() => instance?.disconnect, [instance]);
   // The runtime form is the one the definition's types describe.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   return form as never;

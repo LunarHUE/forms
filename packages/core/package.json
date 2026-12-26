@@ -91,8 +91,14 @@
   },
   "size-limit": [
     {
-      "name": ".",
+      "name": "0.2 and 0.3 together",
       "path": "dist/esm/index.js",
+      "import": "*",
+      "limit": "13.5 kB"
+    },
+    {
+      "name": ".",
+      "path": "../../scripts/fixtures/legacy/core.js",
       "import": "*",
       "limit": "11 kB"
     },
@@ -167,7 +173,7 @@
     {
       "name": "core + dirty()",
       "import": {
-        "dist/esm/index.js": "*",
+        "../../scripts/fixtures/legacy/core.js": "*",
         "dist/esm/plugins/index.js": "{ dirty }"
       },
       "limit": "12 kB"
