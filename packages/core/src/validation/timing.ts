@@ -84,10 +84,13 @@ export function createValidationTiming<V extends FieldInputs<S> & FieldReads<S[k
         const { values } = form.get();
         form.setValue(key, value, options);
         if (form.get().values === values) return;
-        const known = new Set(checked.current);
-        if (on === "input" && options?.edited !== false && isDeclared(key)) checked.current = known.add(key);
+        // This runs on every keystroke, so it copies the record only to add a field.
+        if (on === "input" && options?.edited !== false && isDeclared(key) && !checked.current?.has(key)) {
+          checked.current = new Set(checked.current).add(key);
+        }
         const names: readonly string[] = affected ? affected([key]) : [key];
-        validateFields(form, fields, { keys: [...known].filter(isDeclared).filter((name) => names.includes(name)), mapError });
+        const keys = names.filter((name): name is Key => isDeclared(name) && checked.current?.has(name) === true);
+        if (keys.length > 0) validateFields(form, fields, { keys, mapError });
       });
     },
     blur(key) {

@@ -167,6 +167,70 @@ describe("dependent fields", () => {
   });
 });
 
+describe("the work of an edit", () => {
+  it("doesn't read through the checked fields unless it adds one", () => {
+    class Unread extends Set<string> {
+      override [Symbol.iterator](): never {
+        throw new Error("read through");
+      }
+    }
+    for (const on of ["blur", "input", "submit"] as const) {
+      const { form, timing } = make({ on });
+      const record = new Unread();
+      record.add("name").add("confirm");
+      form.aside.current = record;
+      timing.edit("name", "Ada");
+      timing.edit("name", "");
+      timing.edit("password", "a", { edited: false });
+      expect(form.aside.current).toBe(record);
+      expect(form.get().issues).toEqual({ name: [error("Required")], confirm: [error("Passwords differ")] });
+    }
+  });
+
+  it("adds a first check to a copy, so a throw puts the old record back", () => {
+    const { form, timing } = make({ on: "input" });
+    timing.edit("name", "Ada");
+    const record = form.aside.current;
+    expect(() => {
+      form.run(() => {
+        timing.edit("password", "a");
+        expect(form.aside.current).toEqual(new Set(["name", "password"]));
+        throw new Error("stop");
+      });
+    }).toThrow("stop");
+    expect(form.aside.current).toBe(record);
+    expect(record).toEqual(new Set(["name"]));
+  });
+
+  it("starts no validation when no affected field had its first check", () => {
+    const state = createFormState(initial, equalValues);
+    const run = vi.fn<(fn: () => unknown) => void>();
+    const form: typeof state = {
+      ...state,
+      run: (fn) => {
+        run(fn);
+        return state.run(fn);
+      },
+    };
+    const timing = createValidationTiming(form, fields, { affected });
+    timing.validate(["name"]);
+    run.mockClear();
+    timing.edit("password", "a");
+    timing.edit("plan", "team");
+    // Only the run of each edit, and none from `validateFields`.
+    expect(run).toHaveBeenCalledTimes(2);
+    timing.edit("name", "Ada");
+    expect(run).toHaveBeenCalledTimes(4);
+
+    // Checked by the first helper, but this one doesn't declare it.
+    timing.validate(["password"]);
+    const other = createValidationTiming(form, { name: fields.name });
+    run.mockClear();
+    other.edit("password", "b");
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("validate", () => {
   it("checks exactly a wizard step and leaves the other steps waiting", () => {
     const { form, timing } = make();
