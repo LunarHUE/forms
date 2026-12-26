@@ -23,6 +23,9 @@ export type AsyncFieldCheck<V> = (
 /** The failures of a field in the order its checks are declared. A promise has those of one check, and never rejects. */
 export type StartedChecks = readonly (CheckFailure | Promise<readonly CheckFailure[]>)[];
 
+/** What ends each delay that a field's checks are waiting for. There is one only for the checks of an edit. */
+export type CheckWaits = Set<() => void>;
+
 /** A field with asynchronous checks. The functions that only check synchronously refuse it. */
 export interface AsyncField {
   readonly "~async": {
@@ -35,6 +38,7 @@ export interface AsyncField {
       value: unknown,
       siblings: object,
       signal: PlatformAbortSignal | undefined,
+      waits?: CheckWaits,
     ) => StartedChecks;
   };
 }
@@ -104,6 +108,6 @@ export function validateAsync<V>(check: AsyncFieldCheck<V>): <F extends Field<V>
   return (target) => {
     const { "~async": earlier }: Field<unknown> & Partial<AsyncField> = target;
     const checks = [...(earlier?.checks ?? []), { after: target.checks.length, check }];
-    return { ...target, "~async": { checks, start } };
+    return { ...target, "~async": { checks, start: earlier?.start ?? start } };
   };
 }

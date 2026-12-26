@@ -51,20 +51,20 @@ export interface ValidationTiming<V, S extends SyncFieldRecord> extends TimedWri
 export type TimedForm<V> = Pick<FormState<V>, "get" | "run" | "update" | "setValue" | "setTouched" | "reset" | "aside">;
 
 /** Records the first check of `keys`, each with the mark of its latest check. Copies, so that a rollback has the old record. */
-export function markChecked({ aside }: Pick<TimedForm<never>, "aside">, keys: readonly string[], mark?: CheckMark): void {
+export function markChecked({ aside }: Pick<TimedForm<never>, "aside">, keys: readonly (string | CheckMark)[], mark?: CheckMark): void {
   const next = new Map(aside.current);
   for (const key of keys) next.set(key, mark);
   aside.current = next;
 }
 
-/** Times the writes. `check` is called inside their commit, for fields that had their first check. */
+/** Times the writes. `check` is called inside their commit, for fields that had their first check. `edited` tells an edit from a blur. */
 export function createTimedWrites<V, Key extends string>(
   form: TimedForm<V>,
   fields: Readonly<Record<Key, unknown>>,
   { on = "blur", affected, check }: {
     readonly on?: ValidateTiming | undefined;
     readonly affected?: EditSelector<FormKey<V>, Key> | undefined;
-    readonly check: (keys: readonly Key[]) => void;
+    readonly check: (keys: readonly Key[], edited?: boolean) => void;
   },
 ): TimedWrites<V> {
   const { aside: checked, run, reset } = form;
@@ -85,7 +85,7 @@ export function createTimedWrites<V, Key extends string>(
         }
         const names: readonly string[] = affected ? affected([key]) : [key];
         const keys = names.filter((name): name is Key => isDeclared(name) && checked.current?.has(name) === true);
-        if (keys.length > 0) check(keys);
+        if (keys.length > 0) check(keys, true);
       });
     },
     blur(key) {

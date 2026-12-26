@@ -41,8 +41,11 @@ export interface CheckMark {
  * The top-level fields that had their first check. Each has a mark of its
  * latest check when that one was asynchronous, which tells a late result
  * whether it still counts.
+ *
+ * A mark that is itself a key is a check whose delay a blur wants to end. It
+ * is in here so that a `run` that throws takes that back too.
  */
-export type FirstChecks = ReadonlyMap<string, CheckMark | undefined>;
+export type FirstChecks = ReadonlyMap<string | CheckMark, CheckMark | undefined>;
 
 /**
  * The state of one form. Each write is one commit, and `run` makes several

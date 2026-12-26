@@ -127,18 +127,21 @@ for (const timed of [false, true]) {
   assert.equal(timingModules.length, timed ? 3 : 0, `${timed ? "with" : "without"} fieldTiming, timing modules: ${timingModules.join(", ")}`);
 }
 
-for (const step of ["validate", "validateAsync"]) {
-  // Both are imported. A form without asynchronous checks doesn't bundle their runner.
+for (const step of ["validate(check)", "validateAsync(check)", "validateAsync(check), debounceAsync(300)"]) {
+  // All are imported. A form without asynchronous checks doesn't bundle their runner, nor the timer unless one waits.
   const { modules } = await bundle("async", `
     import { mountFields } from "../packages/core/dist/esm/define/with-output.js";
     import { field, validate } from "../packages/core/dist/esm/fields/field.js";
+    import { debounceAsync } from "../packages/core/dist/esm/validation/debounce-async.js";
     import { validateAsync } from "../packages/core/dist/esm/validation/validate-async.js";
 
     export const mount = mountFields;
-    export const declare = check => field("", ${step}(check));
+    export const declare = check => field("", ${step});
   `);
   const hasAsync = modules.some(id => id.endsWith("/validation/validate-async.js"));
-  assert.equal(hasAsync, step === "validateAsync", `${step} build, asynchronous checks`);
+  assert.equal(hasAsync, step.startsWith("validateAsync"), `${step} build, asynchronous checks`);
+  const hasDebounce = modules.some(id => id.endsWith("/validation/debounce-async.js"));
+  assert.equal(hasDebounce, step.includes("debounceAsync"), `${step} build, debounce`);
 }
 
 async function bundle(name, source) {

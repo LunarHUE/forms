@@ -14,6 +14,7 @@ import {
   type ScopedOutput,
 } from "./fieldset.js";
 import { toError } from "./fieldset-issues.js";
+import type { CheckWaits } from "./validate-async.js";
 import { createTimedWrites, markChecked, type TimedForm, type TimedWrites } from "./timing.js";
 
 declare const AbortController: new () => { readonly signal: PlatformAbortSignal; abort(): void };
@@ -76,6 +77,11 @@ export interface FieldsetTiming<T extends Fieldset> extends TimedWrites<Fieldset
  * written yet aborts nothing. The promise of `validate` waits for a check that
  * ignores its signal.
  *
+ * **Delays.** Only an edit gives a field with `debounceAsync` its delay. A
+ * blur ends the delays that an edit of the same field started, once the
+ * outermost `run` around it has ended. If a `run` throws and takes the blur
+ * back, they go on. An abort ends them without checking.
+ *
  * **Thrown checks.** A check, condition or schema that throws or rejects says
  * nothing about the value, so it isn't an issue on the field, unlike in
  * `createValidationTiming`. As when a submit fails, the fields in that check's
@@ -105,8 +111,11 @@ export function createFieldsetTiming<T extends Fieldset>(
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const affected = createEditSelector<FieldRecord>(fieldset as unknown as FieldRecord);
 
-  /** The signals of each pending check that aren't aborted, by field. Only for fields that asked for one. */
-  const pending = new Map<CheckMark, Map<string, InstanceType<typeof AbortController>>>();
+  /**
+   * The signals of each pending check that aren't aborted, by field, and what
+   * ends its delays. Only for fields that asked for a signal.
+   */
+  const pending = new Map<CheckMark, { readonly controllers: Map<string, InstanceType<typeof AbortController>>; readonly waits: CheckWaits }>();
   let disposed = false;
 
   /** Whether `mark` is still the field's latest check, or the one a submit found and hasn't replaced yet. */
@@ -116,8 +125,9 @@ export function createFieldsetTiming<T extends Fieldset>(
     return checked.current?.has(key) === true && (latest === mark || latest?.older === mark);
   };
 
-  const abortObsolete = () => {
-    for (const [mark, controllers] of pending) {
+  /** Aborts what is obsolete and ends the delays that a blur asked to end. */
+  const settlePending = () => {
+    for (const [mark, { controllers, waits }] of pending) {
       for (const [key, controller] of controllers) {
         if (!disposed && isLatest(key, mark)) continue;
         // First, since aborting calls listeners, which may write to the form.
@@ -125,29 +135,36 @@ export function createFieldsetTiming<T extends Fieldset>(
         controller.abort();
       }
       if (controllers.size === 0) pending.delete(mark);
+      if (checked.current?.has(mark)) {
+        const next = new Map(checked.current);
+        next.delete(mark);
+        checked.current = next;
+        for (const end of waits) end();
+      }
     }
   };
   const settledBefore = checked.settled;
   // Another timing of the same form has its own pending checks.
   checked.settled = () => {
     settledBefore?.();
-    abortObsolete();
+    settlePending();
   };
 
-  /** Validates `keys`, which have been marked as checked, and writes their issues. */
-  const check = (keys: readonly Key[]): Result | Promise<Result> => {
+  /** Validates `keys`, which have been marked as checked, and writes their issues. After an edit, a check may wait first. */
+  const check = (keys: readonly Key[], edited?: boolean): Result | Promise<Result> => {
     // The snapshot is only typed deeply readonly. Checks take the plain input.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const input = form.get().values as FieldsetInput<T>;
     const controllers = new Map<string, InstanceType<typeof AbortController>>();
+    const waits: CheckWaits = new Set();
     const signalFor = (key: string) => {
       const controller = controllers.get(key) ?? new AbortController();
       controllers.set(key, controller);
       return controller.signal;
     };
-    const result = validateFieldset<T, readonly Key[]>(fieldset, input, { keys, signalFor });
+    const result = validateFieldset<T, readonly Key[]>(fieldset, input, { keys, signalFor, waits: edited ? waits : undefined });
     const mark: CheckMark | undefined = result instanceof Promise ? {} : undefined;
-    if (mark && controllers.size > 0) pending.set(mark, controllers);
+    if (mark && controllers.size > 0) pending.set(mark, { controllers, waits });
     // Supersedes the earlier checks. A synchronous one only copies the record if there may be any.
     if (mark || keys.some((key) => checked.current?.get(key))) markChecked(form, keys, mark);
 
@@ -190,24 +207,35 @@ export function createFieldsetTiming<T extends Fieldset>(
       return check(keys);
     });
 
+  const writes = createTimedWrites<FieldsetInput<T>, Key>(form, fieldset, {
+    on,
+    affected,
+    check: (keys, edited) => {
+      for (const key of keys) {
+        const result = check([key], edited);
+        if (result instanceof Promise) void result.then(report);
+        else report(result);
+      }
+    },
+  });
+
   return {
-    ...createTimedWrites<FieldsetInput<T>, Key>(form, fieldset, {
-      on,
-      affected,
-      check: (keys) => {
-        for (const key of keys) {
-          const result = check([key]);
-          if (result instanceof Promise) void result.then(report);
-          else report(result);
-        }
-      },
-    }),
+    ...writes,
+    blur(key) {
+      run(() => {
+        writes.blur(key);
+        const names = affected([key]);
+        // An edit checks its fields one by one, so all the waits of a check are of the same field.
+        const ended = [...pending].filter(([, { controllers, waits }]) => waits.size > 0 && names.some((name) => controllers.has(name)));
+        if (ended.length > 0) markChecked(form, ended.map(([mark]) => mark));
+      });
+    },
     // The output has what is in `keys`, which the overloads say and `Partial` doesn't.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     validate: validate as FieldsetTiming<T>["validate"],
     dispose() {
       disposed = true;
-      abortObsolete();
+      settlePending();
     },
   };
 }

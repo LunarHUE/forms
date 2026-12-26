@@ -7,7 +7,7 @@ import { own } from "../internal/equality.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { DeepReadonly, PlatformAbortSignal } from "../value.js";
 import { checkField, type CheckFailure, type FieldReads } from "./check.js";
-import type { AsyncField, StartedChecks } from "./validate-async.js";
+import type { AsyncField, CheckWaits, StartedChecks } from "./validate-async.js";
 
 /** Where something went wrong, from the root of the fieldset. A schema may report symbols, which `Path` leaves out. */
 export type FieldsetPath = readonly PropertyKey[];
@@ -43,6 +43,7 @@ export interface ValidateFieldsetOptions {
   /** Never set here. `ValidateScopeOptions` has the scope, whose output is another type. */
   readonly keys?: undefined;
   readonly signalFor?: undefined;
+  readonly waits?: undefined;
 }
 
 export interface ValidateScopeOptions<Keys extends readonly string[]> extends Pick<ValidateFieldsetOptions, "signal"> {
@@ -54,6 +55,8 @@ export interface ValidateScopeOptions<Keys extends readonly string[]> extends Pi
    * field that has such a check. Aborting it stops nothing else.
    */
   readonly signalFor?: ((key: string) => PlatformAbortSignal) | undefined;
+  /** Lets fields with `debounceAsync` wait, which add here what ends their wait. Without it they check at once. */
+  readonly waits?: CheckWaits | undefined;
 }
 
 /** `K`, or never when it is a union, which doesn't say which of its names is there. */
@@ -186,7 +189,7 @@ export function validateFieldset<T extends Fieldset, const Keys extends readonly
 export function validateFieldset<T extends Fieldset>(
   fieldset: T,
   values: FieldsetInput<T>,
-  { signal, keys, signalFor }: ValidateFieldsetOptions | ValidateScopeOptions<readonly string[]> = {},
+  { signal, keys, signalFor, waits }: ValidateFieldsetOptions | ValidateScopeOptions<readonly string[]> = {},
 ): FieldsetResult<FieldsetOutput<T>> | Promise<FieldsetResult<FieldsetOutput<T>>> {
   const entries: Entry[] = [];
   const pending: Promise<void>[] = [];
@@ -202,7 +205,7 @@ export function validateFieldset<T extends Fieldset>(
     const all: StartedChecks = !checks
       ? []
       : isAsyncField(field)
-        ? field["~async"].start(field, value, siblings, signalFor?.(String(path[0])) ?? signal)
+        ? field["~async"].start(field, value, siblings, signalFor?.(String(path[0])) ?? signal, waits)
         : checkField(field, value, siblings);
     for (const started of all) {
       // An entry of its own keeps its place, whenever it settles.
