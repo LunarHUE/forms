@@ -1,0 +1,91 @@
+interface Subscription<S> {
+  readonly listener: (state: S, previous: S) => void;
+  /** The committed state this listener last saw. */
+  seen: S;
+}
+
+/** One immutable state value with synchronous transactions. `S` is replaced, never mutated. */
+export interface TransactionState<S> {
+  /** The current state. Inside a transaction this includes its writes so far. */
+  get(this: void): S;
+  /** Replaces the state. Commits at once unless a transaction is open. */
+  set(this: void, next: S): void;
+  /**
+   * Runs `fn` and commits its writes together when the outermost `run` returns.
+   * If `fn` throws, the state goes back to what it was when this `run` started
+   * and the error is rethrown. An outer `run` that catches it keeps its own writes.
+   *
+   * `fn` must be synchronous. Writes after an `await` are outside the transaction.
+   */
+  run<T>(this: void, fn: () => T): T;
+  /**
+   * Calls `listener` after each commit that leaves a state other than the one
+   * it last saw, passed as `previous`. Returns the function that unsubscribes.
+   *
+   * Listeners run after the commit, so a throw can't undo it. The rest still
+   * run, then the `set` or `run` that committed throws the first error. A
+   * listener may write. That commits and notifies before its write returns,
+   * and listeners still waiting are called once, with the latest state.
+   */
+  subscribe(this: void, listener: (state: S, previous: S) => void): () => void;
+}
+
+/** Makes an independent transactional state. States are compared with `Object.is`. */
+export function createTransactionState<S>(initial: S): TransactionState<S> {
+  let state = initial;
+  let committed = initial;
+  let depth = 0;
+  const subscriptions = new Set<Subscription<S>>();
+
+  const commit = () => {
+    if (depth > 0 || Object.is(state, committed)) return;
+    committed = state;
+    let failed = false;
+    let error: unknown;
+    // A Set skips entries deleted during the loop. One added during the loop
+    // starts from the committed state, so the check below skips it.
+    for (const subscription of subscriptions) {
+      const previous = subscription.seen;
+      // Read `state` each time, since a listener may have committed another.
+      if (Object.is(previous, state)) continue;
+      subscription.seen = state;
+      try {
+        subscription.listener(state, previous);
+      } catch (caught) {
+        if (!failed) {
+          failed = true;
+          error = caught;
+        }
+      }
+    }
+    if (failed) throw error;
+  };
+
+  return {
+    get: () => state,
+    set(next) {
+      state = next;
+      commit();
+    },
+    run(fn) {
+      const savepoint = state;
+      depth++;
+      try {
+        return fn();
+      } catch (error) {
+        state = savepoint;
+        throw error;
+      } finally {
+        depth--;
+        // Does nothing after an outermost rollback, so it can't replace the error from `fn`.
+        commit();
+      }
+    },
+    subscribe(listener) {
+      // `committed`, not `state`, so a rollback can't leave a listener with a state that never was.
+      const subscription = { listener, seen: committed };
+      subscriptions.add(subscription);
+      return () => void subscriptions.delete(subscription);
+    },
+  };
+}
