@@ -124,6 +124,19 @@
   },
   "size-limit": [
     {
+      "name": "react, standalone define",
+      "import": {
+        "dist/esm/index.js": "{ define, useForm }"
+      },
+      "limit": "4 kB"
+    },
+    {
+      "name": "0.2 and 0.3 together",
+      "path": "dist/esm/index.js",
+      "import": "*",
+      "limit": "17.5 kB"
+    },
+    {
       "name": "react, fields bound by hand",
       "import": {
         "dist/esm/index.js": "{ createForms, useForm }"
@@ -145,14 +158,15 @@
       "limit": "13 kB"
     },
     {
-      "path": "dist/esm/index.js",
+      "name": "dist/esm/index.js",
+      "path": "../../scripts/fixtures/legacy/react.js",
       "import": "*",
       "limit": "15 kB"
     },
     {
       "name": "react + valibot()",
       "import": {
-        "dist/esm/index.js": "*",
+        "../../scripts/fixtures/legacy/react.js": "*",
         "../schema/dist/esm/valibot.js": "{ valibot }"
       },
       "limit": "15.5 kB"
@@ -160,7 +174,7 @@
     {
       "name": "react + dirty()",
       "import": {
-        "dist/esm/index.js": "*",
+        "../../scripts/fixtures/legacy/react.js": "*",
         "dist/esm/plugins.js": "{ dirty }"
       },
       "limit": "15.5 kB"
@@ -168,7 +182,7 @@
     {
       "name": "react, everything on",
       "import": {
-        "dist/esm/index.js": "*",
+        "../../scripts/fixtures/legacy/react.js": "*",
         "../schema/dist/esm/valibot.js": "{ valibot }",
         "dist/esm/plugins.js": "{ history, persist, rules, rebase, bind, dirty, baselineOnSubmit }",
         "dist/esm/text.js": "{ masked }"

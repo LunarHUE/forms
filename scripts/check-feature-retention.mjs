@@ -1,5 +1,6 @@
 // Run after build. Most of 0.3 has no public export yet, so its cases import the built ESM directly.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { build } from "vite";
 
@@ -359,6 +360,7 @@ const mounting = [
   "define/definition",
   "define/headless",
   "define/mount",
+  "define/with-engine",
   "features/plan",
   "internal/equality",
   "internal/field-handle",
@@ -405,6 +407,32 @@ for (const [root, hook] of [["react", "useForm"], ["solid", "createForm"]]) {
   }
 }
 
+// With another engine, a form in either adapter has all of that but the default engine and the `define` that picks it.
+for (const [root, hook] of [["react", "useForm"], ["solid", "createForm"]]) {
+  const { code, modules } = await bundle("engine", `
+    import { defineForm } from "../packages/core/dist/esm/define/definition.js";
+    import { withEngine } from "../packages/core/dist/esm/define/with-engine.js";
+    export { ${hook} } from "../packages/${root}/dist/esm/index.js";
+    export const define = (config) => withEngine((hooks) => globalThis.replacementEngine(hooks))(defineForm)(config);
+  `);
+  const core = modules.flatMap((id) => /\/packages\/core\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []).toSorted();
+  assert.deepEqual(core, mounting.filter((id) => id !== "define/define" && id !== "submission/engine"), `${root} build with another engine, core modules`);
+  assert.ok(code.includes("replacementEngine"), `${root} build with another engine, the engine`);
+}
+
+// The size limits of 0.2 import these lists, so an export that isn't in one would have no limit.
+const added = ["configOption", "define", "field", "withFields"];
+const legacyFile = (/** @type {string} */ name) => join(import.meta.dir, `fixtures/legacy/${name}.js`);
+for (const root of ["core", "react", "solid", "vue"]) {
+  const all = await bundle("root", `export * from "../packages/${root}/dist/esm/index.js";`);
+  const legacy = await bundle("legacy", `export * from ${JSON.stringify(legacyFile(root))};`);
+  assert.deepEqual([...legacy.exports, ...added].toSorted(), all.exports.toSorted(), `${root}, 0.2 exports`);
+  const kept = legacy.modules.flatMap((id) => /\/packages\/core\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []);
+  assert.deepEqual(kept.filter((id) => mountingOnly.test(id)), [], `${root}, 0.3 modules in the 0.2 exports`);
+}
+// Solid 1 isn't installed here, so its list is compared as text.
+assert.equal(readFileSync(legacyFile("solid-v1"), "utf8").replace("/dist/v1/", "/dist/"), readFileSync(legacyFile("solid"), "utf8"));
+
 async function bundle(name, source) {
   const input = join(import.meta.dir, `${name}-consumer.js`);
   const result = await build({
@@ -419,5 +447,6 @@ async function bundle(name, source) {
   });
   const code = result.output.filter((file) => file.type === "chunk").map((chunk) => chunk.code).join("\n");
   const modules = result.output.flatMap(file => file.type === "chunk" ? Object.keys(file.modules) : []);
-  return { code, modules };
+  const exports = result.output.flatMap((file) => file.type === "chunk" && file.isEntry ? file.exports : []);
+  return { code, modules, exports };
 }
