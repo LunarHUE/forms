@@ -60,6 +60,9 @@ export interface WebSubmit<Call extends readonly [unknown?]> {
  *
  * Call this once for each mounted form, not on every render, because it holds
  * the buttons' arguments. `submitProps` can be called on every render.
+ *
+ * Solid never calls a ref with null. There, call it with null when a button
+ * loses these props, or the button keeps its last arguments.
  */
 export function webSubmit<Call extends readonly [unknown?]>(
   form: SubmitTarget<Call>,
