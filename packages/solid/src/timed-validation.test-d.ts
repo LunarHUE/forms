@@ -3,7 +3,7 @@ import { fieldTiming, type TimedHandle } from "../../core/src/define/field-timin
 import { withTimedValidation, withValidation } from "../../core/src/define/with-validation.js";
 import { schemaField } from "../../core/src/fields/schema.js";
 import type { DefinedForm, FormRows, KeyedRows, Row, RowFieldHandle, SolidHeadlessForm, StandardSchemaV1 } from "./index.js";
-import { createFieldState, createForm, createRows, createTextRef, define, each, field, pipe, withFields, withRows } from "./index.js";
+import { createFieldPending, createFieldState, createForm, createRows, createTextRef, define, each, field, pipe, withFields, withRows } from "./index.js";
 
 // Definitions with timed checks. `withTimedValidation` isn't exported yet, so it comes from core's source.
 
@@ -43,6 +43,10 @@ it("adds validate, handleBlur and pending to a timed form, and keeps the rest", 
     expectTypeOf(due).toEqualTypeOf<TimedHandle<string>>();
     expectTypeOf(due.pending.get()).toEqualTypeOf<boolean>();
     expectTypeOf(createFieldState(due)().value).toEqualTypeOf<string>();
+    expectTypeOf(createFieldPending(due)).toEqualTypeOf<() => boolean>();
+    expectTypeOf(createFieldPending(form.field("lines"))).toEqualTypeOf<() => boolean>();
+    // @ts-expect-error a row's fields are checked with their array
+    createFieldPending(form.rows("lines").field(row, "due"));
     createTextRef(due);
     // @ts-expect-error due is edited as text
     due.setValue(new Date());
@@ -84,6 +88,10 @@ it("leaves the other forms without them", () => {
     expectTypeOf(forms[2]).not.toHaveProperty("validate");
     expectTypeOf(forms[0].field("title")).not.toHaveProperty("handleBlur");
     expectTypeOf(forms[0].field("title")).not.toHaveProperty("pending");
+    // @ts-expect-error it checks only on a submit
+    createFieldPending(forms[0].field("title"));
+    // @ts-expect-error it has no checks
+    createFieldPending(forms[2].field("title"));
     expectTypeOf(forms[1].field("lines")).not.toHaveProperty("handleBlur");
     expectTypeOf(forms[2].field("title")).not.toHaveProperty("handleBlur");
   };

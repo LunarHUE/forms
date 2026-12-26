@@ -7,11 +7,12 @@ import { withOutput } from "../../../core/src/define/with-output.js";
 import { field } from "../../../core/src/fields/field.js";
 import { createSubmissionEngine } from "../../../core/src/submission/engine.js";
 import { validateAsync } from "../../../core/src/validation/validate-async.js";
+import { createFieldPending } from "../index.js";
 import { get, getAs, mount, settle, typeText } from "./dom.js";
 import { createFieldsForm, createSource } from "./headless-form.js";
 import { createEffect } from "./solid.js";
 
-// The pending state of timed checks, through the adapter in headless-form.ts.
+// The pending state of timed checks, through `createFieldPending` and the adapter in headless-form.ts.
 
 const answers: (() => void)[] = [];
 const ask = validateAsync((_value: string) =>
@@ -32,7 +33,7 @@ beforeEach(() => {
 function TextField(props: { readonly handle: TimedHandle<string> }) {
   const { handle } = props;
   const state = createSource(handle);
-  const pending = createSource(handle.pending);
+  const pending = createFieldPending(handle);
   createEffect(pending, (now) => void spins.push(`${handle.key} ${String(now)}`));
   createEffect(
     () => `${handle.key} ${pending() ? "checking" : "idle"} ${state().errors.map(({ message }) => message).join()}`.trim(),
