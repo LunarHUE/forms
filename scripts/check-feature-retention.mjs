@@ -127,6 +127,27 @@ for (const timed of [false, true]) {
   assert.equal(timingModules.length, timed ? 3 : 0, `${timed ? "with" : "without"} fieldTiming, timing modules: ${timingModules.join(", ")}`);
 }
 
+// Both features are imported and declared every time. A form bundles only those its `features` option adds,
+// and without the option not even the code that adds them.
+for (const mountName of ["mountForm", "mountFields"]) {
+  for (const steps of ["", "original()", "replacement()"]) {
+    const { code } = await bundle("mount-features", `
+      import { mountForm } from "../packages/core/dist/esm/define/headless.js";
+      import { pipe } from "../packages/core/dist/esm/define/pipe.js";
+      import { mountFields } from "../packages/core/dist/esm/define/with-output.js";
+      import { feature } from "../packages/core/dist/esm/features/feature.js";
+
+      const original = /* @__PURE__ */ feature({ name: "history", setup: () => globalThis.originalProvider() });
+      const replacement = /* @__PURE__ */ feature({ name: "history", setup: () => globalThis.replacementProvider() });
+      export const mount = options => ${mountName}({ ...options${steps && `, features: plan => pipe(plan, ${steps})`} });
+    `);
+    for (const candidate of ["original", "replacement"]) {
+      assert.equal(code.includes(`${candidate}Provider`), steps.startsWith(candidate), `${mountName} with "${steps}", ${candidate} provider`);
+    }
+    assert.equal(code.includes("is already in this form"), steps !== "", `${mountName} with "${steps}", addFeature`);
+  }
+}
+
 for (const step of ["validate(check)", "validateAsync(check)", "validateAsync(check), debounceAsync(300)"]) {
   // All are imported. A form without asynchronous checks doesn't bundle their runner, nor the timer unless one waits.
   const { modules } = await bundle("async", `
