@@ -498,8 +498,8 @@ export const useForm: {
   /**
    * Takes a definition from the standalone `define` and the props its config
    * callback asks for, read on the first render only. The form's members don't
-   * subscribe the component. Pass a handle's `subscribe` and `get` to
-   * `useSyncExternalStore`, or those of `form` or `form.status`.
+   * subscribe the component. Read a field with `useFieldState`. Pass the
+   * `subscribe` and `get` of `form` or `form.status` to `useSyncExternalStore`.
    *
    * An unmount cancels the pending submission and refuses later ones. So does
    * an `Activity` that hides the component, until it is shown again. The

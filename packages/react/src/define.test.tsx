@@ -1,10 +1,10 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { Activity, StrictMode, useEffect, useSyncExternalStore } from "react";
+import { Activity, StrictMode, Suspense, use, useEffect, useSyncExternalStore } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
-import { type ConfigOption, configOption, define, type HeadlessForm, type StateHandle, useForm } from "./index.js";
-import { settle } from "./test/helpers.js";
+import { type ConfigOption, configOption, define, type HeadlessForm, type StateHandle, useFieldState, useForm } from "./index.js";
+import { type Commits, settle, useCommits } from "./test/helpers.js";
 
 // `useForm` with the standalone `define`, all through the package's entry.
 
@@ -31,7 +31,7 @@ const contact = define((props: { readonly id: number; readonly name: string }) =
 }));
 
 function TextField({ handle }: { readonly handle: StateHandle<string> }) {
-  const { value } = useSyncExternalStore(handle.subscribe, handle.get, handle.get);
+  const { value } = useFieldState(handle);
   return <input aria-label="name" value={value} onChange={(event) => handle.setValue(event.target.value)} />;
 }
 
@@ -172,6 +172,128 @@ it("renders on the server and hydrates", async () => {
   type("Grace");
   await submit();
   expect(saves.map(({ text }) => text)).toEqual(["1: Grace"]);
+  act(() => root.unmount());
+  container.remove();
+});
+
+const profile = define({ defaultValues: { name: "Ada", email: "ada@lab" } });
+type Profile = HeadlessForm<{ name: string; email: string }, undefined>;
+
+const commits: Commits = new Map();
+let edited: Profile | undefined;
+
+function Shown({ label, handle }: { readonly label: string; readonly handle: StateHandle<string> }) {
+  useCommits(commits, label);
+  const { value, dirty, touched, errors } = useFieldState(handle);
+  const flags = [dirty && "dirty", touched && "touched", ...errors.map(({ message }) => message)].filter(Boolean);
+  return <p aria-label={label}>{[value, ...flags].join(" ")}</p>;
+}
+
+/** `handle` with a count of its live listeners. */
+function counted<T>(handle: StateHandle<T>) {
+  const live = { count: 0 };
+  const subscribe: typeof handle.subscribe = (listener) => {
+    live.count++;
+    const stop = handle.subscribe(listener);
+    return () => {
+      live.count--;
+      stop();
+    };
+  };
+  return { live, handle: { ...handle, subscribe } };
+}
+
+const text = (label: string) => screen.getByLabelText(label).textContent;
+
+/** Mounts `profile` and returns its form. */
+function mountProfile() {
+  let form: Profile | undefined;
+  function Page() {
+    const made = useForm(profile);
+    useEffect(() => {
+      form = made;
+    }, [made]);
+    return null;
+  }
+  render(<Page />);
+  if (!form) throw new Error("No form is mounted.");
+  return form;
+}
+
+it("renders a field again for its own value, flags and errors only", () => {
+  const form = mountProfile();
+  render(
+    <>
+      <Shown label="name" handle={form.field("name")} />
+      <Shown label="email" handle={form.field("email")} />
+    </>,
+  );
+  commits.clear();
+  act(() => form.field("name").setValue("Grace"));
+  expect(text("name")).toBe("Grace dirty");
+  act(() => form.field("name").setTouched());
+  act(() => form.field("name").setErrors({ message: "Taken" }));
+  expect([text("name"), text("email")]).toEqual(["Grace dirty touched Taken", "ada@lab"]);
+  expect(Object.fromEntries(commits)).toEqual({ name: 3 });
+  act(() => form.reset());
+  expect(text("name")).toBe("Ada");
+});
+
+it("follows another handle, leaves the old one, and stops on unmount", () => {
+  const form = mountProfile();
+  const name = counted(form.field("name"));
+  const email = counted(form.field("email"));
+  const { rerender, unmount } = render(<Shown label="field" handle={name.handle} />);
+  expect([name.live.count, email.live.count]).toEqual([1, 0]);
+  rerender(<Shown label="field" handle={email.handle} />);
+  expect(text("field")).toBe("ada@lab");
+  expect([name.live.count, email.live.count]).toEqual([0, 1]);
+  commits.clear();
+  act(() => form.field("name").setValue("Grace"));
+  expect(commits.size).toBe(0);
+  act(() => form.field("email").setValue("grace@lab"));
+  expect(text("field")).toBe("grace@lab dirty");
+  unmount();
+  expect(email.live.count).toBe(0);
+});
+
+/** Set by a test to hold back the hydration of `Late`. */
+let held: Promise<void> | undefined;
+
+function Late({ form }: { readonly form: Profile }) {
+  if (held) use(held);
+  return <Shown label="late" handle={form.field("name")} />;
+}
+
+function LatePage() {
+  const form = useForm(profile);
+  useEffect(() => {
+    edited = form;
+  }, [form]);
+  return (
+    <Suspense fallback={null}>
+      <Late form={form} />
+    </Suspense>
+  );
+}
+
+it("hydrates a field that was edited before with what the server rendered, then shows the edit", async () => {
+  held = undefined;
+  const container = document.body.appendChild(document.createElement("div"));
+  container.innerHTML = renderToString(<LatePage />);
+  const served = screen.getByLabelText("late");
+  let release: (() => void) | undefined;
+  held = new Promise((resolve) => {
+    release = resolve;
+  });
+  const onRecoverableError = vi.fn<(error: unknown) => void>();
+  const root = await act(async () => hydrateRoot(container, <LatePage />, { onRecoverableError }));
+  act(() => edited?.field("name").setValue("Grace"));
+  expect(text("late")).toBe("Ada");
+  await act(async () => release?.());
+  expect(onRecoverableError).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("late")).toBe(served);
+  expect(text("late")).toBe("Grace dirty");
   act(() => root.unmount());
   container.remove();
 });
