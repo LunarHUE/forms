@@ -2,15 +2,19 @@
 // helper on top of `schemaField` can be. Core doesn't export the field modules
 // yet, so this imports them by path. Only test files may do that: they are left
 // out of the build, whose rootDir is `src`.
-import { describe, expect, it } from "vitest";
+import type { StandardSchemaV1 } from "@lunarhue/forms-core";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { defineForm } from "../../core/src/define/definition.js";
 import { pipe } from "../../core/src/define/pipe.js";
 import { withFields } from "../../core/src/define/with-fields.js";
+import { mountFields, withOutput } from "../../core/src/define/with-output.js";
+import { defaultFactory, type DefaultFactory } from "../../core/src/fields/default-factory.js";
 import { each } from "../../core/src/fields/each.js";
 import { field, validate } from "../../core/src/fields/field.js";
 import { fieldsetDefaults } from "../../core/src/fields/fieldset.js";
-import { parseField, schemaField, type DefaultSchemaField } from "../../core/src/fields/schema.js";
+import { parseField, schemaField, type SchemaField } from "../../core/src/fields/schema.js";
+import { createSubmissionEngine } from "../../core/src/submission/engine.js";
 import { validateFieldset } from "../../core/src/validation/fieldset.js";
 import { zod, type ZodSchema } from "./zod.js";
 
@@ -51,20 +55,25 @@ type DefaultArgs<S extends ZodSchema> = [HasDefault<S>] extends [true]
 // Only the plugin object exposes the inference. The forms here don't install the plugin.
 const inferDefault = (schema: ZodSchema) => zod().schema.defaultValue(schema);
 
+export type ZodField<S extends ZodSchema> = SchemaField<S> & DefaultFactory<z.input<S>>;
+
 /**
  * Declares a field from a Zod schema and starts it from the schema's default.
  * The second argument replaces that default, and is required when the schema
  * has none. Use `schemaField` to leave the default to the form.
  *
- * The default is made once per call. Declare a field that holds an object or an
- * array in the `define` callback, so that each instance gets its own.
+ * Every form instance infers the default again, so a field declared once can be
+ * shared. The second argument isn't cloned. For a new object per instance, add
+ * a `defaultFactory` step instead.
  */
-export function zodField<S extends ZodSchema>(schema: S, ...defaults: DefaultArgs<S>): DefaultSchemaField<S>;
-export function zodField(schema: ZodSchema, ...defaults: [defaultValue?: unknown]): DefaultSchemaField {
-  return schemaField(schema, defaults.length > 0 ? defaults[0] : inferDefault(schema));
+export function zodField<S extends ZodSchema>(schema: S, ...defaults: DefaultArgs<S>): ZodField<S>;
+export function zodField(schema: ZodSchema, ...defaults: [defaultValue?: unknown]): ZodField<ZodSchema> {
+  return field(schemaField(schema), defaultFactory(() => (defaults.length > 0 ? defaults[0] : inferDefault(schema))));
 }
 
 const define = pipe(defineForm, withFields);
+const defineOutput = pipe(defineForm, withFields, withOutput);
+const engine = createSubmissionEngine;
 
 const address = z.object({ city: z.string(), tags: z.array(z.string()) });
 const roles = z.enum(["admin", "user"]);
@@ -74,24 +83,45 @@ const contact = z.discriminatedUnion("type", [
   z.object({ type: z.literal("phone"), phone: z.string(), extension: amount }),
 ]);
 
-// A function, since a new row needs its own `labels`.
-const line = () => ({
+const line = {
   sku: zodField(z.string().min(1, "Required")),
   amount: zodField(amount),
   labels: zodField(z.array(z.string())),
   role: schemaField(roles),
-});
+};
+
+/** A new schema with its own refinement, so that two runs can be compared. */
+const account = () => {
+  const free = vi.fn<(name: string) => Promise<boolean>>(async (name) => name !== "admin");
+  return { free, schema: z.object({ user: z.string().refine((name) => free(name), "Taken") }) };
+};
+
+/** The same schema, with a record of what its Standard Schema validator is given. */
+const recorded = <Input, Output>(schema: StandardSchemaV1<Input, Output>) => {
+  const run = vi.fn<(value: unknown) => void>();
+  const recording: StandardSchemaV1<Input, Output> = {
+    "~standard": {
+      version: 1,
+      vendor: "zod",
+      validate: (value) => {
+        run(value);
+        return schema["~standard"].validate(value);
+      },
+    },
+  };
+  return { run, schema: recording };
+};
 
 describe("inferred defaults", () => {
   it("fill a form that declares none itself", () => {
-    const form = define(() => ({
+    const form = define({
       fields: {
         name: zodField(z.string().min(1)),
         subscribed: zodField(z.boolean()),
         address: zodField(address),
         contact: zodField(contact),
       },
-    }));
+    });
     expect(form.resolve().defaultValues).toStrictEqual({
       name: "",
       subscribed: false,
@@ -117,7 +147,7 @@ describe("inferred defaults", () => {
     const total = zodField(amount);
     const due = zodField(amount.prefault("7"));
     expect(fieldsetDefaults({ total, due })).toStrictEqual({ total: "", due: "7" });
-    expect(parseField(due, due.defaultValue)).toMatchObject({ value: 7 });
+    expect(parseField(due, due.createDefault())).toMatchObject({ value: 7 });
     expect(parseField(total, "x")).toMatchObject({ issues: [{ message: "Digits only" }] });
   });
 });
@@ -135,37 +165,60 @@ describe("discriminated unions", () => {
 });
 
 describe("async schemas", () => {
-  it("run their checks when parsed, not when declared", async () => {
-    let calls = 0;
-    const free = async (name: string) => {
-      calls += 1;
-      return name !== "admin";
-    };
-    const account = zodField(z.object({ user: z.string().refine(free, "Taken") }));
-    expect(fieldsetDefaults({ account })).toStrictEqual({ account: { user: "" } });
-    expect(calls).toBe(0);
-    const taken = parseField(account, { user: "admin" });
-    expect(taken).toBeInstanceOf(Promise);
-    expect(await taken).toMatchObject({ issues: [{ message: "Taken", path: ["user"] }] });
-    // Zod first tries a synchronous run, then starts over. A check that sends a request sends two.
-    expect(calls).toBe(2);
-    expect(await parseField(account, { user: "ada" })).toMatchObject({ value: { user: "ada" } });
+  it("don't run their checks for a default", async () => {
+    const { free, schema } = account();
+    const target = zodField(schema);
+    expect(fieldsetDefaults({ target })).toStrictEqual({ target: { user: "" } });
+    expect(free).not.toHaveBeenCalled();
+    expect(await parseField(target, { user: "admin" })).toMatchObject({ issues: [{ message: "Taken", path: ["user"] }] });
+    expect(await parseField(target, { user: "ada" })).toMatchObject({ value: { user: "ada" } });
+  });
+
+  // How often Zod then calls a refinement is up to Zod, so these compare it with
+  // a direct call. A count of its own here would fix Zod's behavior in place.
+  it("are validated once by parseField, with the result of a direct call", async () => {
+    const direct = account();
+    const parsed = account();
+    const { run, schema } = recorded(parsed.schema);
+    const expected = await direct.schema["~standard"].validate({ user: "admin" });
+    expect(await parseField(schemaField(schema), { user: "admin" })).toEqual(expected);
+    expect(run.mock.calls).toEqual([[{ user: "admin" }]]);
+    expect(parsed.free.mock.calls).toEqual(direct.free.mock.calls);
+  });
+
+  it("are validated once by a submission", async () => {
+    const direct = account();
+    const submitted = account();
+    const { run, schema } = recorded(submitted.schema);
+    await direct.schema["~standard"].validate({ user: "ada" });
+    const definition = defineOutput({
+      fields: { target: schemaField(schema, { user: "ada" }) },
+      onSubmit: (values) => values.target.user,
+    });
+    const { form } = mountFields({ definition, engine });
+    expect(await form.submit()).toMatchObject({ status: "succeeded", result: "ada" });
+    expect(run.mock.calls).toEqual([[{ user: "ada" }]]);
+    expect(submitted.free.mock.calls).toEqual(direct.free.mock.calls);
   });
 });
 
 describe("instances", () => {
-  it("get their own objects and arrays from a callback, also through a step", () => {
-    const required = validate((value: { city: string }) => (value.city ? undefined : { message: "Required" }));
-    const form = define(() => ({
-      fields: { address: field(zodField(address), required), tags: zodField(z.array(z.string())) },
-    }));
-    const first = form.resolve().defaultValues;
-    const second = form.resolve().defaultValues;
-    first.address.city = "Paris";
-    first.address.tags.push("home");
-    first.tags.push("new");
-    expect(second).toStrictEqual({ address: { city: "", tags: [] }, tags: [] });
-    expect(form.resolve().defaultValues).toStrictEqual(second);
+  it("get their own defaults from one static declaration, also through later steps", () => {
+    const place = field(zodField(address), validate((value: { city: string }) => (value.city ? undefined : { message: "Required" })));
+    const definition = defineOutput({ fields: { billing: place, nested: { shipping: place }, tags: zodField(z.array(z.string())) } });
+    const first = mountFields({ definition, engine }).form;
+    const second = mountFields({ definition, engine }).form;
+    const { billing, nested, tags } = first.get().values;
+    const start = { billing: { city: "", tags: [] }, nested: { shipping: { city: "", tags: [] } }, tags: [] };
+    expect(first.get().values).toStrictEqual(start);
+    // Neither another place in the same form nor another form holds these objects.
+    for (const other of [nested.shipping, second.get().values.billing, second.get().values.nested.shipping]) {
+      expect(other).not.toBe(billing);
+      expect(other.tags).not.toBe(billing.tags);
+    }
+    expect(second.get().values.tags).not.toBe(tags);
+    first.field("billing").setValue({ city: "Paris", tags: ["home"] });
+    expect(second.get().values).toStrictEqual(start);
   });
 
   it("override the inferred defaults from their props", () => {
@@ -192,20 +245,20 @@ describe("instances", () => {
 
 describe("rows of each()", () => {
   it("start from their schemas and leave the rest to whoever adds the row", () => {
-    expect(define({ fields: { lines: each(line()) } }).resolve().defaultValues).toStrictEqual({ lines: [] });
-    const first = fieldsetDefaults(line(), { role: "admin" });
-    const second = fieldsetDefaults(line(), { role: "user", sku: "b" });
+    expect(define({ fields: { lines: each(line) } }).resolve().defaultValues).toStrictEqual({ lines: [] });
+    const first = fieldsetDefaults(line, { role: "admin" });
+    const second = fieldsetDefaults(line, { role: "user", sku: "b" });
     first.labels.push("new");
     expect(first).toStrictEqual({ sku: "", amount: "", labels: ["new"], role: "admin" });
     expect(second).toStrictEqual({ sku: "b", amount: "", labels: [], role: "user" });
     // @ts-expect-error The role has no default.
-    expect(() => fieldsetDefaults(line())).toThrow('"role" has no default.');
+    expect(() => fieldsetDefaults(line)).toThrow('"role" has no default.');
   });
 
   it("submit each row's output and report issues under its index", () => {
-    const fields = { lines: each(line()) };
-    const good = fieldsetDefaults(line(), { role: "user", sku: "a", amount: "2" });
-    const bad = fieldsetDefaults(line(), { role: "user" });
+    const fields = { lines: each(line) };
+    const good = fieldsetDefaults(line, { role: "user", sku: "a", amount: "2" });
+    const bad = fieldsetDefaults(line, { role: "user" });
     expect(validateFieldset(fields, { lines: [good] })).toStrictEqual({
       status: "valid",
       output: { lines: [{ sku: "a", amount: 2, labels: [], role: "user" }] },
@@ -220,24 +273,64 @@ describe("rows of each()", () => {
   });
 });
 
+describe("submission", () => {
+  const definition = defineOutput(({ kind }: { kind: "email" | "phone" }) => ({
+    fields: { due: zodField(amount.prefault("7")), contact: zodField(contact), lines: each(line) },
+    defaultValues: {
+      contact: kind === "phone" ? { type: "phone" as const, phone: "1", extension: "2" } : { type: "email" as const, email: "a@b.c" },
+      lines: [fieldsetDefaults(line, { role: "user", sku: "a", amount: "3" })],
+    },
+    // Adding these needs numbers, which only the output has.
+    onSubmit: ({ due, contact: to, lines }) => ({
+      sum: lines.reduce((sum, row) => sum + row.amount, due),
+      extension: to.type === "phone" ? to.extension + 1 : undefined,
+    }),
+  }));
+
+  it("hands over the transformed output and keeps the input in the form", async () => {
+    const { form } = mountFields({ definition, engine }, { kind: "phone" });
+    const before = form.get().values;
+    expect(await form.submit()).toMatchObject({ status: "succeeded", result: { sum: 10, extension: 3 } });
+    expect(form.get().values).toStrictEqual(before);
+    expect(before).toMatchObject({ due: "7", contact: { extension: "2" }, lines: [{ amount: "3" }] });
+    const other = mountFields({ definition, engine }, { kind: "email" }).form;
+    expect(await other.submit()).toMatchObject({ status: "succeeded", result: { sum: 10, extension: undefined } });
+  });
+
+  it("puts a schema's issues on the field, with their full path", async () => {
+    const { form } = mountFields({ definition, engine }, { kind: "phone" });
+    form.field("contact").setValue({ type: "phone", phone: "1", extension: "x" });
+    form.field("lines").setValue([fieldsetDefaults(line, { role: "user", sku: "a" })]);
+    expect(await form.submit()).toMatchObject({ status: "invalid" });
+    expect(form.get().errors).toEqual({
+      contact: [{ message: "Digits only", path: ["contact", "extension"] }],
+      lines: [{ message: "Digits only", path: ["lines", 0, "amount"] }],
+    });
+  });
+});
+
 // Each of these is a gap to close or document before a helper like this ships.
 describe("limits", () => {
-  it("shares an object default between instances when the field is declared outside the callback", () => {
-    const form = define({ fields: { address: zodField(address) } });
-    expect(form.resolve().defaultValues.address).toBe(form.resolve().defaultValues.address);
+  it("shares an object given as the second argument between instances", () => {
+    const fields = { address: zodField(address, { city: "Paris", tags: [] }) };
+    expect(fieldsetDefaults(fields).address).toBe(fieldsetDefaults(fields).address);
+    // A later factory replaces the helper's.
+    const fresh = { address: field(zodField(address), defaultFactory(() => ({ city: "Paris", tags: [] }))) };
+    expect(fieldsetDefaults(fresh)).toStrictEqual(fieldsetDefaults(fields));
+    expect(fieldsetDefaults(fresh).address).not.toBe(fieldsetDefaults(fresh).address);
   });
 
   it("shares what is nested in an object the schema declares as its default, unless a function makes it", () => {
-    const shared = address.default({ city: "Paris", tags: ["home"] });
-    const first = zodField(shared).defaultValue;
-    const second = zodField(shared).defaultValue;
+    const shared = zodField(address.default({ city: "Paris", tags: ["home"] }));
+    const first = shared.createDefault();
+    const second = shared.createDefault();
     expect(first).toStrictEqual({ city: "Paris", tags: ["home"] });
     // Zod copies the default, but only one level deep.
     expect(second).not.toBe(first);
     expect(second?.tags).toBe(first?.tags);
-    const fresh = address.default(() => ({ city: "Paris", tags: ["home"] }));
-    expect(zodField(fresh).defaultValue).toStrictEqual(first);
-    expect(zodField(fresh).defaultValue?.tags).not.toBe(zodField(fresh).defaultValue?.tags);
+    const fresh = zodField(address.default(() => ({ city: "Paris", tags: ["home"] })));
+    expect(fresh.createDefault()).toStrictEqual(first);
+    expect(fresh.createDefault()?.tags).not.toBe(fresh.createDefault()?.tags);
   });
 
   it("gets an output from the adapter when a transform comes before the default", () => {

@@ -4,12 +4,13 @@ import * as zm from "zod/mini";
 import { defineForm } from "../../core/src/define/definition.js";
 import { pipe } from "../../core/src/define/pipe.js";
 import { withFields } from "../../core/src/define/with-fields.js";
+import { withOutput } from "../../core/src/define/with-output.js";
 import { each } from "../../core/src/fields/each.js";
 import { field, validate, type FieldInput, type FieldOutput } from "../../core/src/fields/field.js";
 import { fieldsetDefaults, type FieldsetInput, type FieldsetOutput } from "../../core/src/fields/fieldset.js";
-import { schemaField, type DefaultSchemaField } from "../../core/src/fields/schema.js";
+import { schemaField } from "../../core/src/fields/schema.js";
 import type { ZodSchema } from "./zod.js";
-import { zodField } from "./zod-field.test.js";
+import { zodField, type ZodField } from "./zod-field.test.js";
 
 const define = pipe(defineForm, withFields);
 const amount = z.string().transform(Number);
@@ -24,12 +25,12 @@ declare const anySchema: ZodSchema;
 describe("zodField", () => {
   it("keeps the schema's type and separates its input from its output", () => {
     const total = zodField(amount);
-    expectTypeOf(total).toEqualTypeOf<DefaultSchemaField<typeof amount>>();
-    expectTypeOf(total.defaultValue).toEqualTypeOf<string>();
+    expectTypeOf(total).toEqualTypeOf<ZodField<typeof amount>>();
+    expectTypeOf(total.createDefault()).toEqualTypeOf<string>();
     expectTypeOf<FieldInput<typeof total>>().toEqualTypeOf<string>();
     expectTypeOf<FieldOutput<typeof total>>().toEqualTypeOf<number>();
     const stepped = field(total, validate((value: string) => (value ? undefined : { message: "Required" })));
-    expectTypeOf(stepped).toEqualTypeOf<DefaultSchemaField<typeof amount>>();
+    expectTypeOf(stepped).toEqualTypeOf<ZodField<typeof amount>>();
   });
 
   it("types each option of a discriminated union", () => {
@@ -43,10 +44,10 @@ describe("zodField", () => {
   });
 
   it("needs no default when the schema supplies one", () => {
-    expectTypeOf(zodField(z.number().optional()).defaultValue).toEqualTypeOf<number | undefined>();
-    expectTypeOf(zodField(z.number().nullable()).defaultValue).toEqualTypeOf<number | null>();
-    expectTypeOf(zodField(roles.nullish()).defaultValue).toEqualTypeOf<"admin" | "user" | null | undefined>();
-    expectTypeOf(zodField(address).defaultValue).toEqualTypeOf<{ city: string; tags: string[] }>();
+    expectTypeOf(zodField(z.number().optional()).createDefault()).toEqualTypeOf<number | undefined>();
+    expectTypeOf(zodField(z.number().nullable()).createDefault()).toEqualTypeOf<number | null>();
+    expectTypeOf(zodField(roles.nullish()).createDefault()).toEqualTypeOf<"admin" | "user" | null | undefined>();
+    expectTypeOf(zodField(address).createDefault()).toEqualTypeOf<{ city: string; tags: string[] }>();
     const retries = zodField(z.number().default(3));
     expectTypeOf<FieldInput<typeof retries>>().toEqualTypeOf<number | undefined>();
     expectTypeOf<FieldOutput<typeof retries>>().toEqualTypeOf<number>();
@@ -77,7 +78,7 @@ describe("zodField", () => {
     zodField(z.lazy(() => z.string()));
     // @ts-expect-error The type doesn't say what kind of schema this is.
     zodField(anySchema);
-    expectTypeOf(zodField(roles, "user").defaultValue).toEqualTypeOf<"admin" | "user">();
+    expectTypeOf(zodField(roles, "user").createDefault()).toEqualTypeOf<"admin" | "user">();
   });
 
   it("checks a given default against the input", () => {
@@ -87,7 +88,7 @@ describe("zodField", () => {
     zodField(z.string(), undefined);
     // @ts-expect-error Not one of the options.
     zodField(roles, "guest");
-    expectTypeOf(zodField(z.string().default("Ada"), undefined).defaultValue).toEqualTypeOf<string | undefined>();
+    expectTypeOf(zodField(z.string().default("Ada"), undefined).createDefault()).toEqualTypeOf<string | undefined>();
   });
 });
 
@@ -104,8 +105,23 @@ describe("forms", () => {
     type Address = z.input<typeof address>;
     expectTypeOf<FieldsetInput<typeof fields>>().toEqualTypeOf<{ address: Address; lines: Line<string>[] }>();
     expectTypeOf<FieldsetOutput<typeof fields>>().toEqualTypeOf<{ address: Address; lines: Line<number>[] }>();
-    // `onSubmit` isn't wired to schemas yet, so this is still the input.
+    // Without `withOutput`, `onSubmit` takes the input.
     define({ fields, onSubmit: (values) => expectTypeOf(values.lines).toEqualTypeOf<Line<string>[]>() });
+  });
+
+  it("submit the schemas' output", () => {
+    const defineOutput = pipe(defineForm, withFields, withOutput);
+    defineOutput({
+      fields: { ...fields, contact: zodField(contact) },
+      onSubmit: (values, { input }) => {
+        expectTypeOf(values.lines).toEqualTypeOf<{ sku: string; amount: number; role: "admin" | "user" }[]>();
+        expectTypeOf(input.lines).toEqualTypeOf<{ sku: string; amount: string; role: "admin" | "user" }[]>();
+        expectTypeOf(values.contact).toEqualTypeOf<z.output<typeof contact>>();
+        if (values.contact.type === "phone") expectTypeOf(values.contact.extension).toEqualTypeOf<number>();
+      },
+    });
+    // @ts-expect-error The default is the input, although the form submits a number.
+    defineOutput({ fields: { total: zodField(amount) }, defaultValues: { total: 1 } });
   });
 
   it("type a new row's defaults", () => {
