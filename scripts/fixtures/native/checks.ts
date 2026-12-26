@@ -167,9 +167,11 @@ export function checkSearch(script: string) {
   const host = document.querySelector("main");
   assert.ok(host);
 
-  const saved: [string, ...unknown[]][] = [];
-  const saveAs = (label: string): Save => (data) => void saved.push([label, ...Array.from(data, ([name, value]) => `${name}=${String(value)}`)]);
-  const { update, dispose } = mountSearch(host, saveAs("first"));
+  const saved: [string, ...[string, FormDataEntryValue][]][] = [];
+  const saveAs = (label: string): Save => (data) => {
+    saved.push([label, ...Array.from(data, ([key, value]): [string, FormDataEntryValue] => [key, value])]);
+  };
+  const mounted = mountSearch(host, saveAs("first"));
 
   const form = document.forms[0];
   const query = document.querySelector<HTMLInputElement>("[name=q]");
@@ -188,17 +190,17 @@ export function checkSearch(script: string) {
   query.value = "forms";
   issues.click();
   button.click();
-  assert.deepEqual(saved, [["first", "q=forms", "in=docs", "in=issues", "action=search"]]);
+  assert.deepEqual(saved, [["first", ["q", "forms"], ["in", "docs"], ["in", "issues"], ["action", "search"]]]);
 
   // The controls are uncontrolled: a rerender keeps them and what they hold.
-  update(saveAs("second"));
+  mounted.update(saveAs("second"));
   // Not `equal`, which takes minutes to print two different elements.
   assert.ok(document.querySelector("[name=q]") === query, "a rerender keeps the input");
   form.requestSubmit();
-  assert.deepEqual(saved.slice(1), [["second", "q=forms", "in=docs", "in=issues"]]);
+  assert.deepEqual(saved.slice(1), [["second", ["q", "forms"], ["in", "docs"], ["in", "issues"]]]);
   assert.deepEqual(prevented, [true, true]);
 
-  dispose();
+  mounted.dispose();
   if (!form.isConnected) return;
   // The page's own form outlives its listener, and submits by itself again.
   button.click();
