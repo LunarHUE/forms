@@ -82,7 +82,7 @@ export function createRows<T>(keyOf?: (item: T) => RowKey): Rows<T> {
   };
 
   /** A copy of `list` with `change` made to its items and to its rows alike. */
-  const edit = (list: RowList<T>, change: <E>(entries: E[]) => void): RowList<T> => {
+  const edit = (list: RowList<T>, change: (entries: unknown[]) => void): RowList<T> => {
     const copy = { items: [...list.items], rows: [...list.rows] };
     change(copy.items);
     change(copy.rows);
