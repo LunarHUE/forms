@@ -8,6 +8,7 @@ import { withFields } from "../define/with-fields.js";
 import { mountFields, withOutput } from "../define/with-output.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
+import { resetHooks } from "../internal/reset-hooks.js";
 import { createSubmissionEngine } from "../submission/engine.js";
 import { feature } from "./feature.js";
 import { history, type HistoryForm } from "./history.js";
@@ -176,12 +177,13 @@ describe("retention", () => {
     ["new values", { values: { name: "Grace", age: 3, tags: [] } }],
     ["the current values", { values: { name: "Ad", age: 1, tags: defaultValues.tags } }],
   ])("ends with a reset to %s", (_to, options) => {
-    const { form, undo, redo, name } = setup();
+    const { form, undo, redo, name, status } = setup();
     name.setValue("A");
     name.setValue("Ad");
     name.setValue("Ada");
     undo();
     form.reset(options);
+    expect(status.get()).toEqual(flags(false, false));
     expect([undo(), redo()]).toEqual([false, false]);
     name.setValue("Next");
     expect(undo()).toBe(true);
@@ -438,7 +440,7 @@ describe("a throw", () => {
       engine,
       features: (plan, made) => {
         const guarded: HistoryForm = {
-          get: made.get,
+          ...made,
           field: (key) => {
             if (refuse && key === "age") throw new Error("Refused");
             return made.field(key);
@@ -650,6 +652,592 @@ describe("a form with rows and timed validation", () => {
   });
 });
 
+/** The core's types don't know the platform's own signal. */
+const isTarget = (signal: object): signal is { addEventListener(type: "abort", listener: () => void): void } => "addEventListener" in signal;
+
+/** A form with one step to undo and one to redo, whose values equal the baseline again. */
+function setupEqual(limit?: number) {
+  const made = setup(limit);
+  made.name.setValue("Ada");
+  made.name.setValue("");
+  made.age.setValue(5);
+  made.undo();
+  expect(made.status.get()).toEqual(flags(true, true));
+  return made;
+}
+
+/** A form whose engine calls `cancel` on a reset, and whose `early` listener is ahead of the journal's. */
+function setupHooks() {
+  const cancel = vi.fn<() => void>();
+  const early = vi.fn<() => void>();
+  const { form } = mountForm({
+    definition,
+    engine: (hooks) => ({ ...createSubmissionEngine(hooks), cancel }),
+    features: (plan, made) => {
+      made.subscribe(early);
+      return pipe(plan, journal(), history(made));
+    },
+  });
+  return { form, cancel, early, ...form.history, name: form.field("name"), age: form.field("age") };
+}
+
+describe("a reset", () => {
+  it.each<[string, () => Parameters<ReturnType<typeof setup>["form"]["reset"]>[0]]>([
+    ["the baseline", () => undefined],
+    ["the first values", () => ({ to: "initial" })],
+    ["the baseline object", () => ({ values: defaultValues })],
+    ["an equal object", () => ({ values: { ...defaultValues } })],
+  ])("to %s ends the steps when the values already equal it", (_to, options) => {
+    const { form, undo, redo, status, name, now, undoAll } = setupEqual();
+    const commits = vi.fn<() => void>();
+    form.subscribe(commits);
+    const seen: unknown[] = [];
+    status.subscribe((next) => { seen.push(next); });
+    form.reset(options());
+    // Nothing of the form changed, so its own listeners aren't called.
+    expect(commits).not.toHaveBeenCalled();
+    expect(seen).toEqual([flags(false, false)]);
+    expect([undo(), redo()]).toEqual([false, false]);
+    name.setValue("Next");
+    expect(undoAll()).toBe(1);
+    expect(now()).toEqual(["", 1]);
+    expect(redo()).toBe(true);
+    expect(now()).toEqual(["Next", 1]);
+  });
+
+  it("to a new object equal to the baseline is no step after an edit", () => {
+    const { form, undo, redo, name, now } = setup();
+    name.setValue("Ada");
+    form.reset({ values: { ...defaultValues } });
+    expect([undo(), redo()]).toEqual([false, false]);
+    expect(now()).toEqual(["", 1]);
+  });
+
+  it("ends the steps each time", () => {
+    const { form, undo, name, undoAll } = setup();
+    for (let round = 0; round < 3; round++) {
+      form.reset();
+      form.reset();
+      name.setValue("Ada");
+      name.setValue("");
+      expect(undo()).toBe(true);
+      form.reset();
+      expect(undo()).toBe(false);
+      name.setValue("Ada");
+      name.setValue("");
+      form.reset();
+      expect(undoAll()).toBe(0);
+    }
+  });
+
+  it("that is refused keeps the steps", () => {
+    const { form, undo, redo, status, now } = setupEqual();
+    const refuse = form.beforeWrite(() => { throw new Error("refused"); });
+    expect(() => { form.reset({ values: { ...defaultValues, name: "Grace" } }); }).toThrow("refused");
+    refuse();
+    expect(() => { form.run(() => { form.reset(); }); }).toThrow("Call reset() after run()");
+    expect(status.get()).toEqual(flags(true, true));
+    expect(redo()).toBe(true);
+    expect(now()).toEqual(["", 5]);
+    undo();
+    expect(undo()).toBe(true);
+    expect(now()).toEqual(["Ada", 1]);
+  });
+
+  it.each([["changes nothing", undefined], ["changes values", { values: { ...defaultValues, name: "Grace" } }]])(
+    "that %s and rolls back keeps the steps, also when a reset inside it succeeded",
+    (_what, options) => {
+      const cancel = vi.fn<() => void>();
+      const { form } = mountForm({
+        definition,
+        engine: (hooks) => ({ ...createSubmissionEngine(hooks), cancel }),
+        features: (plan, made) => pipe(plan, journal(), history(made)),
+      });
+      const { undo, redo, status } = form.history;
+      form.field("name").setValue("Ada");
+      form.field("name").setValue("");
+      form.field("age").setValue(5);
+      undo();
+      const seen = vi.fn<() => void>();
+      status.subscribe(seen);
+      cancel.mockImplementationOnce(() => { throw new Error("no cancel"); });
+      expect(() => { form.reset(options); }).toThrow("no cancel");
+      cancel.mockImplementationOnce(() => {
+        form.reset();
+        form.field("name").setValue("lost");
+        expect(undo()).toBe(false);
+        throw new Error("no cancel");
+      });
+      expect(() => { form.reset(options); }).toThrow("no cancel");
+      expect(seen).not.toHaveBeenCalled();
+      expect(status.get()).toEqual(flags(true, true));
+      expect([redo(), undo(), undo(), undo(), undo()]).toEqual([true, true, true, true, false]);
+      form.reset(options);
+      expect([undo(), redo()]).toEqual([false, false]);
+    },
+  );
+
+  it("ends the steps although a listener throws", () => {
+    const { form, undo, name } = setup();
+    name.setValue("Ada");
+    const stop = form.subscribe(() => { throw new Error("listener"); });
+    expect(() => { form.reset(); }).toThrow("listener");
+    stop();
+    expect(undo()).toBe(false);
+  });
+
+  it("keeps what listeners write in answer to it", () => {
+    const { form, undo, name, now } = setup();
+    name.setValue("Ada");
+    const stop = form.subscribe(() => {
+      stop();
+      name.setValue("again");
+      name.setValue("and again");
+    });
+    form.reset();
+    expect(now()).toEqual(["and again", 1]);
+    expect(undo()).toBe(true);
+    expect(now()).toEqual(["again", 1]);
+    expect(undo()).toBe(true);
+    expect(now()).toEqual(["", 1]);
+    expect(undo()).toBe(false);
+  });
+
+  it("keeps what a listener ahead of the journal writes, as a step from the reset values", () => {
+    let answer = false;
+    const { form } = mountForm({
+      definition,
+      engine,
+      features: (plan, made) => {
+        made.subscribe(() => {
+          if (!answer) return;
+          answer = false;
+          made.field("age").setValue(7);
+        });
+        return pipe(plan, journal(), history(made));
+      },
+    });
+    const { undo, redo } = form.history;
+    form.field("name").setValue("Ada");
+    answer = true;
+    form.reset({ values: { ...defaultValues, name: "Grace" } });
+    expect(form.get().values).toMatchObject({ name: "Grace", age: 7 });
+    expect(undo()).toBe(true);
+    expect(form.get().values).toMatchObject({ name: "Grace", age: 1 });
+    expect(undo()).toBe(false);
+    expect(redo()).toBe(true);
+    expect(form.get().values).toMatchObject({ name: "Grace", age: 7 });
+  });
+
+  it.each([["changes nothing", ""], ["changes values", "Ada"]])(
+    "that %s keeps what an abort listener writes, and undoes to the reset values",
+    async (_what, last) => {
+      let onAbort: (() => void) | undefined;
+      const { form } = mountForm({
+        definition: defineForm({
+          defaultValues,
+          onSubmit: async (_values, { signal }) => {
+            if (!isTarget(signal)) throw new Error("expected an event target");
+            signal.addEventListener("abort", () => { onAbort?.(); });
+            await new Promise<void>(() => {});
+          },
+        }),
+        engine,
+        features: (plan, made) => pipe(plan, journal(), history(made)),
+      });
+      const { undo, status } = form.history;
+      form.field("name").setValue("Ada");
+      form.field("name").setValue(last);
+      const settled = form.submit();
+      await Promise.resolve();
+      const undone: boolean[] = [];
+      onAbort = () => {
+        undone.push(undo());
+        form.field("age").setValue(9);
+      };
+      form.reset();
+      expect(undone).toEqual([false]);
+      expect((await settled).status).toBe("cancelled");
+      expect(form.get().values).toMatchObject({ name: "", age: 9 });
+      expect(status.get()).toEqual(flags(true, false));
+      expect(undo()).toBe(true);
+      expect(form.get().values).toMatchObject({ name: "", age: 1 });
+      expect(undo()).toBe(false);
+    },
+  );
+
+  it.each([["changes nothing", ""], ["changes values", "Ada"]])(
+    "that %s, by a journal listener ahead of history, also drops the edit being delivered",
+    (_what, last) => {
+      let resetNow = false;
+      let thenEdit = false;
+      const { form } = mountForm({
+        definition,
+        engine,
+        features: (plan, made) => {
+          const early = feature({
+            name: "early",
+            requires: ["journal"],
+            setup({ form: { journal: shared } }: { form: { journal: OriginJournal } }) {
+              shared.subscribe(({ after }) => {
+                if (after.values === made.get().values && resetNow) {
+                  resetNow = false;
+                  made.reset();
+                  if (thenEdit) made.field("age").setValue(3);
+                }
+              });
+              return {};
+            },
+          });
+          return pipe(plan, journal(), early(), history(made));
+        },
+      });
+      const { undo, redo, status } = form.history;
+      form.field("name").setValue("A");
+      const seen: unknown[] = [];
+      const stop = status.subscribe((next) => { seen.push(next); });
+      resetNow = true;
+      form.field("name").setValue(last);
+      stop();
+      expect(seen).toEqual([flags(false, false)]);
+      expect([undo(), redo()]).toEqual([false, false]);
+      form.field("name").setValue("A");
+      resetNow = true;
+      thenEdit = true;
+      form.field("name").setValue(last);
+      expect(form.get().values).toMatchObject({ name: "", age: 3 });
+      expect([undo(), undo()]).toEqual([true, false]);
+      expect(form.get().values).toMatchObject({ name: "", age: 1 });
+    },
+  );
+
+  it.each([["changes nothing", ""], ["changes values", "Ada"]])(
+    "that %s keeps the steps when a hook refuses its last write",
+    (_what, last) => {
+      const { form, cancel, undo, redo, status, name, age } = setupHooks();
+      name.setValue("Ada");
+      name.setValue(last);
+      age.setValue(5);
+      undo();
+      const before = form.get();
+      const listener = vi.fn<() => void>();
+      form.subscribe(listener);
+      status.subscribe(listener);
+      // The reset then ends by putting back the state from before it.
+      cancel.mockImplementationOnce(() => {
+        name.setValue("other");
+        name.setValue(last);
+      });
+      const allow = form.beforeWrite((next) => {
+        if (next === before) throw new Error("no restoring");
+      });
+      expect(() => { form.reset(); }).toThrow("no restoring");
+      allow();
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(form.get()).toBe(before);
+      expect(listener).not.toHaveBeenCalled();
+      expect(status.get()).toEqual(flags(true, true));
+      expect(redo()).toBe(true);
+      expect(form.get().values).toMatchObject({ name: last, age: 5 });
+      expect([undo(), undo()]).toEqual([true, true]);
+      form.reset();
+      expect([undo(), redo()]).toEqual([false, false]);
+    },
+  );
+
+  it("can be undone to at once when a listener ahead of the journal puts back the values from before it", () => {
+    const { form, early, undo, redo, status, name, age } = setupHooks();
+    name.setValue("A");
+    name.setValue("Ada");
+    undo();
+    redo();
+    age.setValue(2);
+    undo();
+    early.mockImplementationOnce(() => { name.setValue("Ada"); });
+    form.reset();
+    expect(form.get().values).toMatchObject({ name: "Ada", age: 1 });
+    expect(status.get()).toEqual(flags(true, false));
+    age.setValue(3);
+    expect(undo()).toBe(true);
+    expect(form.get().values).toMatchObject({ name: "Ada", age: 1 });
+    expect(undo()).toBe(true);
+    expect(form.get().values).toMatchObject({ name: "", age: 1 });
+    expect(undo()).toBe(false);
+    expect([redo(), redo(), redo()]).toEqual([true, true, false]);
+    expect(form.get().values).toMatchObject({ name: "Ada", age: 3 });
+  });
+
+  it("during a delivery keeps two edits in answer to it as two steps", () => {
+    const { form, undo, name, age } = setup();
+    let answer = false;
+    form.subscribe(({ values }) => {
+      if (!answer || values.name !== "") return;
+      answer = false;
+      age.setValue(2);
+      age.setValue(3);
+    });
+    // This one is after history, so its reset runs while the edit is still being delivered.
+    const stop = form.journal.subscribe(() => {
+      stop();
+      answer = true;
+      form.reset();
+    });
+    name.setValue("Ada");
+    const seen = [];
+    while (undo()) seen.push(form.get().values.age);
+    expect(seen).toEqual([2, 1]);
+    expect(form.get().values.name).toBe("");
+  });
+
+  it("whose listener writes and throws was kept, and throws the first error", () => {
+    const { form, early, undo, status, name } = setupHooks();
+    name.setValue("A");
+    name.setValue("Ada");
+    undo();
+    early.mockImplementationOnce(() => {
+      name.setValue("A");
+      throw new Error("listener");
+    });
+    const stop = status.subscribe(() => { throw new Error("status"); });
+    expect(() => { form.reset(); }).toThrow("listener");
+    stop();
+    expect(status.get()).toEqual(flags(true, false));
+    expect(undo()).toBe(true);
+    expect(form.get().values.name).toBe("");
+    expect(undo()).toBe(false);
+  });
+
+  it("that changes nothing was kept when a listener of what was written meanwhile throws", () => {
+    const { form, cancel, early, undo, redo, name, age } = setupHooks();
+    name.setValue("Ada");
+    name.setValue("");
+    cancel.mockImplementationOnce(() => { age.setValue(9); });
+    early.mockImplementationOnce(() => { throw new Error("listener"); });
+    expect(() => { form.reset(); }).toThrow("listener");
+    expect(form.get().values).toMatchObject({ name: "", age: 9 });
+    expect([undo(), undo()]).toEqual([true, false]);
+    expect(form.get().values).toMatchObject({ name: "", age: 1 });
+    expect([redo(), redo()]).toEqual([true, false]);
+  });
+
+  it("that changes nothing was kept when a listener of the history's status throws", () => {
+    const { form, undo, redo, status, name } = setup();
+    name.setValue("Ada");
+    name.setValue("");
+    const stop = status.subscribe(() => { throw new Error("status"); });
+    expect(() => { form.reset(); }).toThrow("status");
+    stop();
+    expect(status.get()).toEqual(flags(false, false));
+    expect([undo(), redo()]).toEqual([false, false]);
+    expect(form.status.get()).toEqual({ status: "idle" });
+  });
+
+  it("of one form leaves another's steps", () => {
+    const [one, two] = [setup(), setup()];
+    one.name.setValue("one");
+    two.name.setValue("two");
+    one.form.reset();
+    expect([one.undo(), two.undo()]).toEqual([false, true]);
+  });
+
+  it("no longer reaches the history of a disposed form", () => {
+    const released = vi.fn<() => void>();
+    const { form, dispose } = mountForm({
+      definition,
+      engine,
+      features: (plan, made) => {
+        const watched: HistoryForm = {
+          ...made,
+          beforeWrite: (hook) => {
+            const release = made.beforeWrite(hook);
+            return () => {
+              released();
+              release();
+            };
+          },
+        };
+        return pipe(plan, journal(), history(watched));
+      },
+    });
+    form.field("name").setValue("Ada");
+    expect(resetHooks.has(form.get)).toBe(true);
+    expect(released).not.toHaveBeenCalled();
+    dispose();
+    expect(resetHooks.has(form.get)).toBe(false);
+    expect(released).toHaveBeenCalledTimes(1);
+    form.reset();
+    expect(form.get().values).toEqual(defaultValues);
+    expect(form.history.undo()).toBe(false);
+  });
+
+  it("works through mountFields, where a duplicate row key refuses it", () => {
+    const { form, dispose } = mountFields({
+      definition: pipe(defineForm, withFields, withOutput)({
+        fields: {
+          name: field("", validate(required)),
+          members: each({ id: field(0) }, { keyOf: ({ id }) => id }),
+        },
+        defaultValues: { members: [{ id: 1 }] },
+        onSubmit: () => {},
+      }),
+      engine,
+      timing: fieldTiming({ on: "input" }),
+      rows: fieldRows(),
+      features: (plan, made) => pipe(plan, journal(), history(made)),
+    });
+    const { undo, redo } = form.history;
+    const name = form.field("name");
+    name.setValue("Ada");
+    name.setValue("");
+    expect(() => { form.reset({ values: { name: "", members: [{ id: 2 }, { id: 2 }] } }); }).toThrow(/key/i);
+    expect(undo()).toBe(true);
+    expect(name.get().value).toBe("Ada");
+    expect(redo()).toBe(true);
+    form.reset({ values: { name: "", members: [{ id: 1 }] } });
+    expect([undo(), redo()]).toEqual([false, false]);
+    name.setValue("Ada");
+    name.setValue("");
+    form.reset();
+    expect([undo(), redo()]).toEqual([false, false]);
+    dispose();
+  });
+});
+
+describe("a new baseline without a reset", () => {
+  /** `rebase` moves the baseline as a feature of that name would. `early` is a listener ahead of the journal's. */
+  function setupRebase() {
+    const early = vi.fn<() => void>();
+    let rebase: ((baseline: Values, values?: Values) => void) | undefined;
+    const { form } = mountForm({
+      definition,
+      engine,
+      wrapState: (state) => {
+        rebase = (baseline, values = baseline) => { state.update({ baseline, values }); };
+        return state;
+      },
+      features: (plan, made) => {
+        made.subscribe(early);
+        return pipe(plan, journal(), history(made));
+      },
+    });
+    if (!rebase) throw new Error("no state");
+    return { form, early, rebase, ...form.history, name: form.field("name"), age: form.field("age") };
+  }
+  const fresh: Values = { ...defaultValues, age: 7 };
+
+  it.each([["and new values", fresh], ["alone", { ...defaultValues, name: "A" }]])("%s ends the steps", (_what, values) => {
+    const { form, rebase, undo, redo, status, name } = setupRebase();
+    name.setValue("A");
+    name.setValue("Ada");
+    undo();
+    expect(status.get()).toEqual(flags(true, true));
+    rebase(fresh, values);
+    expect(status.get()).toEqual(flags(false, false));
+    expect([undo(), redo()]).toEqual([false, false]);
+    name.setValue("Next");
+    expect([undo(), undo()]).toEqual([true, false]);
+    expect(form.get().values).toEqual(values);
+  });
+
+  it("keeps the steps when it rolls back", () => {
+    const { form, rebase, undo, redo, name } = setupRebase();
+    name.setValue("A");
+    name.setValue("Ada");
+    undo();
+    expect(() => {
+      form.run(() => {
+        rebase(fresh);
+        throw new Error("no rebase");
+      });
+    }).toThrow("no rebase");
+    expect([redo(), undo(), undo(), undo()]).toEqual([true, true, true, false]);
+  });
+
+  it("ends the steps after a reset too, and in answer to one", () => {
+    const { form, early, rebase, undo, status, name, age } = setupRebase();
+    name.setValue("Ada");
+    form.reset();
+    name.setValue("Next");
+    rebase(fresh);
+    expect([status.get(), undo()]).toEqual([flags(false, false), false]);
+    name.setValue("Ada");
+    early.mockImplementationOnce(() => {
+      age.setValue(1);
+      rebase({ ...fresh, age: 8 });
+    });
+    form.reset();
+    expect(form.get().values.age).toBe(8);
+    expect([status.get(), undo()]).toEqual([flags(false, false), false]);
+    age.setValue(9);
+    expect([undo(), undo()]).toEqual([true, false]);
+    expect(form.get().values.age).toBe(8);
+  });
+});
+
+describe("a wide form", () => {
+  const width = 500;
+  interface Wide {
+    readonly f0: number;
+    readonly f3: number;
+  }
+  const wideValues: Wide = { ...Object.fromEntries(Array.from({ length: width }, (_, index) => [`f${index}`, 0])), f0: 0, f3: 0 };
+  const wide = defineForm({ defaultValues: wideValues, onSubmit: () => {} });
+
+  /** How often `act` lists the keys of an object as wide as the form, which every comparison of its values does. */
+  function scans(act: () => void): number {
+    const keys = vi.spyOn(Object, "keys");
+    try {
+      act();
+      return keys.mock.results.filter(({ value }) => Array.isArray(value) && value.length >= width).length;
+    } finally {
+      keys.mockRestore();
+    }
+  }
+
+  /** The same form with a journal that somebody listens to, but without history. */
+  function mountPlain() {
+    const { form } = mountForm({ definition: wide, engine, features: (plan) => pipe(plan, journal()) });
+    form.journal.subscribe(() => {});
+    return form;
+  }
+
+  const mountWide = () => mountForm({ definition: wide, engine, features: (plan, made) => pipe(plan, journal(), history(made)) }).form;
+
+  it("is compared by the journal alone, on edits, replays and other changes", () => {
+    const [form, plain] = [mountWide(), mountPlain()];
+    const [ours, theirs] = [form.field("f3"), plain.field("f3")];
+    const edits = scans(() => { theirs.setValue(1); });
+    expect(edits).toBeGreaterThan(0);
+    expect(scans(() => { ours.setValue(1); })).toBe(edits);
+    expect(scans(() => { ours.setTouched(); })).toBe(scans(() => { theirs.setTouched(); }));
+    expect(scans(() => { ours.setErrors({ message: "Taken" }); })).toBe(scans(() => { theirs.setErrors({ message: "Taken" }); }));
+    const replays = scans(() => { plain.journal.runAs({}, () => { theirs.setValue(0); }); });
+    expect(scans(() => { form.history.undo(); })).toBe(replays);
+    expect(ours.get().value).toBe(0);
+    expect(form.history.status.get()).toEqual(flags(false, true));
+    expect(scans(() => { form.history.redo(); })).toBe(replays);
+    expect(ours.get().value).toBe(1);
+    expect(form.history.status.get()).toEqual(flags(true, false));
+  });
+
+  it("is compared by the journal alone on a reset, and again after it", () => {
+    const [form, plain] = [mountWide(), mountPlain()];
+    const [first, other] = [form.field("f0"), plain.field("f0")];
+    const edits = scans(() => { first.setValue(1); });
+    other.setValue(1);
+    // The first one changes a value and the second nothing.
+    expect(scans(() => { form.reset(); })).toBe(scans(() => { plain.reset(); }));
+    expect(scans(() => { form.reset(); })).toBe(scans(() => { plain.reset(); }));
+    expect(scans(() => { first.setValue(2); })).toBe(edits);
+    // This reset changes nothing, so the journal doesn't report it.
+    first.setValue(0);
+    form.reset();
+    expect(scans(() => { first.setValue(3); })).toBe(edits);
+    expect([form.history.undo(), form.history.undo()]).toEqual([true, false]);
+    expect(first.get().value).toBe(0);
+  });
+});
+
 describe("another journal", () => {
   /** Tells its listeners of each commit's values. It has one `runAs` at a time and no reentrancy. */
   const other = feature({
@@ -698,13 +1286,19 @@ describe("another journal", () => {
     expect(form.get().values.name).toBe("A");
     expect(form.history.redo()).toBe(true);
     expect(form.get().values.name).toBe("Ad");
+    form.field("name").setValue("");
+    form.reset();
+    expect(form.history.status.get()).toEqual(flags(false, false));
+    form.field("name").setValue("B");
+    form.reset({ values: { ...defaultValues } });
+    expect(form.history.undo()).toBe(false);
     dispose();
     expect(log).toEqual(["subscribe", "runAs", "runAs", "runAs", "unsubscribe"]);
     expect(form.history.undo()).toBe(false);
   });
 
   it("is required", () => {
-    const step = history({ get: () => ({ values: {} }), field: () => ({ setValue: () => {} }) });
+    const step = history({ get: () => ({ values: {}, baseline: {} }), beforeWrite: () => () => {}, field: () => ({ setValue: () => {} }) });
     const add = (): unknown => Reflect.apply(step, undefined, [featurePlan({})]);
     expect(add).toThrow('Feature "history" requires "journal". Add "journal" before it.');
   });

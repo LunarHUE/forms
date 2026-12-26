@@ -1,4 +1,5 @@
-import { sameEntries } from "../internal/equality.js";
+import { own as valueAt, sameEntries } from "../internal/equality.js";
+import { resetHooks } from "../internal/reset-hooks.js";
 import { createTransactionState, type TransactionState } from "../internal/transaction.js";
 import { feature, type FeatureContext } from "./feature.js";
 import type { AnyPatch, AnySnapshot, OriginJournal } from "./journal.js";
@@ -6,7 +7,9 @@ import type { AnyPatch, AnySnapshot, OriginJournal } from "./journal.js";
 /** What `history` needs of the form it writes to. Any form from the mount functions fits. */
 export interface HistoryForm {
   /** Must give the state objects that the journal's transactions have as `after`. */
-  get(this: void): Pick<AnySnapshot, "values">;
+  get(this: void): Pick<AnySnapshot, "values" | "baseline">;
+  /** As in `FormState`. */
+  beforeWrite(this: void, hook: (next: AnySnapshot, current: AnySnapshot) => void): () => void;
   // `never`, since a form's own keys and values are narrower than any wide type here.
   field(this: void, key: never): {
     readonly setValue: (this: void, value: never, options: { readonly replace: true }) => void;
@@ -50,6 +53,17 @@ interface Place {
   readonly done: number;
 }
 
+/** What a commit left. A reset is told apart by the identity of this object. */
+type Point = Pick<AnySnapshot, "values" | "baseline">;
+
+/** The step from one form's values to another's. */
+const stepBetween = (from: object, to: object): Step =>
+  from === to
+    ? []
+    : Object.keys({ ...from, ...to })
+        .filter((key) => !Object.is(valueAt(from, key), valueAt(to, key)))
+        .map((key) => ({ member: "values", key, before: valueAt(from, key), after: valueAt(to, key) }));
+
 function createHistory(journal: OriginJournal, form: HistoryForm, limit: number) {
   const own = {};
   // The first `done` can be undone and the rest redone. Every new step makes a new list.
@@ -59,6 +73,21 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
   // journal delivers those, so a rollback needs no cleanup.
   const places = new WeakMap<object, Place>();
   const status = createTransactionState<HistoryStatus>({ canUndo: false, canRedo: false });
+
+  // The latest reset behind each state of the form.
+  const resets = new WeakMap<object, Point | undefined>();
+  const latest = () => resets.get(form.get());
+  // The one that `steps` come after. While the form's latest is another, `steps` are out of date.
+  let base: Point | undefined;
+  let resetting = 0;
+  // Numbers the form's states in the order they were written.
+  const order = new WeakMap<object, number>();
+  const orderOf = (state: object) => order.get(state) ?? 0;
+  let writes = 0;
+  // The state up to which a reset was taken in before the journal delivered it, or -1.
+  let ahead = -1;
+  // What the latest transaction or reset that was taken in left.
+  let last: Point = form.get();
 
   const settle = (next: readonly Step[], count: number) => {
     steps = next;
@@ -75,6 +104,7 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
   };
 
   const replay = (by: 1 | -1): boolean => {
+    if (latest() !== base) return false;
     // On top of writes that aren't in `steps` yet, it still takes the next one of those.
     const from = placeOf(form.get().values) ?? done;
     const step = steps[by < 0 ? from - 1 : from];
@@ -94,18 +124,69 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
 
   const clear = () => { settle([], 0); };
 
-  const unsubscribe = journal.subscribe(({ origin, patches, after }) => {
-    const place = origin === own ? placeOf(after.values) : undefined;
-    const step = patches.filter(({ member }) => member === "values");
-    // Only a reset moves the baseline or makes it the values, since an edit always makes a
-    // new object. Before the first edit they are the same too, but then there are no steps.
-    if (patches.some(({ member }) => member === "baseline") || after.values === after.baseline) clear();
-    else if (place !== undefined) settle(steps, place);
-    else if (step.length > 0) {
-      const next = [...steps.slice(0, done), step];
-      const kept = next.slice(Math.max(0, next.length - limit));
-      settle(kept, kept.length);
+  /** Starts over after `reset`. The status changes only with the `advance` that follows. */
+  const restart = (reset: Point) => {
+    base = reset;
+    steps = [];
+    done = 0;
+    last = reset;
+    ahead = -1;
+  };
+
+  /** Takes in `step`, which leads to the newer state `now`. It is `replayed` when only `undo` or `redo` made it. */
+  const advance = (step: Step, now: Point, replayed: boolean) => {
+    const rebased = now.baseline !== last.baseline;
+    last = now;
+    // The old values don't belong to the new baseline. A reset's own baseline is already in `last`.
+    if (rebased) {
+      clear();
+      return;
     }
+    const place = replayed ? placeOf(now.values) : undefined;
+    if (place !== undefined || step.length === 0) {
+      settle(steps, place ?? done);
+      return;
+    }
+    const next = [...steps.slice(0, done), step];
+    const kept = next.slice(Math.max(0, next.length - limit));
+    settle(kept, kept.length);
+  };
+
+  const release = form.beforeWrite((next, current) => {
+    resets.set(next, resets.get(current));
+    order.set(next, ++writes);
+  });
+
+  resetHooks.set(form.get, () => {
+    const state = form.get();
+    // A reset that changes nothing leaves the very state that was there.
+    const before = resets.get(state);
+    resets.set(state, { values: state.values, baseline: state.baseline });
+    resetting++;
+    return (kept) => {
+      resetting--;
+      // Not `state`, since a refused last write may have marked the one that the rollback put back.
+      if (!kept) resets.set(form.get(), before);
+      const reset = latest();
+      // One inside another waits for it.
+      if (resetting > 0 || !reset || reset === base) return;
+      // The journal delivers no transaction when nothing differs from before the reset, even if
+      // a listener wrote since. If it is only late, its transactions replace this step.
+      const now = form.get();
+      restart(reset);
+      ahead = orderOf(now);
+      advance(stepBetween(reset.values, now.values), now, false);
+    };
+  });
+
+  const unsubscribe = journal.subscribe(({ origin, before, after, patches }) => {
+    const reset = resets.get(after);
+    // A listener has reset the form since this commit.
+    if (reset !== latest()) return;
+    if (reset && (reset !== base || orderOf(after) <= ahead)) restart(reset);
+    // The journal has already compared the values. Only after a reset may `last` be others than it started from.
+    const step = last.values === before.values ? patches.filter(({ member }) => member === "values") : stepBetween(last.values, after.values);
+    advance(step, after, origin === own);
   });
 
   const api: History = {
@@ -118,6 +199,8 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
     api,
     stop(this: void) {
       unsubscribe();
+      release();
+      resetHooks.delete(form.get);
       clear();
     },
   };
@@ -143,10 +226,10 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
  * it. Touched flags aren't part of a step. A field that was missing comes back
  * as undefined. Rows match as after any `setValue` of the whole array.
  *
- * A reset that changes neither the values nor the baseline makes no
- * transaction with either, so it leaves the steps. One to a new object equal
- * to the baseline is a step. Call `clear` to forget them then. Disposing the
- * form also forgets them.
+ * A reset forgets the steps even when it changes nothing. One that throws and
+ * rolls back keeps them. What a listener writes in answer to a reset is a step
+ * of its own, which undoes to what the reset left. A new baseline without a
+ * reset, as from a rebase, forgets the steps too. So does disposing the form.
  */
 export const history = /* @__PURE__ */ feature({
   name: "history",

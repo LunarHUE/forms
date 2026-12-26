@@ -17,7 +17,7 @@ const entry = join(import.meta.dirname, "headless-consumer.js");
 
 const stateModules = ["internal/equality.js", "internal/form-state.js", "internal/transaction.js"];
 
-const formModules = ["define/definition.js", "define/headless.js", "define/mount.js", "features/plan.js", ...stateModules, "internal/field-handle.js", "submission/engine.js"];
+const formModules = ["define/definition.js", "define/headless.js", "define/mount.js", "features/plan.js", ...stateModules, "internal/field-handle.js", "internal/reset-hooks.js", "submission/engine.js"];
 
 const fieldsetModules = [
   ...formModules,

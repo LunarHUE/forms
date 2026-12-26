@@ -3,6 +3,7 @@ import { featurePlanOf, type FeaturePlan, type NoFeatures } from "../features/pl
 import { equalValues } from "../internal/equality.js";
 import { createFieldHandles, type FieldHandles } from "../internal/field-handle.js";
 import { createFormState, type FormState } from "../internal/form-state.js";
+import { type ResetHook, resetHooks } from "../internal/reset-hooks.js";
 import { createTransactionState, type TransactionState } from "../internal/transaction.js";
 import type { FormResetOptions } from "../store.js";
 import type { Settlement, Snapshot, SubmissionEngine, SubmissionEngineFor } from "../submission/engine.js";
@@ -335,16 +336,30 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
             // Everything is in place before any listener runs. That includes the
             // aborted signal's, which may submit again as soon as `cancel` is called.
             status.run(() => {
+              let end: ReturnType<ResetHook> | undefined;
+              let kept = false;
               try {
                 state.run(() => {
-                  // First, since it may throw. The submission is then still pending, and its status stays.
-                  state.reset(options);
-                  status.set(idle);
-                  submission.cancel();
+                  // Its end may still write, which a `beforeWrite` hook can refuse. The outer one then has
+                  // nothing left to write, so after `kept` only listeners can throw.
+                  state.run(() => {
+                    // First, since it may throw. The submission is then still pending, and its status stays.
+                    state.reset(options);
+                    // Before `cancel`, whose abort listeners may already edit the form again.
+                    end = resetHooks.get(state.get)?.();
+                    status.set(idle);
+                    submission.cancel();
+                  });
+                  kept = true;
                 });
               } catch (error) {
                 // A state listener threw. Leaving `status.run` by a throw would undo the status.
                 thrown = { error };
+              }
+              try {
+                end?.(kept);
+              } catch (error) {
+                thrown ??= { error };
               }
             });
             if (thrown) throw thrown.error;
