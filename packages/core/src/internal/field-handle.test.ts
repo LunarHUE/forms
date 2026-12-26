@@ -345,3 +345,18 @@ it("keeps two forms made from one initial value apart", () => {
   expect(listener).not.toHaveBeenCalled();
   expect(initial).toEqual(start());
 });
+
+it("keeps the state the form started with for hydration", () => {
+  const { form, field } = make();
+  form.setValue("name", "Bob");
+  const name = field("name");
+  const initial = name["~initial"]?.();
+  expect(initial).toEqual({ value: "Ada", dirty: false, touched: false, errors: [] });
+  form.reset({ values: { name: "Eve", tags: [] } });
+  expect(name["~initial"]?.()).toBe(initial);
+  expect(name.get().value).toBe("Eve");
+  // An unwritten field gives one object for both, whichever is read first, so hydration doesn't render twice.
+  const other = make();
+  expect(other.field("name").get()).toBe(other.field("name")["~initial"]?.());
+  expect(other.field("tags")["~initial"]?.()).toBe(other.field("tags").get());
+});

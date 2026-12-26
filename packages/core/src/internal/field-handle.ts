@@ -20,6 +20,11 @@ export interface StateHandle<T, E = FormError> extends Pick<HandleBase<T, E>, "s
   /** The field's current state. Inside `run` this includes the writes so far. */
   get(this: void): FieldState<T, E>;
   /**
+   * Internal: the state the form started with, whatever was written since. The
+   * adapters render it on the server and hydrate with it, so the two match.
+   */
+  readonly "~initial"?: (this: void) => FieldState<T, E>;
+  /**
    * Calls `listener` after each commit that changed this field since the
    * listener last ran or subscribed. Returns the function that unsubscribes.
    */
@@ -72,7 +77,8 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const state = form as unknown as FormState<Record<string, unknown>, unknown>;
   const handles = new Map<string, object>();
-  let committed = state.get();
+  const started = state.get();
+  let committed = started;
   state.subscribe((next) => {
     committed = next;
   });
@@ -97,21 +103,24 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
     // rollback finds the committed one untouched. Both are only for identity.
     let settled: Loose | undefined;
     let draft: Loose | undefined;
+    let initial: Loose | undefined;
+
+    const known = (next: Loose): Loose => [settled, draft, initial].find((old) => old && sameField(old, next)) ?? next;
 
     const get = (): Loose => {
       const now = state.get();
-      const next = read(now, key);
-      const known = [settled, draft].find((old) => old && sameField(old, next)) ?? next;
+      const next = known(read(now, key));
       if (now === committed) {
-        settled = known;
+        settled = next;
         draft = undefined;
-      } else if (known !== settled) draft = known;
-      return known;
+      } else if (next !== settled) draft = next;
+      return next;
     };
 
     return {
       key,
       get,
+      "~initial": () => (initial ??= known(read(started, key))),
       subscribe: (listener: () => void) =>
         state.subscribe((now, previous) => {
           if (!unchanged(now, previous, key)) listener();
