@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "#lunarhue/react";
 // Relative, because core doesn't export the 0.3 form yet.
 import type { ResolveArgs } from "../../../core/src/define/definition.js";
 import { type HeadlessForm, type MountedForm, mountForm, type MountFormOptions, type SubmitStatus } from "../../../core/src/define/headless.js";
-import type { Timed } from "../../../core/src/define/field-timing.js";
+import type { Timed, TimedHandle } from "../../../core/src/define/field-timing.js";
 import {
   type FieldsetError,
   type MountFieldRowsOptions,
@@ -161,6 +161,11 @@ export function useCheckedRows<F extends Fieldset, Props, Result>(
 /** Subscribes the component to one field. */
 export function useFieldState<T, E>(handle: StateHandle<T, E>): FieldState<T, E> {
   return useSyncExternalStore(handle.subscribe, handle.get, handle.get);
+}
+
+/** Subscribes the component to whether one field has a pending check, and to nothing else of the field. */
+export function useFieldPending({ pending }: Pick<TimedHandle<unknown>, "pending">): boolean {
+  return useSyncExternalStore(pending.subscribe, pending.get, pending.get);
 }
 
 /** Subscribes the component to an array's items and rows, given the handle and the rows of the same field. */
