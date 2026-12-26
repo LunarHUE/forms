@@ -3,14 +3,18 @@
 // modules yet, so this imports them by path. Only test files may do that: they
 // are left out of the build, whose rootDir is `src`.
 import * as v from "valibot";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { defineForm } from "../../core/src/define/definition.js";
 import { pipe } from "../../core/src/define/pipe.js";
 import { withFields } from "../../core/src/define/with-fields.js";
+import { mountFields, withOutput } from "../../core/src/define/with-output.js";
+import { defaultFactory, type DefaultFactory } from "../../core/src/fields/default-factory.js";
 import { each } from "../../core/src/fields/each.js";
-import { field, validate } from "../../core/src/fields/field.js";
+import { field, validate, type Field } from "../../core/src/fields/field.js";
 import { fieldsetDefaults } from "../../core/src/fields/fieldset.js";
-import { parseField, schemaField, type DefaultSchemaField } from "../../core/src/fields/schema.js";
+import { parseField, schemaField, type DefaultSchemaField, type SchemaField } from "../../core/src/fields/schema.js";
+import { createSubmissionEngine } from "../../core/src/submission/engine.js";
+import { validateWith } from "../../core/src/validation/dependencies.js";
 import { valibot, type ValibotSchema } from "./valibot.js";
 
 /**
@@ -33,32 +37,33 @@ type HasDefault<S> = S extends { readonly type: "string" | "boolean" | "array" |
         ? HasDefault<First>
         : false;
 
-// Not one tuple with an optional item, which would also take an explicit undefined.
-type DefaultArgs<S extends ValibotSchema> = [HasDefault<S>] extends [true]
-  ? [] | [defaultValue: v.InferInput<S>]
-  : [defaultValue: v.InferInput<S>];
+/** A schema field that infers a new default for each form instance. */
+export interface InferredField<S extends ValibotSchema> extends SchemaField<S>, DefaultFactory<v.InferInput<S>> {}
 
 /**
  * Declares a field from a Valibot schema and starts it from the schema's
- * default. The second argument replaces that default, and is required when the
- * schema has none. Use `schemaField` to leave the default to the form.
+ * default, inferred again for every use of the field in every instance. Steps
+ * keep that, so a shared declaration never shares an object or array.
  *
- * Each read of `defaultValue` infers it again, so instances don't share an
- * object or array. A step that copies the field reads it once and ends that.
+ * The second argument replaces the inferred default, and is required when the
+ * schema has none. It is one value that every instance shares. For an object
+ * or array add `defaultFactory` instead. Use `schemaField` to leave the default
+ * to the form.
  */
-export function valibotField<S extends ValibotSchema>(schema: S, ...defaults: DefaultArgs<S>): DefaultSchemaField<S>;
-export function valibotField(schema: ValibotSchema, ...defaults: [defaultValue?: unknown]): DefaultSchemaField {
+export function valibotField<S extends ValibotSchema>(schema: S, defaultValue: v.InferInput<S>): DefaultSchemaField<S>;
+export function valibotField<S extends ValibotSchema>(
+  schema: S,
+  ...missing: [HasDefault<S>] extends [true] ? [] : [defaultValue: v.InferInput<S>]
+): InferredField<S>;
+export function valibotField(schema: ValibotSchema, ...defaults: [defaultValue?: unknown]): SchemaField {
   if (defaults.length > 0) return schemaField(schema, defaults[0]);
-  return {
-    ...schemaField(schema),
-    get defaultValue() {
-      // Only the plugin object exposes the inference. The form doesn't install the plugin.
-      return valibot().schema.defaultValue(schema);
-    },
-  };
+  // Only the plugin object exposes the inference. The form doesn't install the plugin.
+  return field(schemaField(schema), defaultFactory(() => valibot().schema.defaultValue(schema)));
 }
 
 const define = pipe(defineForm, withFields);
+const defineOutput = pipe(defineForm, withFields, withOutput);
+const engine = createSubmissionEngine;
 
 const address = v.object({ city: v.string(), tags: v.array(v.string()) });
 const roles = v.picklist(["admin", "user"]);
@@ -107,7 +112,7 @@ describe("inferred defaults", () => {
     const total = valibotField(amount);
     const due = valibotField(v.optional(amount, "7"));
     expect(fieldsetDefaults({ total, due })).toStrictEqual({ total: "", due: "7" });
-    expect(parseField(due, due.defaultValue)).toMatchObject({ value: 7 });
+    expect(parseField(due, due.createDefault())).toMatchObject({ value: 7 });
     expect(parseField(total, "x")).toMatchObject({ issues: [{ message: "Digits only" }] });
   });
 
@@ -125,6 +130,9 @@ describe("inferred defaults", () => {
   });
 });
 
+/** A step written by a project. It copies the field, as every step does. */
+const labelled = <F extends Field<unknown>>(target: F) => ({ ...target, label: "Address" });
+
 describe("instances", () => {
   it("get their own objects and arrays", () => {
     const form = define({ fields: { address: valibotField(address), tags: valibotField(v.array(v.string())) } });
@@ -135,6 +143,29 @@ describe("instances", () => {
     first.tags.push("new");
     expect(second).toStrictEqual({ address: { city: "", tags: [] }, tags: [] });
     expect(form.resolve().defaultValues).toStrictEqual(second);
+  });
+
+  it("get their own nested defaults when they share a field with steps", () => {
+    const known = validate((value: { city: string }) => (value.city ? undefined : { message: "Required" }));
+    const place = v.object({ address, notes: v.array(v.string()) });
+    const shared = field(valibotField(address), known, labelled, known);
+    const fields = { billing: shared, nested: { shipping: field(shared, labelled), place: field(valibotField(place), labelled) } };
+    const definition = defineOutput({ fields });
+    const empty = { city: "", tags: [] };
+    const untouched = { billing: empty, nested: { shipping: empty, place: { address: empty, notes: [] } } };
+    const first = definition.resolve().defaultValues;
+    const second = definition.resolve().defaultValues;
+    expect(first).toStrictEqual(untouched);
+    first.billing.tags.push("home");
+    first.nested.place.address.tags.push("work");
+    first.nested.place.notes.push("new");
+    // The two places that name the field in one instance are apart as well.
+    expect(first.nested.shipping).toStrictEqual(empty);
+    expect(second).toStrictEqual(untouched);
+    const mounted = [mountFields({ definition, engine }), mountFields({ definition, engine })].map(({ form }) => form.get().values);
+    expect(mounted).toStrictEqual([untouched, untouched]);
+    expect(mounted[0]?.billing.tags).not.toBe(mounted[1]?.billing.tags);
+    expect(mounted[0]?.nested.place.address).not.toBe(mounted[1]?.nested.place.address);
   });
 
   it("override the inferred defaults from their props", () => {
@@ -181,28 +212,122 @@ describe("rows of each()", () => {
   });
 });
 
-// Each of these is a gap to close or document before a helper like this ships.
-describe("limits", () => {
-  it("shares the default once a step has copied the field", () => {
-    const step = validate((value: { city: string }) => (value.city ? undefined : { message: "Required" }));
-    const shared = field(valibotField(address), step);
-    expect(fieldsetDefaults({ shared }).shared).toBe(fieldsetDefaults({ shared }).shared);
-    // Declaring the fields in the callback gives each instance its own again.
-    const form = define(() => ({ fields: { address: field(valibotField(address), step) } }));
-    expect(form.resolve().defaultValues.address).not.toBe(form.resolve().defaultValues.address);
+/** An order whose SKUs an asynchronous schema looks up, two levels of rows down. */
+function makeOrder() {
+  const lookup = vi.fn<(sku: string) => Promise<boolean>>(async (sku) => sku !== "gone");
+  const onSubmit = vi.fn<(values: unknown, input: unknown) => void>();
+  const sku = v.pipeAsync(v.string(), v.checkAsync(lookup, "Unknown SKU"), v.transform((value) => ({ sku: value })));
+  const max = validateWith(["max"], (value: string, order: { max: string }) =>
+    Number(value) > Number(order.max) ? { message: `At most ${order.max}` } : undefined);
+  const part = { sku: valibotField(sku), size: field(valibotField(amount), max), max: valibotField(amount, "9") };
+  const line = { due: valibotField(v.pipe(v.string(), v.isoDate("Not a date"), v.transform((day) => new Date(day)))), parts: each(part) };
+  const definition = defineOutput(({ city }: { city: string }) => ({
+    fields: {
+      address: valibotField(address),
+      note: valibotField(v.optional(v.pipe(v.string(), v.trim()), " none ")),
+      role: valibotField(roles, "user"),
+      lines: each(line),
+    },
+    defaultValues: { address: { city, tags: [] }, role: "admin" as const },
+    onSubmit: (values, { input }) => {
+      onSubmit(values, input);
+      // Compiles only if the rows have their schemas' output.
+      return values.lines.map(({ due, parts }) => `${due.getUTCFullYear()} ${parts.map(({ sku: found, size }) => found.sku + size.toFixed(1)).join()}`);
+    },
+  }));
+  const mount = (city: string) => mountFields({ definition, engine }, { city });
+  return { line, lookup, onSubmit, mount };
+}
+
+describe("submitted output", () => {
+  it("has nested rows transformed, while the form keeps their input", async () => {
+    const { line, lookup, onSubmit, mount } = makeOrder();
+    const { form } = mount("Paris");
+    const parts = [fieldsetDefaults(line.parts.row, { sku: "a", size: "1" }), fieldsetDefaults(line.parts.row, { sku: "b", size: "12", max: "20" })];
+    const lines = [fieldsetDefaults(line, { due: "2026-01-02", parts }), fieldsetDefaults(line, { due: "2027-03-04" })];
+    form.field("lines").setValue(lines);
+    const input = { address: { city: "Paris", tags: [] }, note: " none ", role: "admin", lines };
+    const attempt = form.submit();
+    // The lookups are still pending.
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(await attempt).toEqual({ status: "succeeded", intent: undefined, result: ["2026 a1.0,b12.0", "2027 "] });
+    expect(lookup.mock.calls.map(([sku]) => sku)).toEqual(["a", "b"]);
+    expect(onSubmit.mock.calls).toStrictEqual([[
+      {
+        address: { city: "Paris", tags: [] },
+        note: "none",
+        role: "admin",
+        lines: [
+          { due: new Date("2026-01-02"), parts: [{ sku: { sku: "a" }, size: 1, max: 9 }, { sku: { sku: "b" }, size: 12, max: 20 }] },
+          { due: new Date("2027-03-04"), parts: [] },
+        ],
+      },
+      input,
+    ]]);
+    expect(form.get().values).toStrictEqual(input);
   });
 
+  it("isn't made while a row is refused, and each issue has the row's path", async () => {
+    const { line, onSubmit, mount } = makeOrder();
+    const { form } = mount("Paris");
+    const good = fieldsetDefaults(line.parts.row, { sku: "a", size: "1" });
+    const bad = [good, { ...good, sku: "gone" }, { ...good, size: "x" }, { ...good, size: "10" }];
+    form.field("lines").setValue([{ due: "2026-01-02", parts: [good] }, { due: "soon", parts: bad }]);
+    expect(await form.submit()).toEqual({ status: "invalid", reason: "validation", intent: undefined });
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(form.get().errors).toEqual({
+      lines: [
+        { message: "Not a date", path: ["lines", 1, "due"] },
+        { message: "Unknown SKU", path: ["lines", 1, "parts", 1, "sku"] },
+        { message: "Digits only", path: ["lines", 1, "parts", 2, "size"] },
+        { message: "At most 9", path: ["lines", 1, "parts", 3, "size"] },
+      ],
+    });
+    form.field("lines").setValue([{ due: "2026-01-02", parts: [good] }]);
+    expect(await form.submit()).toMatchObject({ status: "succeeded", result: ["2026 a1.0"] });
+    expect(form.get().errors).toEqual({});
+  });
+
+  it("starts from each instance's own overrides", async () => {
+    const { onSubmit, mount } = makeOrder();
+    const [paris, rome] = [mount("Paris").form, mount("Rome").form];
+    paris.field("role").setValue("user");
+    expect(await rome.submit()).toMatchObject({ status: "succeeded", result: [] });
+    expect(await paris.submit()).toMatchObject({ status: "succeeded", result: [] });
+    expect(onSubmit.mock.calls.map(([values]) => values)).toMatchObject([
+      { address: { city: "Rome" }, role: "admin" },
+      { address: { city: "Paris" }, role: "user" },
+    ]);
+  });
+});
+
+// Each of these is a gap to close or document before a helper like this ships.
+describe("limits", () => {
   it("shares an object the schema declares as its default, unless a function makes it", () => {
-    const shared = valibotField(v.optional(address, { city: "Paris", tags: [] }));
-    expect(shared.defaultValue).toBe(shared.defaultValue);
-    const fresh = valibotField(v.optional(address, () => ({ city: "Paris", tags: [] })));
-    expect(fresh.defaultValue).toStrictEqual({ city: "Paris", tags: [] });
-    expect(fresh.defaultValue).not.toBe(fresh.defaultValue);
+    const fields = {
+      shared: valibotField(v.optional(address, { city: "Paris", tags: [] })),
+      fresh: valibotField(v.optional(address, () => ({ city: "Paris", tags: [] }))),
+    };
+    const first = fieldsetDefaults(fields);
+    const second = fieldsetDefaults(fields);
+    expect(first.shared).toBe(second.shared);
+    expect(first.fresh).toStrictEqual({ city: "Paris", tags: [] });
+    expect(first.fresh).not.toBe(second.fresh);
+  });
+
+  it("shares an object given as the second argument, unless a factory replaces it", () => {
+    const given = valibotField(address, { city: "Paris", tags: [] });
+    const made = field(given, defaultFactory(() => ({ city: "Rome", tags: [] })));
+    const first = fieldsetDefaults({ given, made });
+    const second = fieldsetDefaults({ given, made });
+    expect(first.given).toBe(second.given);
+    expect(first.made).toStrictEqual({ city: "Rome", tags: [] });
+    expect(first.made).not.toBe(second.made);
   });
 
   it("ignores a default that is a promise", () => {
     const name = valibotField(v.optionalAsync(v.string(), async () => "Ada"));
-    expect(name.defaultValue).toBeUndefined();
+    expect(name.createDefault()).toBeUndefined();
   });
 
   it("gets undefined from the adapter where the schema has no default", () => {
