@@ -400,8 +400,8 @@ for (const [root, factory] of [["core", "createFormsCore"], ["react", "createFor
 
 /** @type {Record<string, [string, string[]][]>} */
 const fieldHelpers = {
-  react: [["useFieldState", ["field-state"]], ["useTextRef", ["text-ref"]], ["useRows", ["rows"]]],
-  solid: [["createFieldState", ["field-state", "reader"]], ["createTextRef", ["text-ref"]], ["createRows", ["items", "reader", "rows"]]],
+  react: [["useFieldState", ["field-state"]], ["useFieldPending", ["field-pending"]], ["useTextRef", ["text-ref"]], ["useRows", ["rows"]]],
+  solid: [["createFieldState", ["field-state", "reader"]], ["createFieldPending", ["field-pending", "reader"]], ["createTextRef", ["text-ref"]], ["createRows", ["items", "reader", "rows"]]],
 };
 
 // The adapters' hooks take both kinds of definition, and a bundle has the form of only the kind it makes.

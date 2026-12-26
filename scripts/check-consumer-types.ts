@@ -214,8 +214,8 @@ const react = { ...ours("react"), react: "packages/react/node_modules/react", "@
 const solid = { ...ours("solid"), "solid-js": "packages/solid/node_modules/solid-js", "@solidjs/web": "packages/solid/node_modules/@solidjs/web" };
 
 const consumers: readonly Consumer[] = [
-  { name: "react", source: plugins("react", "useForm", "useFieldState", "useTextRef", "useRows"), links: react },
-  { name: "solid", source: plugins("solid", "createForm", "createFieldState", "createTextRef", "createRows"), links: solid },
+  { name: "react", source: plugins("react", "useForm", "useFieldState", "useFieldPending", "useTextRef", "useRows"), links: react },
+  { name: "solid", source: plugins("solid", "createForm", "createFieldState", "createFieldPending", "createTextRef", "createRows"), links: solid },
   { name: "react/mini", source: reactMini, links: react },
   {
     name: "react + schema + bind",
