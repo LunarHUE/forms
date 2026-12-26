@@ -2,11 +2,13 @@ import { expectTypeOf, test } from "vitest";
 import { defineForm } from "../../core/src/define/definition.js";
 import { fieldRows } from "../../core/src/define/field-rows.js";
 import { fieldTiming, type TimedHandle } from "../../core/src/define/field-timing.js";
-import type { SubmitStatus } from "../../core/src/define/headless.js";
+import type { HeadlessForm, SubmitStatus } from "../../core/src/define/headless.js";
 import { pipe } from "../../core/src/define/pipe.js";
 import { withFields } from "../../core/src/define/with-fields.js";
 import { type FieldsetError, withOutput } from "../../core/src/define/with-output.js";
 import type { ArrayRows } from "../../core/src/fields/array-rows.js";
+import { type Connection, connection } from "../../core/src/features/connection.js";
+import { feature, type FeatureContext } from "../../core/src/features/feature.js";
 import { each } from "../../core/src/fields/each.js";
 import { field } from "../../core/src/fields/field.js";
 import { schemaField } from "../../core/src/fields/schema.js";
@@ -140,6 +142,75 @@ function CheckedTeam() {
   return null;
 }
 
+const limit = feature({ name: "limit", setup: (_context, count: number) => ({ count }) });
+const socket = feature({
+  name: "socket",
+  requires: ["connection"],
+  setup: ({ form, onCleanup }: FeatureContext<{ connection: Connection }>, url: string) => {
+    onCleanup(form.connection.add(() => () => {}));
+    return { url };
+  },
+});
+const unrelated = feature({ name: "connection", setup: () => ({ online: true }) });
+
+function Featured() {
+  const form = useHeadlessForm({
+    definition: contact,
+    engine,
+    features: (plan, given) => {
+      expectTypeOf(given).toEqualTypeOf<HeadlessForm<{ name: string; age: number }, number>>();
+      return pipe(plan, limit(given.get().values.age), connection(), socket("/"));
+    },
+  }, { name: "Ada" });
+  expectTypeOf(form.limit).toEqualTypeOf<{ count: number }>();
+  expectTypeOf(form.connection).toEqualTypeOf<Connection>();
+  expectTypeOf(form.socket).toEqualTypeOf<{ url: string }>();
+  expectTypeOf(useFieldState(form.field("age")).value).toEqualTypeOf<number>();
+  expectTypeOf(useSubmitStatus(form)).toEqualTypeOf<SubmitStatus<number>>();
+  // @ts-expect-error Nothing installed it.
+  void form.history;
+
+  const unfeatured = useHeadlessForm({ definition: contact, engine }, { name: "Ada" });
+  expectTypeOf(unfeatured).toEqualTypeOf<HeadlessForm<{ name: string; age: number }, number>>();
+  // @ts-expect-error The connection is missing.
+  useHeadlessForm({ definition: plain, engine, features: (plan) => pipe(plan, socket("/")) });
+  // @ts-expect-error The adapter can't turn this connection on and off.
+  useHeadlessForm({ definition: plain, engine, features: (plan) => pipe(plan, unrelated()) });
+  return null;
+}
+
+function FeaturedFields() {
+  const props = { name: "Ada" };
+  const both = useFieldsForm({
+    definition: signup,
+    engine,
+    rows: fieldRows(),
+    timing: fieldTiming(),
+    features: (plan, given) => {
+      expectTypeOf(given.rows("members")).toEqualTypeOf<ArrayRows<Member>>();
+      expectTypeOf(given.field("age")).toEqualTypeOf<TimedHandle<string>>();
+      return pipe(plan, connection(), socket("/"));
+    },
+  }, props);
+  expectTypeOf(both.socket).toEqualTypeOf<{ url: string }>();
+  expectTypeOf(both.rows("members")).toEqualTypeOf<ArrayRows<Member>>();
+  expectTypeOf(both.validate(["age"])).toEqualTypeOf<Validated<{ age: number }>>();
+  const timed = useFieldsForm({ definition: signup, engine, timing: fieldTiming(), features: (plan) => pipe(plan, limit(1)) }, props);
+  expectTypeOf(timed.limit).toEqualTypeOf<{ count: number }>();
+  expectTypeOf(timed.field("name")).toEqualTypeOf<TimedHandle<string>>();
+  expectTypeOf(timed).not.toHaveProperty("rows");
+  const keyed = useFieldsForm({ definition: signup, engine, rows: fieldRows(), features: (plan) => pipe(plan, limit(1)) }, props);
+  expectTypeOf(keyed.limit).toEqualTypeOf<{ count: number }>();
+  expectTypeOf(keyed.rows("members")).toEqualTypeOf<ArrayRows<Member>>();
+  expectTypeOf(keyed).not.toHaveProperty("validate");
+  const untimed = useFieldsForm({ definition: signup, engine, features: (plan) => pipe(plan, limit(1)) }, props);
+  expectTypeOf(untimed.limit).toEqualTypeOf<{ count: number }>();
+  expectTypeOf(untimed).not.toHaveProperty("rows");
+  // @ts-expect-error The adapter can't turn this connection on and off.
+  useFieldsForm({ definition: signup, engine, features: (plan) => pipe(plan, unrelated()) }, props);
+  return null;
+}
+
 test("components keep a definition's types and props", () => {
   expectTypeOf(Contact).toBeFunction();
   expectTypeOf(Saved).toBeFunction();
@@ -147,4 +218,6 @@ test("components keep a definition's types and props", () => {
   expectTypeOf(Team).toBeFunction();
   expectTypeOf(Signup).toBeFunction();
   expectTypeOf(CheckedTeam).toBeFunction();
+  expectTypeOf(Featured).toBeFunction();
+  expectTypeOf(FeaturedFields).toBeFunction();
 });
