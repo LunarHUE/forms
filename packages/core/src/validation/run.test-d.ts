@@ -22,6 +22,8 @@ interface Values {
   address: Address;
 }
 declare const form: FormState<Values>;
+declare const submittedForm: FormState<Omit<Values, "due"> & { due: Date }>;
+declare const mapError: MapError<{ message: string; code: number }>;
 declare const scope: readonly ("name" | "due")[] | undefined;
 
 it("takes a form that holds the inputs of the fields", () => {
@@ -33,7 +35,7 @@ it("takes a form that holds the inputs of the fields", () => {
   // @ts-expect-error The form holds a string there.
   validateFields(form, { name: field(0) });
   // @ts-expect-error Checks take the edited string, not the submitted date.
-  validateFields({} as FormState<Omit<Values, "due"> & { due: Date }>, fields);
+  validateFields(submittedForm, fields);
 });
 
 it("takes only declared keys", () => {
@@ -46,7 +48,7 @@ it("takes only declared keys", () => {
 });
 
 it("maps thrown values to the form's error type", () => {
-  validateFields(form, fields, { mapError: {} as MapError<{ message: string; code: number }> });
+  validateFields(form, fields, { mapError });
   validateFields(form, fields, {
     mapError: (raw) => {
       expectTypeOf(raw.source).toEqualTypeOf<"thrown">();
