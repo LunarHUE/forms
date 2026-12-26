@@ -146,13 +146,43 @@ it("mounts a fields definition with an async onSubmit", () => {
   expectTypeOf(useMounted).toBeFunction();
 });
 
-it("refuses a definition whose output isn't its input", () => {
+it("mounts a definition whose output differs from its input, and types the form by the input", () => {
   const widened: DefinedForm<{ name: string }, { name?: string }, undefined, Promise<number>> = {
     resolve: () => ({ defaultValues: { name: "" }, props: undefined }),
   };
   const useMounted = () => {
-    // @ts-expect-error the output's name is optional
-    useForm(widened);
+    const form = useForm(widened);
+    expectTypeOf(form).toEqualTypeOf<HeadlessForm<{ name: string }, number>>();
+    // @ts-expect-error only the output's name is optional
+    form.field("name").setValue(undefined);
+  };
+  expectTypeOf(useMounted).toBeFunction();
+});
+
+it("refuses a definition whose types disagree", () => {
+  interface Values {
+    name: string;
+  }
+  type Sent<Output> = DefinedForm<Values, Output, undefined, number>;
+  type Rows = { readonly "~mount": () => { readonly form: { readonly rows: () => void } } };
+  const useMounted = (
+    output: Pick<Sent<{ name: number }>, "resolve"> & Pick<Sent<Values>, "~types">,
+    input: Pick<Sent<Values>, "resolve"> & Pick<DefinedForm<{ name: number }, Values, undefined, number>, "~types">,
+    text: DefinedForm<string, Values, undefined, number>,
+    rows: Rows,
+  ) => {
+    // @ts-expect-error onSubmit takes a number and the output has a string
+    useForm(output);
+    // @ts-expect-error the defaults have a string and the input a number
+    useForm(input);
+    // @ts-expect-error a form's values are an object, whatever its output
+    useForm(text);
+    // @ts-expect-error the same with rows
+    useForm({ ...output, ...rows });
+    // @ts-expect-error the same with rows
+    useForm({ ...input, ...rows });
+    // @ts-expect-error the same with rows
+    useForm({ ...text, ...rows });
   };
   expectTypeOf(useMounted).toBeFunction();
 });

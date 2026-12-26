@@ -499,9 +499,10 @@ export const useForm: {
    * Takes a definition made with `withRows`, as the next signature does. The form also has `rows`,
    * which `useRows` takes the result of.
    */
-  <V extends object, Props, Result, Rows>(
-    // Only `resolve`, since `~types` has the awaited result, which an async `onSubmit` doesn't return.
-    definition: Pick<DefinedForm<V, V, Props, Result>, "resolve"> & {
+  <V extends object, O, Props, Result, Rows>(
+    // `Result` comes only from `resolve`, since `~types` has the awaited result, which an async `onSubmit`
+    // doesn't return. `unknown` keeps the check of the other types in `~types`.
+    definition: DefinedForm<V, O, Props, unknown> & Pick<DefinedForm<V, O, Props, Result>, "resolve"> & {
       readonly "~mount": (...props: readonly unknown[]) => { readonly form: { readonly rows: Rows } };
     },
     ...props: ResolveArgs<NoInfer<Props>>
@@ -516,9 +517,9 @@ export const useForm: {
    * an `Activity` that hides the component, until it is shown again. The
    * form's values stay.
    */
-  <V extends object, Props, Result>(
-    // `Result` comes only from `resolve`, as above. `unknown` keeps the check of the other types in `~types`.
-    definition: DefinedForm<V, V, Props, unknown> & Pick<DefinedForm<V, V, Props, Result>, "resolve">,
+  <V extends object, O, Props, Result>(
+    // As above.
+    definition: DefinedForm<V, O, Props, unknown> & Pick<DefinedForm<V, O, Props, Result>, "resolve">,
     ...props: ResolveArgs<NoInfer<Props>>
   ): HeadlessForm<V, Awaited<Result>>;
   // Last, so that `ReturnType<typeof useForm>` and the like still read this one.
