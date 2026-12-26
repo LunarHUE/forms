@@ -124,13 +124,6 @@
   },
   "size-limit": [
     {
-      "name": "react, standalone define",
-      "import": {
-        "dist/esm/index.js": "{ define, useForm }"
-      },
-      "limit": "4 kB"
-    },
-    {
       "name": "react, fields bound by hand",
       "import": {
         "dist/esm/index.js": "{ createForms, useForm }"
@@ -154,7 +147,7 @@
     {
       "path": "dist/esm/index.js",
       "import": "*",
-      "limit": "17.5 kB"
+      "limit": "15 kB"
     },
     {
       "name": "react + valibot()",
@@ -162,7 +155,7 @@
         "dist/esm/index.js": "*",
         "../schema/dist/esm/valibot.js": "{ valibot }"
       },
-      "limit": "18 kB"
+      "limit": "15.5 kB"
     },
     {
       "name": "react + dirty()",
@@ -170,7 +163,7 @@
         "dist/esm/index.js": "*",
         "dist/esm/plugins.js": "{ dirty }"
       },
-      "limit": "18 kB"
+      "limit": "15.5 kB"
     },
     {
       "name": "react, everything on",
