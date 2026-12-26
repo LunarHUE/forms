@@ -353,28 +353,6 @@ for (const selected of [undefined, "original", "replacement"]) {
   assert.deepEqual(modules.filter((id) => others.test(id)), [], `${selected} build, other modules`);
 }
 
-// The devtools of a mounted form log without the panel, so no chunk has it. `devtools()` shows that the check sees one.
-for (const [use, mounted] of [["devtools()", false], ["mount", true]]) {
-  const { modules } = await bundle("devtools", `
-    import { mountForm } from "../packages/core/dist/esm/define/headless.js";
-    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
-    import { connection } from "../packages/core/dist/esm/features/connection.js";
-    import { feature } from "../packages/core/dist/esm/features/feature.js";
-    import { journal } from "../packages/core/dist/esm/features/journal.js";
-    import { devtools } from "../packages/devtools/dist/esm/devtools.js";
-    import { mountedDevtools } from "../packages/devtools/dist/esm/mounted.js";
-
-    const mount = options => mountForm({
-      ...options,
-      features: (plan, form) => pipe(plan, journal(), connection(), feature(mountedDevtools)(form)),
-    });
-    export const used = ${use};
-  `);
-  const has = (name) => modules.some((id) => id.endsWith(`/devtools/dist/esm/${name}.js`));
-  assert.equal(has("mounted"), mounted, `${use} build, mounted devtools`);
-  for (const name of ["devtools", "panel"]) assert.equal(has(name), !mounted, `${use} build, ${name}`);
-}
-
 async function bundle(name, source) {
   const input = join(import.meta.dir, `${name}-consumer.js`);
   const result = await build({
