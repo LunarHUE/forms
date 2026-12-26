@@ -103,7 +103,7 @@ describe("limits", () => {
 
   it("takes no option after the submission step", () => {
     expectTypeOf(define).not.toHaveProperty("optionNames");
-    // @ts-expect-error Options go before withFields and withOutput.
+    // @ts-expect-error Options go before withOutput and withSubmission.
     void (() => pipe(define, configOption<OnSuccess>("onSuccess")));
   });
 
