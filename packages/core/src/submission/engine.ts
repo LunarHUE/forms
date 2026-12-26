@@ -9,14 +9,15 @@ export type Settlement<I, R> =
   | { readonly status: "failed"; readonly intent: I; readonly error: unknown }
   | { readonly status: "succeeded"; readonly intent: I; readonly result: R };
 
-interface Snapshot<V, O> {
+/** What one attempt submits, `output` to the handler and `input` as its context's. */
+export interface Snapshot<V, O> {
   readonly input: V;
   readonly output: O;
 }
 
 export interface SubmissionHooks<V, O, I, E, R, P> {
-  /** Capture the submitted input and validate it. Undefined means validation failed. */
-  prepare(signal: PlatformAbortSignal, intent: I): Snapshot<V, O> | undefined | Promise<Snapshot<V, O> | undefined>;
+  /** Capture the submitted input and validate it. False or undefined means validation failed. */
+  prepare(signal: PlatformAbortSignal, intent: I): Snapshot<V, O> | false | undefined | Promise<Snapshot<V, O> | false | undefined>;
   execute(output: O, context: {
     readonly input: V;
     readonly intent: I;

@@ -2,9 +2,9 @@ import { describe, expectTypeOf, it } from "vitest";
 import { field, validate } from "../fields/field.js";
 import { createSubmissionEngine, type Settlement } from "../submission/engine.js";
 import { validateFields } from "../validation/run.js";
-import { defineForm, type Definition } from "./definition.js";
+import { defineForm, type Definition, type ResolveArgs } from "./definition.js";
 import { configOption, type ConfigOption } from "./extension.js";
-import { mountForm, type MountFormOptions, type SubmitStatus } from "./headless.js";
+import { mountForm, type HeadlessForm, type MountFormOptions, type MountTransformOptions, type SubmitStatus } from "./headless.js";
 import { pipe } from "./pipe.js";
 
 const engine = createSubmissionEngine;
@@ -58,16 +58,13 @@ it("takes a definition with custom options", () => {
   expectTypeOf(form.submit()).toEqualTypeOf<Promise<Settlement<undefined, number>>>();
 });
 
-it("needs an engine, and a definition that doesn't transform", () => {
+it("needs an engine, and a check that makes the output of a definition that transforms", () => {
   const { form } = mountForm({ definition: contact, engine }, { name: "Ada" });
   expectTypeOf(form.get().values.name).toEqualTypeOf<string>();
   // @ts-expect-error There is no default engine.
   mountForm({ definition: contact }, { name: "Ada" });
-  const numeric: Definition<{ age: string }, { age: number }, undefined, undefined> = {
-    resolve: () => ({ defaultValues: { age: "" }, props: undefined }),
-  };
   // @ts-expect-error Nothing here turns the input into the output.
-  mountForm({ definition: numeric, engine });
+  mountForm({ definition: numeric, engine }, { id: "a" });
 });
 
 describe("validate", () => {
@@ -100,11 +97,80 @@ describe("validate", () => {
     mountForm({ definition: contact, engine, validate: (state) => validateFields(state, { age: name }) }, { name: "Ada" });
   });
 
-  it("has to return a boolean, not a promise", () => {
-    // @ts-expect-error A promise would always count as valid.
-    mountForm({ definition: contact, engine, validate: async () => false }, { name: "Ada" });
+  it("has to say what to submit", () => {
     // @ts-expect-error Nothing says whether the form is valid.
     mountForm({ definition: contact, engine, validate: () => {} }, { name: "Ada" });
-    expectTypeOf<ReturnType<NonNullable<MountFormOptions<{ name: string }, undefined, undefined>["validate"]>>>().toEqualTypeOf<boolean>();
+    // @ts-expect-error A promise resolves to a snapshot or false, not to true.
+    mountForm({ definition: contact, engine, validate: async () => true }, { name: "Ada" });
+    const { form } = mountForm({ definition: contact, engine, validate: async (_form, { input }) => ({ input, output: input }) }, { name: "Ada" });
+    expectTypeOf(form.submit()).toEqualTypeOf<Promise<Settlement<undefined, number>>>();
+    // @ts-expect-error The output lacks the tags.
+    mountForm({ definition: contact, engine, validate: (_form, { input }) => ({ input, output: { name: "", age: 1 } }) }, { name: "Ada" });
+  });
+});
+
+interface Input {
+  age: string;
+}
+interface Output {
+  age: number;
+}
+declare const numeric: Definition<Input, Output, { readonly id: string }, Promise<boolean>>;
+declare const parse: (input: Input) => Promise<Output | undefined>;
+
+// What an adapter's own mount function does with the options.
+const plain = <V extends object, Props, Result>(options: MountFormOptions<V, Props, Result>, ...args: ResolveArgs<Props>) =>
+  mountForm(options, ...args).form;
+const transforming = <V extends object, O, Props, Result>(options: MountTransformOptions<V, O, Props, Result>, ...args: ResolveArgs<Props>) =>
+  mountForm(options, ...args).form;
+
+describe("a definition that transforms", () => {
+  const props = { id: "a" };
+
+  it("keeps the input, output, props and result types apart", () => {
+    const { form } = mountForm({
+      definition: numeric,
+      engine,
+      validate: (state, { input, signal }) => {
+        expectTypeOf(state.get().values).toEqualTypeOf<{ readonly age: string }>();
+        expectTypeOf(input).toEqualTypeOf<Input>();
+        expectTypeOf(signal.aborted).toEqualTypeOf<boolean>();
+        return input.age !== "" && { input, output: { age: Number(input.age) } };
+      },
+    }, props);
+    expectTypeOf(form).toEqualTypeOf<HeadlessForm<Input, boolean>>();
+    expectTypeOf(form.submit()).toEqualTypeOf<Promise<Settlement<undefined, boolean>>>();
+    expectTypeOf(form).not.toHaveProperty("update");
+  });
+
+  it("takes an asynchronous check", () => {
+    const { form } = mountForm({
+      definition: numeric,
+      engine,
+      validate: async (_state, { input }) => {
+        const output = await parse(input);
+        return output !== undefined && { input, output };
+      },
+    }, props);
+    expectTypeOf(form.field("age").get().value).toEqualTypeOf<string>();
+  });
+
+  it("refuses a check that doesn't make the output", () => {
+    expectTypeOf<ReturnType<MountTransformOptions<Input, Output, undefined, undefined>["validate"]>>().not.toEqualTypeOf<boolean>();
+    // @ts-expect-error True has no output.
+    mountForm({ definition: numeric, engine, validate: () => true }, props);
+    // @ts-expect-error Nor has a boolean.
+    mountForm({ definition: numeric, engine, validate: (state) => validateFields(state, { age: field("") }) }, props);
+    // @ts-expect-error The age is still a string.
+    mountForm({ definition: numeric, engine, validate: (_state, { input }) => ({ input, output: input }) }, props);
+    // @ts-expect-error So is this one.
+    mountForm({ definition: numeric, engine, validate: async (_state, { input }) => ({ input, output: input }) }, props);
+    // @ts-expect-error The props are required.
+    mountForm({ definition: numeric, engine, validate: () => false });
+  });
+
+  it("lets a generic adapter pass either kind of options on", () => {
+    expectTypeOf(plain({ definition: contact, engine }, { name: "Ada" }).submit()).toEqualTypeOf<Promise<Settlement<undefined, number>>>();
+    expectTypeOf(transforming({ definition: numeric, engine, validate: () => false }, props)).toEqualTypeOf<HeadlessForm<Input, boolean>>();
   });
 });

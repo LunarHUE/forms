@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { field, validate } from "../fields/field.js";
+import { setIssues } from "../internal/issues.js";
 import { createSubmissionEngine, type SubmissionEngine } from "../submission/engine.js";
+import type { PlatformAbortSignal } from "../value.js";
 import { validateFields } from "../validation/run.js";
-import { defineForm } from "./definition.js";
-import { mountForm, type MountFormOptions } from "./headless.js";
+import { defineForm, type Definition } from "./definition.js";
+import { mountForm, type MountFormOptions, type MountTransformOptions } from "./headless.js";
 
 declare function setTimeout(run: () => void, ms: number): unknown;
 
@@ -473,5 +475,156 @@ describe("validate", () => {
     second.name.setValue("Ada");
     expect(await Promise.all([first.form.submit(), second.form.submit()])).toMatchObject([{ status: "invalid" }, { status: "succeeded" }]);
     expect(second.form.get().issues).toEqual({});
+  });
+});
+
+interface Edited {
+  age: string;
+}
+interface Parsed {
+  age: number;
+}
+type Check = MountTransformOptions<Edited, Parsed, undefined, string>["validate"];
+const invalid = { status: "invalid", reason: "validation", intent: undefined };
+
+/** Mounts a form that edits a string and submits a number. */
+function mountAge(validateAge: Check, engine: SubmissionEngine = createSubmissionEngine) {
+  const onSubmit = vi.fn<(values: Parsed, ctx: { readonly input: Edited }) => string>(() => "saved");
+  const definition: Definition<Edited, Parsed, undefined, string> = {
+    resolve: () => ({ defaultValues: { age: "1" }, props: undefined, onSubmit }),
+  };
+  const { form, dispose } = mountForm({ definition, engine, validate: validateAge });
+  const statuses: string[] = [];
+  form.status.subscribe(({ status }) => void statuses.push(status));
+  return { form, dispose, onSubmit, statuses, age: form.field("age") };
+}
+
+/** The headless form has no way to refuse yet, so this engine does it. */
+const refusing: SubmissionEngine = (hooks) => createSubmissionEngine({ ...hooks, refused: () => true });
+
+/** A check that answers by hand, then reports an issue and returns the answer. */
+function slowCheck() {
+  const calls: { readonly input: Edited; readonly signal: PlatformAbortSignal; readonly answer: (valid: boolean) => void; readonly fail: (error: unknown) => void }[] = [];
+  const finished = vi.fn<() => void>();
+  const check: Check = async (form, { input, signal }) => {
+    const valid = await new Promise<boolean>((answer, fail) => { calls.push({ input, signal, answer, fail }); });
+    form.run(() => setIssues(form, "age", valid ? [] : [error("Too young")]));
+    finished();
+    return valid && { input, output: { age: Number(input.age) } };
+  };
+  return { calls, check, finished };
+}
+
+describe("a transforming validate", () => {
+  it("gives onSubmit the output and keeps the input in the form", async () => {
+    const { form, onSubmit, age } = mountAge((_form, { input }) => ({ input, output: { age: Number(input.age) } }));
+    age.setValue("42");
+    const { values } = form.get();
+    expect(await form.submit()).toEqual({ status: "succeeded", intent: undefined, result: "saved" });
+    expect(onSubmit.mock.calls).toEqual([[{ age: 42 }, { input: { age: "42" }, props: undefined }]]);
+    expect(onSubmit.mock.calls[0]?.[1].input).toBe(values);
+    expect(form.get().values).toBe(values);
+  });
+
+  it("submits the checked snapshot when the form is edited while it is pending", async () => {
+    const { calls, check } = slowCheck();
+    const { form, onSubmit, statuses, age } = mountAge(check);
+    age.setValue("42");
+    const attempt = form.submit();
+    expect(form.submit()).toBe(attempt);
+    expect(calls).toHaveLength(1);
+    age.setValue("7");
+    calls[0]?.answer(true);
+    expect(await attempt).toMatchObject({ status: "succeeded" });
+    expect(onSubmit.mock.calls).toEqual([[{ age: 42 }, { input: { age: "42" }, props: undefined }]]);
+    expect(age.get().value).toBe("7");
+    expect(statuses).toEqual(["submitting", "succeeded"]);
+  });
+
+  it("settles as invalid when it resolves to false, and can retry", async () => {
+    const { calls, check } = slowCheck();
+    const { form, onSubmit, age } = mountAge(check);
+    const first = form.submit();
+    calls[0]?.answer(false);
+    expect(await first).toEqual(invalid);
+    expect(age.get().errors).toEqual([error("Too young")]);
+    expect(onSubmit).not.toHaveBeenCalled();
+    const second = form.submit();
+    calls[1]?.answer(true);
+    expect(await second).toMatchObject({ status: "succeeded" });
+    expect(age.get().errors).toEqual([]);
+  });
+
+  it.each(["throws", "rejects"] as const)("settles as failed when it %s", async (how) => {
+    const failure = new Error("offline");
+    const { form, onSubmit } = mountAge(() => {
+      if (how === "throws") throw failure;
+      return Promise.reject(failure);
+    });
+    const settled = await form.submit();
+    expect(settled).toEqual({ status: "failed", intent: undefined, error: failure });
+    expect(settled).toHaveProperty("error", failure);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("settles as rejected only after onSubmit got the output", async () => {
+    let valid = false;
+    const { form, onSubmit } = mountAge(async (_form, { input }) => valid && { input, output: { age: 2 } }, refusing);
+    expect(await form.submit()).toEqual(invalid);
+    expect(onSubmit).not.toHaveBeenCalled();
+    valid = true;
+    expect(await form.submit()).toEqual({ status: "rejected", intent: undefined });
+    expect(onSubmit.mock.calls[0]?.[0]).toEqual({ age: 2 });
+  });
+
+  it.each(["reset", "dispose"] as const)("cancels at once on %s and drops a late answer", async (how) => {
+    const { calls, check, finished } = slowCheck();
+    const { form, dispose, onSubmit, statuses } = mountAge(check);
+    const lost = form.submit();
+    expect(calls[0]?.signal.aborted).toBe(false);
+    if (how === "reset") form.reset();
+    else dispose();
+    expect(calls[0]?.signal.aborted).toBe(true);
+    // Settles while the check still hasn't answered.
+    expect(await lost).toEqual({ status: "cancelled", intent: undefined });
+    const heard = vi.fn<() => void>();
+    form.subscribe(heard);
+    calls[0]?.answer(false);
+    await settle();
+    expect(finished).toHaveBeenCalledOnce();
+    expect(heard).not.toHaveBeenCalled();
+    expect(form.get().issues).toEqual({});
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(statuses).toEqual(["submitting", "idle"]);
+  });
+
+  it("keeps a cancelled check away from the attempt after it", async () => {
+    const { calls, check, finished } = slowCheck();
+    const { form, onSubmit, statuses, age } = mountAge(check);
+    const lost = form.submit();
+    form.reset({ values: { age: "30" } });
+    const kept = form.submit();
+    calls[0]?.answer(false);
+    expect(await lost).toMatchObject({ status: "cancelled" });
+    await settle();
+    expect(finished).toHaveBeenCalledOnce();
+    expect(form.status.get()).toMatchObject({ status: "submitting" });
+    expect(age.get().errors).toEqual([]);
+    expect(calls[1]?.signal.aborted).toBe(false);
+    calls[1]?.answer(true);
+    expect(await kept).toMatchObject({ status: "succeeded" });
+    expect(onSubmit.mock.calls.map(([values]) => values)).toEqual([{ age: 30 }]);
+    expect(statuses).toEqual(["submitting", "idle", "submitting", "succeeded"]);
+  });
+
+  it("ignores a rejection after a reset", async () => {
+    const { calls, check } = slowCheck();
+    const { form } = mountAge(check);
+    const lost = form.submit();
+    form.reset();
+    calls[0]?.fail(new Error("late"));
+    expect(await lost).toMatchObject({ status: "cancelled" });
+    await settle();
+    expect(form.status.get()).toEqual({ status: "idle" });
   });
 });

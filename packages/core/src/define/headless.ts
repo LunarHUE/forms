@@ -4,7 +4,8 @@ import { createFieldHandles, type FieldHandles } from "../internal/field-handle.
 import { createFormState, type FormState } from "../internal/form-state.js";
 import { createTransactionState, type TransactionState } from "../internal/transaction.js";
 import type { FormResetOptions } from "../store.js";
-import type { Settlement, SubmissionEngine } from "../submission/engine.js";
+import type { Settlement, Snapshot, SubmissionEngine } from "../submission/engine.js";
+import type { PlatformAbortSignal } from "../value.js";
 import type { Definition, ResolveArgs } from "./definition.js";
 import { mount, type Mounted } from "./mount.js";
 
@@ -34,22 +35,55 @@ export interface HeadlessForm<V, Result> extends Pick<FormState<V>, "get" | "sub
   reset(this: void, options?: FormResetOptions<V>): void;
 }
 
-export interface MountFormOptions<V extends object, Props, Result> {
-  /** Without a transform, so `onSubmit` gets the values as they were edited. */
-  readonly definition: Pick<Definition<V, V, Props, Result>, "resolve">;
+/** What `validate` gets besides the form. */
+export interface ValidateContext<V> {
+  /**
+   * The values this submission is about, from just before `validate` was
+   * called. `form.get()` has newer ones once somebody edits.
+   */
+  readonly input: V;
+  /** Aborts when the submission is cancelled, by a reset or by disposing the form. */
+  readonly signal: PlatformAbortSignal;
+}
+
+/**
+ * Checks the form on every submit. False settles the submission as `invalid`.
+ * A throw or a rejection settles it as `failed` with that error. A snapshot
+ * says what to submit, `output` to `onSubmit` and `input` as its context's.
+ *
+ * Once the submission is cancelled, `update` does nothing, so a check that
+ * finishes late can't leave its issues on the form. A submit or reset inside
+ * its `run` throws, as in the form's own.
+ */
+export type ValidateForm<V, Output, Passed = never> = (
+  form: Pick<FormState<V>, "get" | "run" | "update">,
+  context: ValidateContext<V>,
+) => Passed | false | Snapshot<V, Output> | Promise<false | Snapshot<V, Output>>;
+
+interface FormSource<V extends object, Output, Props, Result> {
+  readonly definition: Pick<Definition<V, Output, Props, Result>, "resolve">;
   /** Required, so a form with its own engine doesn't ship `createSubmissionEngine`. */
   readonly engine: SubmissionEngine;
-  /**
-   * Checks the form on every submit and returns whether it may be sent. It has
-   * no default, so a form without checks doesn't ship the code that runs them.
-   * If it throws, the submission settles as `failed` with that error.
-   *
-   * `onSubmit` gets the values from just before this was called, even if a
-   * check or a listener writes to the form meanwhile. A submit or reset inside
-   * its `run` throws, as in the form's own.
-   */
-  readonly validate?: ((form: Pick<FormState<NoInfer<V>>, "get" | "run" | "update">) => boolean) | undefined;
 }
+
+/** For a definition whose `onSubmit` can take the values as they were edited. */
+export interface MountFormOptions<V extends object, Props, Result> extends FormSource<V, V, Props, Result> {
+  /**
+   * Has no default, so a form without checks doesn't ship the code that runs
+   * them. It can return true to submit the context's `input` as it is, even if
+   * a check or a listener wrote to the form meanwhile. A promise can't resolve
+   * to true. Resolve it to `{ input, output: input }`.
+   */
+  readonly validate?: ValidateForm<NoInfer<V>, NoInfer<V>, true> | undefined;
+}
+
+/** For a definition whose `onSubmit` takes something else than the form holds. */
+export interface MountTransformOptions<V extends object, Output, Props, Result> extends FormSource<V, Output, Props, Result> {
+  /** Required, since only it makes the output. So it can't return true, which has none. */
+  readonly validate: ValidateForm<NoInfer<V>, NoInfer<Output>>;
+}
+
+type MountedForm<V, Result> = Pick<Mounted<HeadlessForm<V, Awaited<Result>>, undefined, Awaited<Result>>, "form" | "dispose">;
 
 const idle = { status: "idle" } as const;
 
@@ -75,11 +109,33 @@ const idle = { status: "idle" } as const;
  * const fields = { name: field("", validate(required)) };
  * mountForm({ definition, engine, validate: (form) => validateFields(form, fields) });
  * ```
+ *
+ * `validate` can also make what `onSubmit` gets, at once or in a promise. Use
+ * the context's `input` after an `await`, because the form may have changed:
+ *
+ * ```ts
+ * mountForm({
+ *   definition: booking,
+ *   engine,
+ *   validate: async (form, { input, signal }) =>
+ *     validateFields(form, fields) && { input, output: await toBooking(input, signal) },
+ * });
+ * ```
  */
 export function mountForm<V extends object, Props, Result>(
-  { definition, engine, validate }: MountFormOptions<V, Props, Result>,
+  options: MountFormOptions<V, Props, Result>,
   ...props: ResolveArgs<Props>
-): Pick<Mounted<HeadlessForm<V, Awaited<Result>>, undefined, Awaited<Result>>, "form" | "dispose"> {
+): MountedForm<V, Result>;
+export function mountForm<V extends object, Output, Props, Result>(
+  options: MountTransformOptions<V, Output, Props, Result>,
+  ...props: ResolveArgs<Props>
+): MountedForm<V, Result>;
+export function mountForm<V extends object, Output, Props, Result>(
+  { definition, engine, validate }: FormSource<V, Output, Props, Result> & {
+    readonly validate?: ValidateForm<V, Output, true> | undefined;
+  },
+  ...props: ResolveArgs<Props>
+): MountedForm<V, Result> {
   type Form = HeadlessForm<V, Awaited<Result>>;
   const { form, dispose } = mount(
     {
@@ -106,13 +162,26 @@ export function mountForm<V extends object, Props, Result>(
         return {
           store: { state, status, run, refuseInRun, field: createFieldHandles(state) },
           hooks: {
-            prepare: (_signal, _intent: undefined) => {
+            prepare: (signal, _intent: undefined) => {
               // `onSubmit` takes the form's own type, which is only readonly in snapshots.
-              // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-              const values = state.get().values as V;
               // Read before the checks, which may write to the form.
-              if (validate && !validate({ get: state.get, run, update: state.update })) return undefined;
-              return { input: values, output: values };
+              // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+              const input = state.get().values as V;
+              const checked = validate
+                ? validate(
+                    {
+                      get: state.get,
+                      run,
+                      update: (change) => {
+                        if (!signal.aborted) state.update(change);
+                      },
+                    },
+                    { input, signal },
+                  )
+                : true;
+              // The overloads allow true, or no `validate`, only when the output's type is the input's.
+              // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+              return checked === true ? { input, output: input as unknown as Output } : checked;
             },
             publish: (next: SubmitStatus<Awaited<Result>>) => status.set(next.status === "cancelled" ? idle : next),
           },
