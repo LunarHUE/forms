@@ -209,6 +209,16 @@ describe("a target that can't be told", () => {
     expect(reject({ "members.0.email": taken })?.unapplied).toEqual([{ name: "members.0.email", reason: "ambiguous", errors: [taken] }]);
   });
 
+  it("isn't ambiguous for a row object that is still at its index, though its key repeats", async () => {
+    const { start, setMembers } = make({ members: [row("a"), row("a"), row("b")] });
+    const { reject } = await start();
+    setMembers((members) => [...members.slice(0, 1), ...members.slice(1).map((item) => ({ ...item })), row("c")]);
+    expect(reject({ "members.0.email": taken, "members.1.email": taken })).toEqual({
+      applied: [{ name: "members.0.email", path: ["members", 0, "email"] }],
+      unapplied: [{ name: "members.1.email", reason: "ambiguous", errors: [taken] }],
+    });
+  });
+
   it("is ambiguous without a key, unless the row object is still there", async () => {
     const { form, start } = make();
     const { reject } = await start();
