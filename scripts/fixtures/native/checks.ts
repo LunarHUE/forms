@@ -145,3 +145,31 @@ export const checks: Record<string, (create: Create) => void> = {
     assert.deepEqual(submitted, []);
   },
 };
+
+/** Exercise browser validation, repeated names, the clicked button and teardown. */
+export function checkUncontrolled(bind: (form: HTMLFormElement, save: (data: FormData) => void) => () => void) {
+  const { window } = new JSDOM(`<form><input required name="q"><input name="q" value="second">
+    <button name="action" value="search">Search</button></form>`);
+  const form = window.document.forms[0];
+  const input = window.document.querySelector("input");
+  const button = window.document.querySelector("button");
+  assert.ok(form && input && button);
+  const saved: FormData[] = [];
+  const dispose = bind(form, (data) => saved.push(data));
+  let prevented = false;
+  form.addEventListener("submit", (event) => {
+    prevented = event.defaultPrevented;
+    event.preventDefault();
+  });
+  form.requestSubmit(button);
+  assert.equal(saved.length, 0);
+  input.value = "first";
+  form.requestSubmit(button);
+  assert.ok(prevented);
+  assert.deepEqual(saved[0]?.getAll("q"), ["first", "second"]);
+  assert.equal(saved[0]?.get("action"), "search");
+  dispose();
+  form.requestSubmit(button);
+  assert.equal(prevented, false);
+  assert.equal(saved.length, 1);
+}

@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { join, relative, sep } from "node:path";
 import { brotliCompressSync } from "node:zlib";
 import { build, version } from "vite";
-import { checks } from "./fixtures/native/checks.ts";
+import { checks, checkUncontrolled } from "./fixtures/native/checks.ts";
 
 const source = join(import.meta.dirname, "../packages/core/src");
 const dist = join(import.meta.dirname, "../packages/core/dist/esm");
@@ -26,6 +26,21 @@ const run = ({ createNativeForm }) => {
 };
 
 const fixtures = [
+  {
+    name: "Uncontrolled FormData",
+    code: `
+      export function bind(form, save) {
+        const submit = event => {
+          event.preventDefault();
+          save(new form.ownerDocument.defaultView.FormData(form, event.submitter));
+        };
+        form.addEventListener("submit", submit);
+        return () => form.removeEventListener("submit", submit);
+      }
+    `,
+    modules: [],
+    check: ({ bind }) => checkUncontrolled(bind),
+  },
   {
     // The same source as in size-headless.mjs, so the two tables share a row.
     name: "State, Object.is",
@@ -41,14 +56,14 @@ const fixtures = [
     },
   },
   {
-    name: "Native form",
+    name: "State-backed form",
     code: `export { createNativeForm } from "./fixtures/native/form.ts";`,
     modules: stateModules,
     check: run,
   },
   {
     // The same form and checks, with programmatic writes through handles.
-    name: "Native form + field handles",
+    name: "State-backed form + field handles",
     code: `
       import { createFieldHandles } from "../packages/core/dist/esm/internal/field-handle.js";
       import { createNativeForm as create } from "./fixtures/native/form.ts";
@@ -84,21 +99,22 @@ const rows = await Promise.all(fixtures.map(async ({ name, code, modules, check 
 const unused = await bundleOf(`import "./fixtures/native/form.ts";`, { moduleSideEffects: true });
 assert.equal(unused.code.trim(), "", "an unused import leaves no code");
 
-const [state] = rows;
+const [, state] = rows;
 const bytes = (size) => `${size.toLocaleString("en-US")} B`;
 console.log(`Native 0.3 sizes from built core, Vite ${version}. Nothing is external.
 
 | Fixture | Minified | Brotli | Over the state |
 | --- | ---: | ---: | ---: |
-${rows.map(({ name, minified, brotli }) =>
-  `| ${name} | ${bytes(minified)} | ${bytes(brotli)} | ${brotli === state.brotli ? "" : bytes(brotli - state.brotli)} |`).join("\n")}
+${rows.map(({ name, modules, minified, brotli }) =>
+  `| ${name} | ${bytes(minified)} | ${bytes(brotli)} | ${modules.length === 0 || brotli === state.brotli ? "" : bytes(brotli - state.brotli)} |`).join("\n")}
 
 Retained modules
-${rows.map(({ name, modules }) => `- ${name}: ${modules.join(", ")}`).join("\n")}
+${rows.map(({ name, modules }) => `- ${name}: ${modules.join(", ") || "none"}`).join("\n")}
 
-The 0.3 target for native is 1,000 B. The state takes ${bytes(state.brotli)} of it.
+The uncontrolled fixture measures only the DOM binding. It excludes framework adapters.
+The state-backed variants add synchronization with core.
 
-Included: text inputs, textareas, checkboxes and single selects, input entered
+State-backed controls: text inputs, textareas, checkboxes and single selects, input entered
 before the form was made, dirty, touched, errors as aria-invalid, reset,
 transactions, dispose, the browser's own validation and a submit callback.
 Not included: definitions and mount, the submission engine and its status,
