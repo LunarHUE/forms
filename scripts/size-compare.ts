@@ -169,7 +169,8 @@ const json = `${JSON.stringify(fresh, null, 2)}\n`;
 if (check) {
   const committed = existsSync(sizesFile) ? readFileSync(sizesFile, "utf8") : "";
   if (committed !== json) {
-    console.error("\nexamples/compare/sizes.json is out of date. Run `bun run build && bun run size:compare` and commit it.");
+    console.error("\nexamples/compare/sizes.json is out of date. Run `bun run build && bun run size:compare` and commit it. It should be:");
+    console.error(json);
     process.exit(1);
   }
   console.log("\nexamples/compare/sizes.json is up to date.");
