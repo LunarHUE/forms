@@ -245,6 +245,20 @@ describe("transactions", () => {
     expect(form.log).toEqual([]);
   });
 
+  it("commits the snapshot an inner run left when the outer one adds nothing", () => {
+    const form = createFormState({ name: "", age: 1 }, equalValues);
+    const inner = form.run(() => {
+      form.run(() => {
+        form.setValue("name", "Ada");
+        form.setValue("age", 2);
+        form.setValue("age", 1);
+      });
+      return form.get();
+    });
+    expect(inner.values).toEqual({ name: "Ada", age: 1 });
+    expect(form.get()).toBe(inner);
+  });
+
   it("keeps each member whose own writes undo each other", () => {
     const form = make();
     const before = form.get();
