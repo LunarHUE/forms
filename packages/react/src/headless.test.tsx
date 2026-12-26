@@ -63,7 +63,8 @@ function Status({ form, label }: { readonly form: ContactForm; readonly label: s
   return <output aria-label={label}>{state.status === "succeeded" ? `succeeded: ${state.result}` : state.status}</output>;
 }
 
-function Contact({ name, id = "" }: { readonly name: string; readonly id?: string }) {
+function Contact({ name, id: prefix }: { readonly name: string; readonly id?: string }) {
+  const id = prefix ?? "";
   const form = useHeadlessForm({ definition: contact, engine: createSubmissionEngine }, { name });
   useCommits(commits, `${id}form`);
   useEffect(() => {
