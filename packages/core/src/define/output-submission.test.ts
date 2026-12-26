@@ -332,6 +332,11 @@ it("submits transformed rows with the chosen intent after a timed correction", a
   dispose();
 });
 
+/** The seats of one team, in order and reversed, and an error of one. */
+const seats = () => Array.from({ length: 10 }, (_, id) => ({ id, name: "x" }));
+const reversed = () => seats().map((_, index, all) => all[all.length - 1 - index] ?? { id: -1, name: "" });
+const seatAt = (team: number, index: number) => ({ ...taken, path: ["teams", team, "seats", index, "name"] });
+
 const at = (index: number, error = full) => ({ ...error, path: ["members", index, "seats"] });
 
 /** A mounted form whose server refused `errors`. */
@@ -408,6 +413,40 @@ describe("nested errors after a rejection", () => {
     expect(form.get().errors).toEqual({});
   });
 
+  it.each([50, 400])("follow %i rows that all have one, reading each key a fixed number of times", async (size) => {
+    const keyOf = vi.fn<(member: Member) => number>(({ id }) => id);
+    const names = Array.from({ length: size }, (_, index) => `members.${index}.seats` as const);
+    const definition = defineNested({
+      fields: { members: each({ id: field(0), seats: field("") }, { keyOf }) },
+      defaultValues: { members: names.map((_, id) => ({ id, seats: "1" })) },
+      onSubmit: (_values, { reject }) => { reject(Object.fromEntries(names.map((name) => [name, full]))); },
+    });
+    const { form } = mountFields({ definition, engine, rows: fieldRows() });
+    await form.submit({ action: "draft", notify: false });
+    const placed = form.get().errors.members;
+    expect(placed).toEqual(names.map((_, index) => at(index)));
+    const rows = form.rows("members");
+    const [first] = rows.get().rows;
+    if (!first) throw new Error("There are no rows.");
+
+    keyOf.mockClear();
+    expect(() => form.run(() => {
+      rows.move(first, size);
+      throw new Error("stop");
+    })).toThrow("stop");
+    expect(form.get().errors.members).toBe(placed);
+    const reads = keyOf.mock.calls.length;
+    expect(reads).toBeLessThan(30 * size);
+
+    keyOf.mockClear();
+    rows.move(first, size);
+    // Nothing is left over from the move that was undone.
+    expect(keyOf).toHaveBeenCalledTimes(reads);
+    expect(form.get().errors.members).toEqual(names.map((_, index) => at((index || size) - 1)));
+    rows.set(first, { id: 0, seats: "2" });
+    expect(form.get().errors.members).toHaveLength(size - 1);
+  });
+
   it("find a row without keyOf only while it is the same object", async () => {
     const definition = defineNested({
       fields: { members: each({ id: field(0), seats: field("") }) },
@@ -445,6 +484,51 @@ describe("nested errors after a rejection", () => {
     expect(teams.get().errors).toEqual([{ ...taken, path: ["teams", 0, "seats", 1, "name"] }]);
     teams.setValue([{ id: 1, seats: [x] }]);
     expect(teams.get().errors).toEqual([]);
+  });
+
+  it.each([50, 400])("are placed on %i rows that moved during the submission, with as few reads", async (size) => {
+    const keyOf = vi.fn<(member: Member) => number>(({ id }) => id);
+    const names = Array.from({ length: size }, (_, index) => `members.${index}.seats` as const);
+    const definition = defineNested({
+      fields: { members: each({ id: field(0), seats: field("") }, { keyOf }) },
+      defaultValues: { members: names.map((_, id) => ({ id, seats: "1" })) },
+      onSubmit: (_values, { reject }) => {
+        const members = form.get().values.members.slice();
+        form.field("members").setValue([...members.slice(1), ...members.slice(0, 1)]);
+        keyOf.mockClear();
+        reject(Object.fromEntries(names.map((name) => [name, full])));
+      },
+    });
+    const { form } = mountFields({ definition, engine });
+    await form.submit({ action: "draft", notify: false });
+    expect(keyOf.mock.calls.length).toBeLessThan(30 * size);
+    expect(form.get().errors.members).toEqual(names.map((_, index) => at((index || size) - 1)));
+  });
+
+  it("follow many rows inside rows that move, and drop only the ambiguous ones", async () => {
+    const seat = each({ id: field(0), name: field("") }, { keyOf: ({ id }) => id });
+    // Every team has the same seat keys, so an index must not mix the teams up.
+    const names = [0, 1, 2].flatMap((team) => seats().map(({ id }) => `teams.${team}.seats.${id}.name` as const));
+    const definition = defineNested({
+      fields: { teams: each({ id: field(0), seats: seat }, { keyOf: ({ id }) => id }) },
+      defaultValues: { teams: [0, 1, 2].map((id) => ({ id, seats: seats() })) },
+      onSubmit: (_values, { reject }) => { reject(Object.fromEntries(names.map((name) => [name, taken]))); },
+    });
+    const { form } = mountFields({ definition, engine, rows: fieldRows() });
+    await form.submit({ action: "draft", notify: false });
+    const teams = form.field("teams");
+    expect(teams.get().errors).toHaveLength(30);
+    // Team 2 comes first with its seats reversed. In team 0, seat 9 now has the key of seat 8.
+    teams.setValue([
+      { id: 2, seats: reversed() },
+      { id: 0, seats: reversed().map((item) => (item.id === 9 ? { ...item, id: 8 } : item)) },
+      { id: 1, seats: seats().slice(1) },
+    ]);
+    expect(teams.get().errors).toEqual([
+      ...[9, 8, 7, 6, 5, 4, 3, 2].map((index) => seatAt(1, index)),
+      ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map((index) => seatAt(2, index)),
+      ...[9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map((index) => seatAt(0, index)),
+    ]);
   });
 
   it("leave top-level and plain user errors as they were", async () => {
