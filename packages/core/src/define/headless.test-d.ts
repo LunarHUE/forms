@@ -57,6 +57,8 @@ it("takes a definition with custom options", () => {
 });
 
 it("needs an engine, and a definition that doesn't transform", () => {
+  const { form } = mountForm({ definition: contact, engine }, { name: "Ada" });
+  expectTypeOf(form.get().values.name).toEqualTypeOf<string>();
   // @ts-expect-error There is no default engine.
   mountForm({ definition: contact }, { name: "Ada" });
   const numeric: Definition<{ age: string }, { age: number }, undefined, undefined> = {

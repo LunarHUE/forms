@@ -215,7 +215,7 @@ describe("reset", () => {
     const engine: SubmissionEngine = (hooks) => {
       const inner = createSubmissionEngine(hooks);
       return {
-        submit: inner.submit,
+        submit: (intent) => inner.submit(intent),
         cancel() {
           inner.cancel();
           // What a listener on the aborted signal can do.
