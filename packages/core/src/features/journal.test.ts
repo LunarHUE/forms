@@ -353,12 +353,12 @@ describe("writes from listeners", () => {
 });
 
 describe("installed inside an open run", () => {
-  const plan = pipe(featurePlan<Pick<Form, "get" | "run" | "subscribe">>({ get: true, run: true, subscribe: true }), journal());
+  const plan = pipe(featurePlan<Pick<Form, "beforeWrite" | "get" | "run" | "subscribe">>({ beforeWrite: true, get: true, run: true, subscribe: true }), journal());
   const open = () => {
     const state = createFormState<Values>({ name: "", age: 1 }, equalValues);
     const seen: JournalTransaction[] = [];
     const install = (subscribe = true) => {
-      const { journal: api } = installFeatures(plan, { get: state.get, run: state.run, subscribe: state.subscribe }, () => {});
+      const { journal: api } = installFeatures(plan, { beforeWrite: state.beforeWrite, get: state.get, run: state.run, subscribe: state.subscribe }, () => {});
       const add = () => { api.subscribe((transaction) => { seen.push(transaction); }); };
       if (subscribe) add();
       return add;
@@ -445,6 +445,14 @@ describe("runAs", () => {
     return { form, dispose, runAs: form.journal.runAs, seen: owners(form.journal) };
   };
 
+  /** Starts with age 2, so age 1 is clean and any other value is dirty. */
+  const dirtied = () => {
+    const made = tagged();
+    made.form.setValue("age", 2);
+    made.seen.length = 0;
+    return { ...made, age: (origin: object, age: number) => { made.runAs(origin, () => { made.form.setValue("age", age); }); } };
+  };
+
   it("makes one transaction with the origin, and returns the result", () => {
     const { form, runAs, seen } = tagged();
     const result = runAs(mine, () => {
@@ -523,6 +531,74 @@ describe("runAs", () => {
     both(mine);
     both(other);
     expect(seen).toEqual(['mine, name: "" > "a", age: 1 > 2', 'mine, name: "a" > "aa", age: 2 > 3', 'none, name: "aa" > "aaa", age: 3 > 4']);
+  });
+
+  describe("when a run puts back members that are equal again", () => {
+    it("keeps the origin and the members", () => {
+      const { form, seen, age } = dirtied();
+      const { dirty } = form.get();
+      form.run(() => {
+        age(mine, 1);
+        age(mine, 3);
+        expect(form.get().dirty).not.toBe(dirty);
+      });
+      expect(form.get().dirty).toBe(dirty);
+      expect(seen).toEqual(["mine, age: 2 > 3"]);
+    });
+
+    it("keeps the origin through nested runs and what follows them", () => {
+      const { form, seen, age } = dirtied();
+      form.run(() => {
+        age(mine, 3);
+        form.run(() => {
+          form.run(() => {
+            age(mine, 1);
+            age(mine, 4);
+          });
+        });
+        age(mine, 5);
+      });
+      expect(seen).toEqual(["mine, age: 2 > 5"]);
+    });
+
+    it("has no origin when something else also wrote, before, between or after", () => {
+      const { form, seen, age } = dirtied();
+      const touch = () => { form.setTouched("name", !form.get().touched.name); };
+      form.run(() => { touch(); age(mine, 1); age(mine, 3); });
+      form.run(() => { age(mine, 1); touch(); age(mine, 4); });
+      form.run(() => { age(mine, 1); age(mine, 5); touch(); });
+      form.run(() => { age(mine, 1); age(other, 6); });
+      form.run(() => { age(mine, 1); form.setValue("age", 7); });
+      expect(seen).toEqual(["none, age: 2 > 3", "none, age: 3 > 4", "none, age: 4 > 5", "none, age: 5 > 6", "none, age: 6 > 7"]);
+    });
+
+    it("has none when the same values are written again after a rollback", () => {
+      const { form, seen, age } = dirtied();
+      form.run(() => {
+        expect(() => form.run(() => {
+          form.run(() => {
+            age(mine, 1);
+            age(mine, 3);
+          });
+          throw new Error("no");
+        })).toThrow("no");
+        form.setValue("age", 1);
+        form.setValue("age", 3);
+      });
+      expect(seen).toEqual(["none, age: 2 > 3"]);
+    });
+
+    it("doesn't take over the origin of the state it goes back to", () => {
+      const { form, seen, age } = dirtied();
+      form.run(() => {
+        age(mine, 3);
+        form.run(() => {
+          age(other, 1);
+          age(other, 3);
+        });
+      });
+      expect(seen).toEqual(["mine, age: 2 > 3"]);
+    });
   });
 
   it("starts anew after a commit, so two in a row are both marked", () => {
@@ -685,8 +761,8 @@ describe("runAs", () => {
       timing: fieldTiming({ on: "input" }),
       rows: fieldRows(),
     });
-    const source = { get: made.get, run: made.run, subscribe: made.subscribe };
-    const { journal: api } = installFeatures(pipe(featurePlan<typeof source>({ get: true, run: true, subscribe: true }), journal()), source, () => {});
+    const source = { beforeWrite: made.beforeWrite, get: made.get, run: made.run, subscribe: made.subscribe };
+    const { journal: api } = installFeatures(pipe(featurePlan<typeof source>({ beforeWrite: true, get: true, run: true, subscribe: true }), journal()), source, () => {});
     const seen: JournalTransaction[] = [];
     api.subscribe((transaction) => { seen.push(transaction); });
     made.run(() => {
@@ -708,7 +784,7 @@ describe("runAs", () => {
       engine: createSubmissionEngine,
     });
     const plan = pipe(
-      featurePlan<Headless>({ field: true, get: true, subscribe: true, run: true, status: true, submit: true, reset: true }),
+      featurePlan<Headless>({ beforeWrite: true, field: true, get: true, subscribe: true, run: true, status: true, submit: true, reset: true }),
       journal(),
     );
     const form = installFeatures(plan, made, () => {});
@@ -814,6 +890,21 @@ describe("as a feature", () => {
     expect(seen).toHaveLength(1);
   });
 
+  it("removes its write hook when the form is disposed", () => {
+    const state = createFormState<Values>({ name: "", age: 1 }, equalValues);
+    const release = vi.fn<() => void>();
+    const source = { beforeWrite: () => release, get: state.get, run: state.run, subscribe: state.subscribe };
+    const cleanups: (() => void)[] = [];
+    installFeatures(
+      pipe(featurePlan<typeof source>({ beforeWrite: true, get: true, run: true, subscribe: true }), journal()),
+      source,
+      (cleanup) => { cleanups.push(cleanup); },
+    );
+    expect(release).not.toHaveBeenCalled();
+    for (const cleanup of cleanups) cleanup();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
   it("doesn't keep a listener that subscribes after disposal", () => {
     const { dispose, subscribe } = setup();
     dispose();
@@ -849,7 +940,7 @@ describe("as a feature", () => {
       engine: createSubmissionEngine,
     });
     const plan = pipe(
-      featurePlan<Headless>({ field: true, get: true, subscribe: true, run: true, status: true, submit: true, reset: true }),
+      featurePlan<Headless>({ beforeWrite: true, field: true, get: true, subscribe: true, run: true, status: true, submit: true, reset: true }),
       journal(),
       history(),
     );

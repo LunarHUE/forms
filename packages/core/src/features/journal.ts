@@ -112,6 +112,8 @@ export interface JournalSource {
   run<T>(this: void, fn: () => T): T;
   /** `previous` is the last committed state this listener knows, also on its first call. */
   subscribe(this: void, listener: (state: AnySnapshot, previous: AnySnapshot) => void): () => void;
+  /** As in `FormState`. It must also see the write by which a `run` swaps equal members for those it began with. */
+  beforeWrite(this: void, hook: (next: AnySnapshot, current: AnySnapshot) => void): () => void;
 }
 
 type JournalOf<Form extends JournalSource> = OriginJournal<ReturnType<Form["get"]>, JournalPatch<ReturnType<Form["get"]>>>;
@@ -152,6 +154,13 @@ function createJournal(source: JournalSource): { readonly journal: OriginJournal
   let last: AnySnapshot | undefined;
   let delivering = false;
   let stopped = false;
+
+  // An outer `run` that puts back equal members makes a new state object, which has the
+  // same mark. Any other write changes something. One that has a mark by now keeps it.
+  const release = source.beforeWrite((next, current) => {
+    const mark = marks.get(current);
+    if (mark && !marks.has(next) && diff(current, next).length === 0) marks.set(next, mark);
+  });
 
   const unsubscribe = source.subscribe((after, previous) => {
     const mark = marks.get(after);
@@ -216,6 +225,7 @@ function createJournal(source: JournalSource): { readonly journal: OriginJournal
     },
     stop() {
       stopped = true;
+      release();
       unsubscribe();
       subscribers.clear();
     },

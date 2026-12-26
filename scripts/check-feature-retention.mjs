@@ -48,6 +48,30 @@ for (const provider of [undefined, "replacement()", "journal()"]) {
   assert.equal(code.includes("replacementJournal"), provider === "replacement()", `${provider} build, replacement journal`);
 }
 
+// The real `history` imports only the journal's types, so another journal keeps `journal` out of the bundle.
+for (const provider of [undefined, "replacement()", "journal()"]) {
+  const { modules } = await bundle("history", `
+    import { defineForm } from "../packages/core/dist/esm/define/definition.js";
+    import { mountForm } from "../packages/core/dist/esm/define/headless.js";
+    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
+    import { feature } from "../packages/core/dist/esm/features/feature.js";
+    import { history } from "../packages/core/dist/esm/features/history.js";
+    import { journal } from "../packages/core/dist/esm/features/journal.js";
+    import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
+
+    const replacement = /* @__PURE__ */ feature({ name: "journal", setup: () => globalThis.replacementJournal() });
+    const definition = defineForm({ defaultValues: { name: "" }, onSubmit: globalThis.save });
+    export const mount = () => mountForm({
+      definition,
+      engine: createSubmissionEngine,
+      ${provider ? `features: (plan, form) => pipe(plan, ${provider}, history(form)),` : ""}
+    });
+  `);
+  const has = (name) => modules.some((id) => id.endsWith(`/features/${name}.js`));
+  assert.equal(has("history"), provider !== undefined, `${provider} build, history`);
+  assert.equal(has("journal"), provider === "journal()", `${provider} build, journal of history`);
+}
+
 // `latestWins` is imported every time, so only a form that calls it bundles it.
 for (const selected of ["createSubmissionEngine", "custom", "latestWins(createSubmissionEngine)", "latestWins(custom)"]) {
   const { code, modules } = await bundle("engine", `
