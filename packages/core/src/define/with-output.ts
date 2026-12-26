@@ -6,10 +6,11 @@ import type { FormState } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
 import type { SubmissionEngine } from "../submission/engine.js";
 import { validateFieldset, type CheckSiblings, type FieldsetIssue, type FieldsetPath, type FieldsetResult } from "../validation/fieldset.js";
-import type { DefinitionTypes, ResolveArgs, ResolvedDefinition } from "./definition.js";
+import type { DefinitionTypes, ResolveArgs, ResolvedDefinition, SubmitContext } from "./definition.js";
 import type { ConfigOption, OptionsFor } from "./extension.js";
 import { mountForm, type MountedForm, type ValidateContext } from "./headless.js";
 import type { FieldRowsSource, RowsForm } from "./field-rows.js";
+import type { MountFieldRowsSubmissionOptions, MountFieldsSubmissionOptions } from "./output-submission.js";
 import type { FieldsConfig, FieldsDefine, FieldsOption } from "./with-fields.js";
 
 /** An error of a form from `mountFields`. */
@@ -31,33 +32,49 @@ interface CheckedFields<F extends Fieldset> extends FieldsOption<F> {
   readonly fields: F & CheckSiblings<F>;
 }
 
+/** One instance's config, with the checked output for its `onSubmit`. A submission step gives that a larger `Context`. */
+export type ResolvedOutput<
+  Options extends ConfigOption,
+  F extends Fieldset,
+  Props,
+  Result,
+  Context = SubmitContext<FieldsetInput<F>, Props>,
+> = ResolvedDefinition<FieldsetInput<F>, FieldsetOutput<F> & Checked, Props, Result, Context> &
+  CheckedFields<F> &
+  OptionsFor<Options, FieldsetInput<F>, FieldsetOutput<F>, Props, Result>;
+
 /** A definition whose `onSubmit` takes the output of its fields. Mount it with `mountFields`. */
 export interface OutputDefinition<Options extends ConfigOption, F extends Fieldset, Props, Result> {
   /** Only a type. It is never set at runtime. */
   readonly "~types"?: DefinitionTypes<FieldsetInput<F>, FieldsetOutput<F>, Props, Awaited<Result>>;
   /** Returns the config for one new instance, as `Definition` does. */
-  readonly resolve: (
-    ...args: ResolveArgs<Props>
-  ) => ResolvedDefinition<FieldsetInput<F>, FieldsetOutput<F> & Checked, Props, Result> &
-    CheckedFields<F> &
-    OptionsFor<Options, FieldsetInput<F>, FieldsetOutput<F>, Props, Result>;
+  readonly resolve: (...args: ResolveArgs<Props>) => ResolvedOutput<Options, F, Props, Result>;
 }
 
-type OutputConfig<Options extends ConfigOption, F extends Fieldset, Props, Result> = FieldsConfig<Options, F, Props, Result, FieldsetOutput<F>> & {
+/** A config whose `onSubmit` takes the output of `fields`. */
+export type OutputConfig<
+  Options extends ConfigOption,
+  F extends Fieldset,
+  Props,
+  Result,
+  Context = SubmitContext<FieldsetInput<F>, Props>,
+> = FieldsConfig<Options, F, Props, Result, FieldsetOutput<F>, Context> & {
   readonly fields: CheckSiblings<F>;
 };
 
 /** A define function that needs `fields` and gives `onSubmit` their output. */
-export type OutputDefine<Options extends ConfigOption> = <F extends Fieldset, Props = undefined, Result = undefined>(
-  config:
-    | OutputConfig<Options, F, Props, Result>
-    | ((props: Props) => OutputConfig<Options, F, Props, Result>),
-) => OutputDefinition<Options, F, Props, Result>;
+export interface OutputDefine<Options extends ConfigOption> {
+  <F extends Fieldset, Props = undefined, Result = undefined>(
+    config: OutputConfig<Options, F, Props, Result> | ((props: Props) => OutputConfig<Options, F, Props, Result>),
+  ): OutputDefinition<Options, F, Props, Result>;
+  /** Only a type, for the submission steps. It is never set at runtime. */
+  readonly "~output": Options;
+}
 
 /**
  * The step after `withFields` that types `onSubmit` with what the fields'
- * schemas return. Put it last, since it changes only types and later steps
- * would lose them. `mountFields` makes the output.
+ * schemas return. It changes only types, which later steps would lose, so
+ * only a submission step can follow it. `mountFields` makes the output.
  *
  * ```ts
  * const define = pipe(defineForm, withFields, withOutput);
@@ -181,7 +198,18 @@ function checkOutput<F extends Fieldset>(
  * first one in declaration order. The form then keeps the issues it had.
  *
  * With `rows: fieldRows()` the form also has `rows`, for its `each` fields.
+ *
+ * With `withSubmission` or `withReject` after `withOutput`, `submit` and
+ * `onSubmit`'s context get what they add, as in `mountForm`.
  */
+export function mountFields<F extends Fieldset, Props, Result, Intent, Call extends readonly unknown[]>(
+  options: MountFieldRowsSubmissionOptions<F, Props, Result, Intent, Call>,
+  ...props: ResolveArgs<Props>
+): RowsForm<F, Result, Intent, Call>;
+export function mountFields<F extends Fieldset, Props, Result, Intent, Call extends readonly unknown[]>(
+  options: MountFieldsSubmissionOptions<F, Props, Result, Intent, Call>,
+  ...props: ResolveArgs<Props>
+): MountedForm<FieldsetInput<F>, Result, FieldsetError, Intent, Call>;
 export function mountFields<F extends Fieldset, Props, Result>(
   options: MountFieldRowsOptions<F, Props, Result>,
   ...props: ResolveArgs<Props>
@@ -190,14 +218,19 @@ export function mountFields<F extends Fieldset, Props, Result>(
   options: MountFieldsOptions<F, Props, Result>,
   ...props: ResolveArgs<Props>
 ): MountedForm<FieldsetInput<F>, Result, FieldsetError>;
+// As in `mountForm`, the call and its intent are unknown in here.
 export function mountFields<F extends Fieldset, Props, Result>(
-  { definition, engine, rows }: MountFieldsOptions<F, Props, Result>,
+  { definition, engine, rows }: Pick<MountFieldsOptions<F, Props, Result>, "engine" | "rows"> & {
+    readonly definition: { readonly resolve: (...props: ResolveArgs<Props>) => ResolvedOutput<ConfigOption, F, Props, Result, never> };
+  },
   ...props: ResolveArgs<Props>
-): MountedForm<FieldsetInput<F>, Result, FieldsetError> {
+): MountedForm<FieldsetInput<F>, Result, FieldsetError, unknown, unknown[]> {
   // Resolved here and not by `mountForm`, because the checks need this instance's fields.
-  const resolved = definition.resolve(...props);
+  // `mountForm` finds a submission step's part in it, whatever this type says.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const resolved = definition.resolve(...props) as ResolvedOutput<ConfigOption, F, Props, Result>;
   const connection = rows?.<F>(resolved.fields);
-  const mounted: MountedForm<FieldsetInput<F>, Result, FieldsetError> = mountForm(
+  const mounted: MountedForm<FieldsetInput<F>, Result, FieldsetError, unknown, unknown[]> = mountForm(
     {
       definition: { resolve: () => resolved },
       engine,
