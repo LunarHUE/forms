@@ -3,6 +3,7 @@ import type { Row } from "../fields/rows.js";
 import { own as valueAt, sameEntries } from "../internal/equality.js";
 import { resetHooks } from "../internal/reset-hooks.js";
 import { restoreOrigin } from "../internal/restore-origin.js";
+import { savedBaselines } from "../internal/save-hooks.js";
 import { createTransactionState, type TransactionState } from "../internal/transaction.js";
 import { feature, type FeatureContext } from "./feature.js";
 import type { AnyPatch, AnySnapshot, OriginJournal } from "./journal.js";
@@ -231,7 +232,8 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
   /** Takes in `step`, which leads to the newer state `now`. It is `replayed` when only `undo` or `redo` made it. */
   const advance = (step: Step, now: State, replayed: boolean) => {
     const from = last;
-    const rebased = now.baseline !== from.baseline;
+    // Not after a save, whose baseline is what the user made with these steps.
+    const rebased = now.baseline !== from.baseline && !savedBaselines.has(now.baseline);
     last = now;
     // The old values don't belong to the new baseline. A reset's own baseline is already in `last`.
     if (rebased) {
@@ -335,7 +337,8 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
  * A reset forgets the steps even when it changes nothing. One that throws and
  * rolls back keeps them. What a listener writes in answer to a reset is a step
  * of its own, which undoes to what the reset left. A new baseline without a
- * reset, as from a rebase, forgets the steps too. So does disposing the form.
+ * reset, as from a rebase, forgets the steps too, but one that
+ * `baselineOnSubmit` makes doesn't. Disposing the form does.
  *
  * A draft that `persist` restores is no step, and the steps from before it
  * stay. An undone edit of a restored field goes back to the draft's value.

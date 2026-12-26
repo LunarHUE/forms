@@ -24,6 +24,8 @@ export interface MountHooks<Input, Output, Result, Intent, Errors, Placed>
   readonly prepare: (
     ...args: Parameters<EngineHooks<Input, Output, Result, Intent, Errors, Placed>["prepare"]>
   ) => ReturnType<EngineHooks<Input, Output, Result, Intent, Errors, Placed>["prepare"]>;
+  /** Gets the attempt's input just before `onSubmit` does. Must not throw. */
+  readonly sending?: (input: Input) => void;
 }
 
 /** A definition whose `resolve` type is kept whole, so its custom config options reach `createStore`. */
@@ -109,6 +111,7 @@ export function mount<
   const engine = options.engine<Input, Output, Intent, Errors, Settled, Placed>({
     ...hooks,
     execute: (output, context) => {
+      hooks.sending?.(context.input);
       const base = { input: context.input, props: resolved.props, signal: context.signal };
       // A wrapper, because an engine's `reject` may need its `this`.
       const ctx = hooks.place ? { ...base, intent: context.intent, reject: (errors?: Errors) => context.reject(errors) } : base;

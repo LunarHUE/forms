@@ -4,6 +4,7 @@ import { equalValues } from "../internal/equality.js";
 import { createFieldHandles, type FieldHandles } from "../internal/field-handle.js";
 import { createFormState, type FormState } from "../internal/form-state.js";
 import { type ResetHook, resetHooks } from "../internal/reset-hooks.js";
+import { saveHooks } from "../internal/save-hooks.js";
 import { createTransactionState, type TransactionState } from "../internal/transaction.js";
 import type { FormResetOptions } from "../store.js";
 import type { Settlement, Snapshot, SubmissionEngine, SubmissionEngineFor } from "../submission/engine.js";
@@ -281,7 +282,19 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
         const wrapped = wrapState?.(created) ?? created;
         const state = wiring ? wiring.track(wrapped) : wrapped;
         const status = createTransactionState<Status>(idle);
-        const publish = (next: Status) => { status.set(next.status === "cancelled" ? idle : next); };
+        // What the running or last `onSubmit` got.
+        let sent: V;
+        const settled = (next: Status) => {
+          if (next.status === "succeeded") saveHooks.get(state.get)?.(sent);
+        };
+        // One transaction, so a listener that the hook wakes sees the new status, and one that submits then isn't overwritten.
+        const publish = (next: Status) => {
+          status.run(() => {
+            status.set(next.status === "cancelled" ? idle : next);
+            settled(next);
+          });
+        };
+        const wired = wiring?.hooks(wiring.place, state, status, publish);
         let depth = 0;
         const refuseInRun = (name: string) => {
           if (depth > 0) throw new Error(`Call ${name}() after run(), not inside it.`);
@@ -320,8 +333,13 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
               // oxlint-disable-next-line typescript/no-unsafe-type-assertion
               return checked === true ? { input, output: input as unknown as Output } : checked;
             },
+            sending: (input: V) => { sent = input; },
             publish,
-            ...wiring?.hooks(wiring.place, state, status, publish),
+            ...wired,
+            quiet: (next: Settlement<unknown, Awaited<Result>>) => {
+              settled(next);
+              wired?.quiet(next);
+            },
           },
         };
       },
