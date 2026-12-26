@@ -126,16 +126,19 @@ for (const step of ["withReject", "withSubmission()"]) {
   assert.deepEqual(submission.toSorted(), step === "withReject" ? ["place", "rejected"] : ["arguments", "place", "rejected"], `${step} build, submission modules`);
 }
 
-for (const tracked of [false, true]) {
-  // `fieldRows` is imported either way, so only the option decides.
+for (const [tracked, rebased] of [[false, false], [true, false], [true, true]]) {
+  // All are imported every time, so only what is used decides.
   const { modules } = await bundle("rows", `
     import { fieldRows } from "../packages/core/dist/esm/define/field-rows.js";
     import { mountFields } from "../packages/core/dist/esm/define/with-output.js";
+    import { createBaselineRows } from "../packages/core/dist/esm/fields/baseline-rows.js";
 
     export const mount = options => mountFields({ ...options${tracked ? ", rows: fieldRows()" : ""} });
+    ${rebased ? "export const baseline = createBaselineRows;" : ""}
   `);
   const rowModules = ["define/field-rows", "fields/array-rows", "fields/rows"].filter((name) => modules.some((id) => id.endsWith(`/${name}.js`)));
   assert.equal(rowModules.length, tracked ? 3 : 0, `${tracked ? "with" : "without"} fieldRows, row modules: ${rowModules.join(", ")}`);
+  assert.equal(modules.some((id) => id.endsWith("/fields/baseline-rows.js")), rebased, `${rebased ? "with" : "without"} createBaselineRows`);
 }
 
 // All the steps are imported, so only those in the pipe decide what a fieldset form bundles.
