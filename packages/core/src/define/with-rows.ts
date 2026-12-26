@@ -58,10 +58,14 @@ export function withRows<Options extends ConfigOption>(define: FieldsDefine<Opti
   return <F extends Fieldset, Props, Result>(
     config: FieldsConfig<Options, F, Props, Result> | ((props: Props) => FieldsConfig<Options, F, Props, Result>),
   ): RowsDefinition<Options, F, Props, Result> => {
-    let fields: Fieldset = {};
+    /** Gives the mount that is about to resolve its config the fields in it. */
+    let claim: ((own: Fieldset) => void) | undefined;
     const definition = define<F, Props, Result>((props: Props) => {
+      // Taken before the config runs, since that or the engine may resolve or mount this definition again.
+      const give = claim;
+      claim = undefined;
       const made = typeof config === "function" ? config(props) : config;
-      ({ fields } = made);
+      give?.(made.fields);
       return made;
     });
     // The public `define` sets it.
@@ -70,11 +74,13 @@ export function withRows<Options extends ConfigOption>(define: FieldsDefine<Opti
     return {
       ...definition,
       "~mount": (...props) => {
+        let fields: Fieldset = {};
+        claim = (own) => { fields = own; };
+        // It resolves the config before it calls anything else.
         const instance = mount(...props);
         // `define` mounts a headless form, which has all of these.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         const form = instance.form as FormAround;
-        // Mounting just resolved the config, so these are this instance's own fields.
         const array = memo(new Map<string, RootHandle>(), (key) => keepErrors(form.field(key), form));
         const { rows, track } = createItemRows(fields, (member) => form.get()[member], array, form);
         track(form.get().values);
