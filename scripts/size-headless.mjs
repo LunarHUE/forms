@@ -17,6 +17,8 @@ const entry = join(import.meta.dirname, "headless-consumer.js");
 
 const stateModules = ["internal/equality.js", "internal/form-state.js", "internal/transaction.js"];
 
+const formModules = ["define/definition.js", "define/headless.js", "define/mount.js", "features/plan.js", ...stateModules, "internal/field-handle.js", "submission/engine.js"];
+
 const fixtures = [
   {
     name: "State, Object.is",
@@ -50,9 +52,27 @@ const fixtures = [
         return (...props) => mountForm({ definition, engine: createSubmissionEngine }, ...props);
       };
     `,
-    modules: ["define/definition.js", "define/headless.js", "define/mount.js", "features/plan.js", ...stateModules, "internal/field-handle.js", "submission/engine.js"],
+    modules: formModules,
     deepEquality: true,
     check: checkHeadless,
+  },
+  {
+    name: "Headless form, one sync rule",
+    source: `
+      import { defineForm } from "../packages/core/dist/esm/define/definition.js";
+      import { mountForm } from "../packages/core/dist/esm/define/headless.js";
+      import { field, validate } from "../packages/core/dist/esm/fields/field.js";
+      import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
+      import { validateFields } from "../packages/core/dist/esm/validation/run.js";
+      const fields = { name: field("", validate((value) => (value ? undefined : { message: "Required" }))) };
+      export const define = (config) => {
+        const definition = defineForm(config);
+        return (...props) => mountForm({ definition, engine: createSubmissionEngine, validate: (form) => validateFields(form, fields) }, ...props);
+      };
+    `,
+    modules: [...formModules, "fields/field.js", "internal/issues.js", "validation/check.js", "validation/run.js"],
+    deepEquality: true,
+    check: checkRule,
   },
 ];
 
@@ -84,9 +104,9 @@ ${rows.map(({ name, modules }) => `- ${name}: ${modules.join(", ")}`).join("\n")
 
 Included: top-level fields, dirty, touched, errors, reset, transactions and
 whole-state subscriptions. The headless form adds definitions with props,
-lazy field handles, field subscriptions, submission and disposal.
-Not included: nested paths, arrays,
-validation, schemas, any feature and any framework or DOM code. These sizes are
+lazy field handles, field subscriptions, submission and disposal. The last one
+adds a field declaration whose check blocks an invalid submit.
+Not included: nested paths, arrays, async or blur validation, schemas, any feature and any framework or DOM code. These sizes are
 not comparable with a complete 0.2 form or a native one.`);
 
 async function bundleOf(source) {
@@ -221,4 +241,19 @@ async function checkHeadless({ define }) {
   assert.deepEqual(changes, ["Grace", "Ada"]);
   dispose();
   assert.equal((await form.submit()).status, "cancelled");
+}
+
+async function checkRule({ define }) {
+  await checkHeadless({ define });
+
+  const saves = [];
+  const { form } = define({ defaultValues: { name: "" }, onSubmit: ({ name }) => saves.push(name) })();
+  const name = form.field("name");
+  assert.deepEqual(await form.submit(), { status: "invalid", reason: "validation", intent: undefined });
+  assert.deepEqual(name.get().errors, [{ message: "Required" }]);
+  assert.deepEqual(saves, []);
+  name.setValue("Ada");
+  assert.equal((await form.submit()).status, "succeeded");
+  assert.deepEqual(name.get().errors, []);
+  assert.deepEqual(saves, ["Ada"]);
 }
