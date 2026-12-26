@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlatformAbortSignal } from "../value.js";
-import { defineForm } from "./definition.js";
+import { defineForm, type Define, type DefineCall } from "./definition.js";
 import { configOption, type ConfigOption } from "./extension.js";
 import { pipe } from "./pipe.js";
 
@@ -65,15 +65,16 @@ describe("composition", () => {
     expect(pipe(prefix, audit).optionNames).toEqual(["summary", "audit"]);
     expect(pipe(prefix, audit).optionNames).toEqual(["summary", "audit"]);
     expect(prefix.optionNames).toEqual(["summary"]);
-    expect(defineForm).not.toHaveProperty("optionNames");
+    expect(defineForm.optionNames).toEqual([]);
   });
 
   it("calls the define function it was given", () => {
     let calls = 0;
-    const counted: typeof defineForm = (config) => {
+    const count: DefineCall = (config) => {
       calls += 1;
       return defineForm(config);
     };
+    const counted: Define = Object.assign(count, { optionNames: [] });
     pipe(counted, summary, audit)({ defaultValues: 1, audit: { tags: [], log: () => "" } });
     expect(calls).toBe(1);
   });

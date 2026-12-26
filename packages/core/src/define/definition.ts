@@ -85,7 +85,7 @@ export interface Definition<Input, Output, Props, Result> {
    * outside itself, are the same reference in every instance.
    */
   readonly resolve: (...args: ResolveArgs<Props>) => ResolvedDefinition<Input, Output, Props, Result>;
-  /** Internal: makes an instance for `useForm` or `createForm`, given what `resolve` takes. The public `define` sets it. */
+  /** Internal: makes an instance for `useForm` or `createForm`, given what `resolve` takes. `withEngine` sets it. Until then it throws. */
   readonly "~mount"?: (...props: readonly unknown[]) => DefinitionInstance;
 }
 
@@ -109,23 +109,47 @@ export type PropsOf<D extends AnyDefinition> = TypesOf<D>["props"];
 /** What `onSubmit` returns, awaited. Undefined without an `onSubmit`. */
 export type ResultOf<D extends AnyDefinition> = TypesOf<D>["result"];
 
+/** What a define function does with a plain config. */
+export type DefineCall = <Input, Props = undefined, Result = undefined>(
+  config:
+    | DefinitionConfig<Input, Input, Props, Result>
+    | ((props: Props) => DefinitionConfig<Input, Input, Props, Result>),
+) => Definition<Input, Input, Props, Result>;
+
+/** The type of `define` and `defineForm`. It has a name so that a consumer's declarations can refer to it. */
+export interface Define extends DefineCall {
+  /** Empty, because no step has added an option. `pipe` tells a define function from a validator by it. */
+  readonly optionNames: readonly string[];
+}
+
+const makeDefinition = <Input, Props = undefined, Result = undefined>(
+  config:
+    | DefinitionConfig<Input, Input, Props, Result>
+    | ((props: Props) => DefinitionConfig<Input, Input, Props, Result>),
+): Definition<Input, Input, Props, Result> => ({
+  resolve: (...args) => {
+    // `ResolveArgs` allows no argument only when `Props` includes undefined.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const props = args[0] as Props;
+    return { ...(typeof config === "function" ? config(props) : config), props };
+  },
+  "~mount": () => {
+    throw new Error("Add an engine with withEngine.");
+  },
+});
+
 /**
  * Defines a form from a config, or from a callback that makes one from an
  * instance's props. Annotate the callback's parameter to type the props, and
  * give it a default or mark it optional to let instances leave them out. A
  * static config takes props only when its `onSubmit` annotates them on `ctx`.
+ *
+ * It has no submission engine, so `useForm` and `createForm` throw for its
+ * definitions. Add one with `withEngine`, or use `define`, which has the
+ * default engine:
+ *
+ * ```ts
+ * const defineSaved = pipe(defineForm, withEngine(myEngine), withFields);
+ * ```
  */
-export function defineForm<Input, Props = undefined, Result = undefined>(
-  config:
-    | DefinitionConfig<Input, Input, Props, Result>
-    | ((props: Props) => DefinitionConfig<Input, Input, Props, Result>),
-): Definition<Input, Input, Props, Result> {
-  return {
-    resolve: (...args) => {
-      // `ResolveArgs` allows no argument only when `Props` includes undefined.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      const props = args[0] as Props;
-      return { ...(typeof config === "function" ? config(props) : config), props };
-    },
-  };
-}
+export const defineForm: Define = /* @__PURE__ */ Object.assign(makeDefinition, { optionNames: [] });

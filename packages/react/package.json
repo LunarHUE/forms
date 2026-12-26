@@ -131,6 +131,13 @@
       "limit": "4 kB"
     },
     {
+      "name": "react, standalone define + another engine",
+      "import": {
+        "dist/esm/index.js": "{ defineForm, withEngine, useForm }"
+      },
+      "limit": "3.5 kB"
+    },
+    {
       "name": "react, standalone define + field state",
       "import": {
         "dist/esm/index.js": "{ define, useForm, useFieldState }"

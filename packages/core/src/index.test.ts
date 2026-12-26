@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { latestEngine } from "./define/fixtures/latest-engine.js";
 import { mountForm } from "./define/headless.js";
-import { configOption, debounced, define, each, field, pipe, withFields, withRows, type ConfigOption, type PlatformAbortSignal } from "./index.js";
+import { configOption, debounced, define, defineForm, each, field, pipe, withEngine, withFields, withRows, type ConfigOption, type PlatformAbortSignal } from "./index.js";
 import { createSubmissionEngine } from "./submission/engine.js";
 
 interface Summary extends ConfigOption {
@@ -138,5 +139,42 @@ describe("pipe", () => {
     expect(calls).toEqual(["", "taken", "free"]);
     // A list of checks can be empty.
     expect(pipe(...([] as (typeof required)[]))("", ctx)).toBeUndefined();
+  });
+});
+
+describe("withEngine", () => {
+  const members = each({ id: field(""), name: field("") }, { keyOf: ({ id }) => id });
+
+  it.each([
+    ["before", (started: () => void) => pipe(defineForm, withEngine(latestEngine(started)), withSummary, withFields, withRows)],
+    ["after", (started: () => void) => pipe(defineForm, withSummary, withFields, withEngine(latestEngine(started)), withRows)],
+    ["over the default engine,", (started: () => void) => pipe(define, withSummary, withFields, withEngine(latestEngine(started)), withRows)],
+  ])("mounts with an engine of the app's own, %s the other steps", async (_, make) => {
+    let attempts = 0;
+    const team = make(() => (attempts += 1))({
+      fields: { members },
+      defaultValues: { members: [{ id: "a", name: "Ada" }] },
+      onSubmit: async (values) => values.members.map(({ name }) => name).join(),
+      summary: (values) => String(values.members.length),
+    });
+    const { form } = team["~mount"]();
+    // `DefinitionInstance` leaves the rest of the form to the adapters' types.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const { submit } = form as unknown as { submit: () => Promise<unknown> };
+    const first = submit();
+    const rows = form.rows("members");
+    const [ada] = rows.get().rows;
+    if (!ada) throw new Error("No row.");
+    rows.field(ada, "name").setValue("Grace");
+    expect(await submit()).toMatchObject({ status: "succeeded", result: "Grace" });
+    expect(await first).toMatchObject({ status: "cancelled" });
+    expect(attempts).toBe(2);
+  });
+
+  it("is what a definition from defineForm needs to mount", () => {
+    const refused = "Add an engine with withEngine.";
+    expect(defineForm.optionNames).toEqual([]);
+    expect(() => defineForm({ defaultValues: { name: "" } })["~mount"]?.()).toThrow(refused);
+    expect(() => pipe(defineForm, withFields, withRows)({ fields: { members } })["~mount"]()).toThrow(refused);
   });
 });

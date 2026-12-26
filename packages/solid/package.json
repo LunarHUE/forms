@@ -113,6 +113,13 @@
       "limit": "4 kB"
     },
     {
+      "name": "solid, standalone define + another engine",
+      "import": {
+        "dist/esm/index.js": "{ defineForm, withEngine, createForm }"
+      },
+      "limit": "3.5 kB"
+    },
+    {
       "name": "solid, standalone define + field state",
       "import": {
         "dist/esm/index.js": "{ define, createForm, createFieldState }"

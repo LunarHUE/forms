@@ -3,7 +3,7 @@ import { field } from "../fields/field.js";
 import { createSubmissionEngine, type SubmissionEngine } from "../submission/engine.js";
 import { latestWins } from "../submission/latest-wins.js";
 import { define } from "./define.js";
-import { type AnyDefinition, defineForm, type Definition } from "./definition.js";
+import { defineForm, type Definition } from "./definition.js";
 import { configOption, type ConfigOption } from "./extension.js";
 import type { HeadlessForm } from "./headless.js";
 import { pipe } from "./pipe.js";
@@ -82,6 +82,5 @@ it("replaces an earlier engine, also the default one", async () => {
 
 it("leaves the define function it is given as it was", () => {
   withLogged(defineForm);
-  const plain: AnyDefinition = defineForm({ defaultValues: { name: "" } });
-  expect("~mount" in plain).toBe(false);
+  expect(() => mount(defineForm({ defaultValues: { name: "" } }))).toThrow("Add an engine with withEngine.");
 });
