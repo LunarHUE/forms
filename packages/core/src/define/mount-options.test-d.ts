@@ -97,6 +97,39 @@ describe("a mounted definition with two options", () => {
     void mounted.form.autosave;
   });
 
+  it("gives publish the intent prepare takes and the awaited result", () => {
+    const mounted = mount({
+      definition: user,
+      engine,
+      features,
+      createStore: (resolved) => {
+        expectTypeOf(resolved).toEqualTypeOf<ReturnType<typeof user.resolve>>();
+        return {
+          store: resolved.defaultValues,
+          hooks: {
+            prepare: (signal, _intent: "save") => {
+              expectTypeOf(signal).toEqualTypeOf<PlatformAbortSignal>();
+              return { input: resolved.defaultValues, output: resolved.defaultValues };
+            },
+            publish: (state) => {
+              expectTypeOf(state).toEqualTypeOf<{ readonly status: "submitting"; readonly intent: "save" } | Settlement<"save", Saved>>();
+              // @ts-expect-error Only a succeeded state has a result.
+              void state.result;
+              if (state.status === "succeeded") expectTypeOf(state.result).toEqualTypeOf<Saved>();
+            },
+          },
+        };
+      },
+      createForm: (made, submission) => {
+        expectTypeOf(submission).toEqualTypeOf<Submission<"save", Saved>>();
+        return { values: made };
+      },
+    }, { id: "1" });
+    expectTypeOf(mounted.submission).toEqualTypeOf<Submission<"save", Saved>>();
+    // @ts-expect-error Not the intent prepare takes.
+    void mounted.submission.submit("publish");
+  });
+
   it("infers a definition written inline", () => {
     const mounted = mount({
       definition: define((props: Props) => ({

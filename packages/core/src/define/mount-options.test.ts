@@ -2,7 +2,6 @@ import { expect, it } from "vitest";
 import { feature } from "../features/feature.js";
 import { featurePlan } from "../features/plan.js";
 import { createSubmissionEngine } from "../submission/engine.js";
-import type { PlatformAbortSignal } from "../value.js";
 import { defineForm } from "./definition.js";
 import { configOption, type ConfigOption } from "./extension.js";
 import { mount } from "./mount.js";
@@ -51,10 +50,9 @@ const mountUser = (props: { id: string; name: string }) => {
       return {
         store: { values: defaultValues, summary: () => summary?.(defaultValues, given) },
         hooks: {
-          prepare: (_signal: PlatformAbortSignal, _intent: "save") => ({ input: defaultValues, output: { ...defaultValues } }),
-          // Annotated, because an inferred state would fix the intent before prepare gives it.
-          publish: ({ result }: { readonly status: string; readonly result?: { saved: string } }) => {
-            if (result) audit.entries.push(audit.log(result));
+          prepare: (_signal, _intent: "save") => ({ input: defaultValues, output: { ...defaultValues } }),
+          publish: (state) => {
+            if (state.status === "succeeded") audit.entries.push(audit.log(state.result));
           },
         },
       };

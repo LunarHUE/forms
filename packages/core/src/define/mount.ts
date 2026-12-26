@@ -46,6 +46,9 @@ export interface MountOptions<
   /**
    * Makes one instance's store and engine hooks from its resolved config.
    * Write it before `createForm`, which gets its types from what this returns.
+   * To infer `publish`'s state too, write `prepare` first and annotate its
+   * intent but not its signal. TypeScript infers nothing from a fully annotated
+   * `prepare` before it types `publish`, so the intent would be unknown.
    */
   readonly createStore: (resolved: NoInfer<Resolved>) => {
     readonly store: Store;
