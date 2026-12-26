@@ -100,6 +100,76 @@ describe("a form with two options", () => {
   });
 });
 
+describe("an option that doesn't read the result", () => {
+  interface Conditional extends ConfigOption {
+    readonly after?: this["~form"]["result"] extends string ? (result: string) => void : (other: "other") => void;
+  }
+  interface Whole extends ConfigOption {
+    readonly whole?: (types: this["~form"]) => void;
+  }
+
+  it("can have a callback before onSubmit", () => {
+    const form = define({
+      summary: (values, props) => {
+        expectTypeOf(values).toEqualTypeOf<{ name: string }>();
+        expectTypeOf(props).toEqualTypeOf<undefined>();
+        return values.name;
+      },
+      defaultValues: { name: "" },
+      onSubmit: async (values) => values.name.length,
+      audit: {
+        label: "names",
+        log: (result) => {
+          expectTypeOf(result).toEqualTypeOf<number>();
+          // @ts-expect-error The result is a number.
+          result.toUpperCase();
+        },
+      },
+    });
+    expectTypeOf<ResultOf<typeof form>>().toEqualTypeOf<number>();
+    expectTypeOf(form.resolve().onSubmit).toEqualTypeOf<
+      ((values: { name: string }, ctx: SubmitContext<{ name: string }, undefined>) => Promise<number>) | undefined
+    >();
+    expectTypeOf(form.resolve().audit).toEqualTypeOf<AuditConfig<number>>();
+  });
+
+  it("can have one in a config callback", () => {
+    const form = define((props: UserProps) => ({
+      defaultValues: { name: props.id },
+      summary: (values, given) => values.name + given.id,
+      onSubmit: async (values) => values.name.length,
+      audit: { label: "names", log: (result) => expectTypeOf(result).toEqualTypeOf<number>() },
+    }));
+    expectTypeOf<ResultOf<typeof form>>().toEqualTypeOf<number>();
+  });
+
+  it("still checks the callbacks on both sides of onSubmit", () => {
+    define({
+      defaultValues: { name: "" },
+      // @ts-expect-error summary returns a string.
+      summary: (values) => values.name.length,
+      onSubmit: async (values) => values.name.length,
+      audit: { label: "names" },
+    });
+    define({
+      defaultValues: { name: "" },
+      summary: (values) => values.name,
+      onSubmit: async () => 1,
+      // @ts-expect-error log takes the awaited result.
+      audit: { label: "names", log: (_result: string) => {} },
+    });
+  });
+
+  it("doesn't include one with a conditional type on the result, or one that takes every type", () => {
+    const defineBoth = pipe(defineForm, configOption<Conditional>("after"), configOption<Whole>("whole"));
+    const text = defineBoth({ defaultValues: 1, onSubmit: async () => "" }).resolve();
+    expectTypeOf(text.after).toEqualTypeOf<((result: string) => void) | undefined>();
+    expectTypeOf<Parameters<NonNullable<typeof text.whole>>[0]["result"]>().toEqualTypeOf<string>();
+    const count = defineBoth({ defaultValues: 1, onSubmit: async () => 1 }).resolve();
+    expectTypeOf(count.after).toEqualTypeOf<((other: "other") => void) | undefined>();
+  });
+});
+
 describe("invalid option values", () => {
   it("needs onSubmit before a callback that reads its result", () => {
     define({

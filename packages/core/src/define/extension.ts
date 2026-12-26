@@ -32,13 +32,37 @@ type ForForm<Options extends ConfigOption, Input, Output, Props, Result> = Optio
 };
 
 /**
+ * The options whose type depends on the form's result. An option doesn't when
+ * its type is identical for two results. Those are type parameters, so a
+ * conditional type that reads the result counts too.
+ *
+ * Both sides are written out because TypeScript compares two uses of one alias
+ * by their arguments, which makes different results look the same.
+ */
+type ResultKeys<Options extends ConfigOption> = {
+  [Key in OptionKeys<Options>]: (<T>() => T extends (<I, O, P, A, _B>() => ForForm<Options, I, O, P, A>[Key]) ? 1 : 2) extends <
+    T,
+  >() => T extends (<I, O, P, _A, B>() => ForForm<Options, I, O, P, B>[Key]) ? 1 : 2
+    ? never
+    : Key;
+}[OptionKeys<Options>];
+
+/**
  * What the options in `Options` add to one form's config. `NoInfer` keeps
  * `defaultValues` and `onSubmit` the only places the form's types come from.
+ *
+ * An option gets the result only if it reads it. TypeScript settles every type
+ * in `this["~form"]` when it types an option's callback, so otherwise any
+ * callback before `onSubmit` would settle the result as undefined.
  */
 export type OptionsFor<Options extends ConfigOption, Input, Output, Props, Result> = Pick<
   ForForm<Options, NoInfer<Input>, NoInfer<Output>, NoInfer<Props>, NoInfer<Result>>,
-  OptionKeys<Options>
->;
+  ResultKeys<Options>
+> &
+  Pick<
+    ForForm<Options, NoInfer<Input>, NoInfer<Output>, NoInfer<Props>, unknown>,
+    Exclude<OptionKeys<Options>, ResultKeys<Options>>
+  >;
 
 /** A definition whose instances also carry their custom options. */
 export interface ExtendedDefinition<Options extends ConfigOption, Input, Output, Props, Result>
