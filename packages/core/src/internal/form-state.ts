@@ -11,6 +11,9 @@ export type FormKey<V> = keyof V & string;
 /** The top-level fields a flag is on for. A field that is missing is off. */
 export type FormFlags<V> = { readonly [K in FormKey<V>]?: true };
 
+/** The top-level fields that have errors. A list is never empty. */
+export type FormErrors<V, E = FormError> = { readonly [K in FormKey<V>]?: readonly E[] };
+
 /**
  * Everything the form state holds, as one immutable value. A member keeps its
  * identity until its own contents change, so `===` tells whether it did.
@@ -23,8 +26,10 @@ export interface FormStateSnapshot<V, E = FormError> {
   /** The fields whose value differs from the baseline. */
   readonly dirty: FormFlags<V>;
   readonly touched: FormFlags<V>;
-  /** The errors of each field that has any. */
-  readonly errors: { readonly [K in FormKey<V>]?: readonly E[] };
+  /** The errors of each field that has any, its validation issues first and then its user errors. */
+  readonly errors: FormErrors<V, E>;
+  /** The validation issues alone. Each list is also the start of the field's list in `errors`. */
+  readonly issues: FormErrors<V, E>;
 }
 
 /**
@@ -35,25 +40,31 @@ export interface FormStateSnapshot<V, E = FormError> {
 export interface FormState<V, E = FormError> extends Pick<TransactionState<FormStateSnapshot<V, E>>, "get" | "run" | "subscribe"> {
   /**
    * Replaces one field's value. A user edit, the default, also clears the
-   * field's errors. Does nothing when the value is the same by `Object.is`.
+   * field's user errors. Does nothing when the value is the same by `Object.is`.
    */
   setValue<K extends FormKey<V>>(this: void, key: K, value: V[K], options?: WriteOptions): void;
   setTouched(this: void, key: FormKey<V>, touched?: boolean): void;
-  /** Replaces one field's errors. An empty list clears them. */
+  /** Replaces one field's user errors. An empty list clears them. Validation issues stay. */
   setErrors(this: void, key: FormKey<V>, errors: readonly E[]): void;
   /**
    * Goes back to the baseline, or to the value the form started with, or to
    * new `values`. The result is the new baseline, and every flag and error is cleared.
    */
   reset(this: void, options?: FormResetOptions<V>): void;
+  /**
+   * Replaces whole members of the snapshot in one commit and checks nothing.
+   * Only for internal functions such as `setIssues`, which stay apart so that
+   * a form that doesn't use them doesn't ship them.
+   */
+  update(this: void, change: Partial<FormStateSnapshot<V, E>>): void;
 }
 
 /** `FormStateSnapshot` without its key types, which the public type of `createFormState` checks. */
 type Loose = Readonly<Record<keyof FormStateSnapshot<never>, object>>;
 
-const members = ["values", "baseline", "dirty", "touched", "errors"] as const;
+const members = ["values", "baseline", "dirty", "touched", "errors", "issues"] as const;
 
-const pristine = (values: object): Loose => ({ values, baseline: values, dirty: {}, touched: {}, errors: {} });
+const pristine = (values: object): Loose => ({ values, baseline: values, dirty: {}, touched: {}, errors: {}, issues: {} });
 
 /** `record` with `value` at `key`, or without `key` when `value` is undefined. A copy unless nothing changes. */
 function put(record: object, key: string, value: unknown): object {
@@ -63,13 +74,23 @@ function put(record: object, key: string, value: unknown): object {
   return next;
 }
 
+/** The list at `key` of an `errors` or `issues` record. Empty when there is none. */
+export function listAt(record: object, key: string): readonly unknown[] {
+  // Only lists are ever put in these two records.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  return (own(record, key) ?? []) as readonly unknown[];
+}
+
+/** `record` with `list` at `key`, or without `key` when the list is empty. */
+export const putList = (record: object, key: string, list: readonly unknown[]): object => put(record, key, list.length > 0 ? list : undefined);
+
 const sameList = (a: unknown, b: unknown): boolean => Array.isArray(a) && Array.isArray(b) && sameEntries(a, b);
 
 /** `next` with each member that has the contents of `old`'s replaced by it, or `old` itself when all do. */
 function settle(next: Loose, old: Loose): Loose {
   const settled: Record<keyof Loose, object> = { ...next };
   for (const member of members) {
-    if (sameEntries(next[member], old[member], member === "errors" ? sameList : Object.is)) settled[member] = old[member];
+    if (sameEntries(next[member], old[member], member === "errors" || member === "issues" ? sameList : Object.is)) settled[member] = old[member];
   }
   return sameEntries(settled, old) ? old : settled;
 }
@@ -94,6 +115,7 @@ export function createFormState<V extends object, E = FormError>(
   };
 
   const form = {
+    update,
     get: state.get,
     subscribe: state.subscribe,
     run: <T>(fn: () => T): T =>
@@ -105,20 +127,21 @@ export function createFormState<V extends object, E = FormError>(
         return result;
       }),
     setValue(key: string, value: unknown, options?: WriteOptions) {
-      const { values, baseline, dirty, errors } = state.get();
+      const { values, baseline, dirty, errors, issues } = state.get();
       if (Object.is(own(values, key), value)) return;
       update({
         // Not `put`, since a field set to undefined keeps its key.
         values: { ...values, [key]: value },
         dirty: put(dirty, key, equals(value, own(baseline, key)) ? undefined : true),
-        errors: options?.edited === false ? errors : put(errors, key, undefined),
+        errors: options?.edited === false ? errors : put(errors, key, own(issues, key)),
       });
     },
     setTouched(key: string, touched = true) {
       update({ touched: put(state.get().touched, key, touched || undefined) });
     },
-    setErrors(key: string, errors: readonly E[]) {
-      update({ errors: put(state.get().errors, key, errors.length > 0 ? [...errors] : undefined) });
+    setErrors(key: string, user: readonly E[]) {
+      const { errors, issues } = state.get();
+      update({ errors: putList(errors, key, [...listAt(issues, key), ...user]) });
     },
     reset(options?: FormResetOptions<V>) {
       update(pristine(options?.values ?? (options?.to === "initial" ? initial : state.get().baseline)));

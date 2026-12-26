@@ -10,7 +10,7 @@ export interface FieldState<T, E = FormError> {
   /** True when the value differs from the baseline. */
   readonly dirty: boolean;
   readonly touched: boolean;
-  /** Empty when the field has no errors. */
+  /** Validation issues first, then user errors. Empty when the field has neither. */
   readonly errors: readonly E[];
 }
 
