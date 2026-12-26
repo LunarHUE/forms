@@ -56,7 +56,7 @@ it("types the output of exactly the fields in scope", () => {
   void validateFieldset(fields, { name: "" }, { keys: ["name"] });
 });
 
-it("makes a key optional when it may not be in scope", () => {
+it("makes a key optional when it may not be in scope", async () => {
   expectTypeOf<ScopedOutput<typeof fields, typeof list>>().toEqualTypeOf<{ name?: string; event?: { due: Date } }>();
   expectTypeOf(validateFieldset(fields, values, { keys: ["rows", either] })).toEqualTypeOf<
     Settled<{ rows: { due: Date }[]; name?: string; event?: { due: Date } }>
@@ -64,7 +64,8 @@ it("makes a key optional when it may not be in scope", () => {
   expectTypeOf<ScopedOutput<typeof fields, typeof step>>().toEqualTypeOf<
     { name: string; token?: string } | { event: { due: Date }; rows: { due: Date }[] }
   >();
-  expectTypeOf<keyof ScopedOutput<typeof fields, []>>().toBeNever();
+  const empty = await validateFieldset(fields, values, { keys: [] });
+  if (empty.status === "valid") expectTypeOf<keyof typeof empty.output>().toBeNever();
 });
 
 it("types the timing by the fieldset", async () => {
