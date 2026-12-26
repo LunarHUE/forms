@@ -3,6 +3,8 @@ import type { Fieldset, FieldsetInput, FieldsetOutput } from "./fieldset.js";
 
 /** An array field whose rows all have the fields of `row`. It is edited as an array of their inputs and submits their outputs. */
 export interface EachField<T extends Fieldset = Fieldset> extends DefaultField<FieldsetInput<T>[], FieldsetOutput<T>[]> {
+  /** Tells the rows' declaration from metadata that a step named `row`. */
+  readonly "~each": true;
   /** The row's fields as they were given. `fieldsetDefaults(members.row)` makes the values of a new row. */
   readonly row: T;
   // A method, so that a step for any `EachField` takes one with a narrower row.
@@ -27,8 +29,8 @@ export interface EachOptions<T extends Fieldset> {
  * form ask for one. Rows given as `defaultValues` must be complete. Every form
  * shares the empty array. It is frozen, so changing it in place throws.
  *
- * This only declares the rows. Nothing runs the checks and schemas inside `row`
- * or calls `keyOf` yet.
+ * This only declares the rows. `validateFieldset` runs the checks and schemas
+ * inside `row`. Nothing calls `keyOf` yet.
  *
  * ```ts
  * const member = { id: field(""), email: field("", validate(required)), role: field(validate(knownRole)) };
@@ -44,5 +46,5 @@ export function each<T extends Fieldset>(rowFields: T, options: EachOptions<NoIn
   // A getter that made a new array would turn into one shared array when a step spreads the field.
   Object.freeze(defaultValue);
   const { keyOf } = options;
-  return { "~field": true, checks: [], defaultValue, row: rowFields, ...(keyOf && { keyOf }) };
+  return { "~field": true, "~each": true, checks: [], defaultValue, row: rowFields, ...(keyOf && { keyOf }) };
 }
