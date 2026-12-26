@@ -13,10 +13,14 @@ import type { ConfigOption } from "./extension.js";
 import { mount, type Mounted } from "./mount.js";
 import type { SubmissionDefinition, SubmissionWiring } from "./with-submission.js";
 
-/** The form's current or last submission. A cancelled one is shown as idle. */
+/**
+ * The form's current or last submission. A cancelled one is shown as idle.
+ * While `submitting`, `intent` is the pending attempt's, so a page can tell
+ * which button started it. An ordinary form's is undefined.
+ */
 export type SubmitStatus<Result, Intent = undefined> =
   | { readonly status: "idle" }
-  | { readonly status: "submitting" }
+  | { readonly status: "submitting"; readonly intent: Intent }
   | Settlement<Intent, Result>;
 
 /**
