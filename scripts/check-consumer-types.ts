@@ -28,7 +28,7 @@ interface Consumer {
   readonly links: Readonly<Record<string, string>>;
 }
 
-const plugins = (adapter: string, hook: string) => `
+const plugins = (adapter: string, hook: string, fieldHook: string) => `
 import {
   configOption,
   createForms,
@@ -36,6 +36,7 @@ import {
   defineField,
   field,
   ${hook},
+  ${fieldHook},
   withFields,
   type ConfigOption,
   type FieldApi,
@@ -82,6 +83,7 @@ export const useContact = () => ${hook}(contact);
 export const useStreet = () => useContact().field("address");
 export const readContact = () => useContact().get();
 export const readStreet = () => useStreet().get();
+export const useStreetState = () => ${fieldHook}(useStreet());
 export const submitProfile = () => ${hook}(profile).submit();
 `;
 
@@ -166,8 +168,8 @@ const react = { ...ours("react"), react: "packages/react/node_modules/react", "@
 const solid = { ...ours("solid"), "solid-js": "packages/solid/node_modules/solid-js", "@solidjs/web": "packages/solid/node_modules/@solidjs/web" };
 
 const consumers: readonly Consumer[] = [
-  { name: "react", source: plugins("react", "useForm"), links: react },
-  { name: "solid", source: plugins("solid", "createForm"), links: solid },
+  { name: "react", source: plugins("react", "useForm", "useFieldState"), links: react },
+  { name: "solid", source: plugins("solid", "createForm", "createFieldState"), links: solid },
   { name: "react/mini", source: reactMini, links: react },
   {
     name: "react + schema + bind",
