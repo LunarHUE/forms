@@ -57,9 +57,11 @@ function createConnection() {
       if (!next) break;
       try {
         if (extra) {
-          // Set first, so one that throws isn't called again.
-          extra.running = false;
+          // Cleared first, so one that throws isn't called again, and a
+          // disconnected form doesn't hold on to what it released.
           const { stop } = extra;
+          extra.running = false;
+          delete extra.stop;
           stop?.();
         } else {
           const { start } = next;
