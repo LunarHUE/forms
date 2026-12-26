@@ -1,12 +1,18 @@
 /** Carries a plan's types. Never set at runtime. */
 declare const types: unique symbol;
 
+/**
+ * Registers a function that releases what a setup acquired. The owner of the
+ * form instance runs it once, when it disposes the instance or a setup throws.
+ */
+export type OnCleanup = (cleanup: () => void) => void;
+
 /** One feature in a plan. The plan holds what to run, never what a run returned. */
 export interface PlannedFeature {
   readonly name: string;
   readonly requires: readonly string[];
   /** Makes the feature's API for one form instance. */
-  readonly setup: (form: object) => unknown;
+  readonly setup: (form: object, onCleanup: OnCleanup) => unknown;
 }
 
 /**
@@ -57,22 +63,30 @@ export function addFeature<Form extends object, Features extends object>(
   });
 }
 
+const refuseCleanup: OnCleanup = () => {
+  throw new Error("This form can't run feature cleanups, because nothing disposes it.");
+};
+
 /**
  * Runs each feature's setup for `form`, in order, and puts what it returns at
  * `form[name]`. Call it once for each new form instance. Every name is checked
  * before the first setup runs. If a setup throws, the features before it stay
  * on `form`, so discard that instance.
+ *
+ * A caller that disposes the form passes `onCleanup` and runs what it collects,
+ * also when this throws. Without it, a setup that registers a cleanup throws.
  */
 export function installFeatures<Form extends object, Features extends object>(
   plan: FeaturePlan<Form, Features>,
   form: Form,
+  onCleanup: OnCleanup = refuseCleanup,
 ): Form & Features {
   for (const { name } of plan.features) {
     if (name in form) throw new Error(`Feature "${name}" would replace a member of the form.`);
   }
   for (const { name, setup } of plan.features) {
     // Not writable, so nothing swaps the API that later features hold.
-    Object.defineProperty(form, name, { value: setup(form), enumerable: true });
+    Object.defineProperty(form, name, { value: setup(form, onCleanup), enumerable: true });
   }
   // The loop above defined every key of `Features`.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion

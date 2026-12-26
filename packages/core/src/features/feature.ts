@@ -1,4 +1,4 @@
-import { addFeature, type BuiltInName, type FeaturePlan } from "./plan.js";
+import { addFeature, type BuiltInName, type FeaturePlan, type OnCleanup } from "./plan.js";
 
 /** What a feature's setup gets. `Needed` has the API it needs from each feature in `requires`. */
 // The empty default says a feature needs no others.
@@ -6,6 +6,14 @@ import { addFeature, type BuiltInName, type FeaturePlan } from "./plan.js";
 export interface FeatureContext<Needed extends object = {}> {
   /** The form instance, typed with only what this feature requires. */
   readonly form: Readonly<Needed>;
+  /**
+   * Registers a function to run once when the form is disposed, or when this
+   * setup or a later one throws. The last one registered runs first, so the
+   * features this one requires are still in place. Register each resource as
+   * soon as it is acquired. Throws once disposal has started, and on a form
+   * that nothing disposes.
+   */
+  readonly onCleanup: OnCleanup;
 }
 
 /** The type a value can't have, so the compiler prints `Message` where a feature doesn't fit. */
@@ -101,6 +109,6 @@ export function feature<
         requires,
         // The step's type checked that the plan has `Needed`, and the plan installs in order.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        setup: (form) => setup({ form: form as Readonly<Needed> }, ...args),
+        setup: (form, onCleanup) => setup({ form: form as Readonly<Needed>, onCleanup }, ...args),
       });
 }
