@@ -21,10 +21,26 @@ export type FieldsetInput<T> = {
   -readonly [K in keyof T]: T[K] extends Field<unknown> ? FieldInput<T[K]> : FieldsetInput<T[K]>;
 };
 
-/** The values a fieldset's fields submit. `unknown` for a field that leaves its output to a schema. */
-export type FieldsetOutput<T> = {
-  -readonly [K in keyof T]: T[K] extends Field<unknown> ? FieldOutput<T[K]> : FieldsetOutput<T[K]>;
-};
+/** One field's or group's output. Each member of a union has its own, so a loose `Fieldset` submits unknown values. */
+type NodeOutput<T> = T extends Field<unknown> ? FieldOutput<T> : FieldsetOutput<T>;
+
+/** The output with every field submitted. */
+type FullOutput<T> = { -readonly [K in keyof T]: NodeOutput<T[K]> };
+
+/** The names of the fields with a `submitWhen` step, including a union that keeps such a member. */
+type ConditionalName<T> = {
+  [K in keyof T]-?: [Extract<T[K], { readonly "~submitWhen": unknown }>] extends [never] ? never : K;
+}[keyof T];
+
+/** Makes the keys in `Name` optional and writes the result as one object type. */
+type Omittable<T, Name extends keyof T> = Flat<Omit<T, Name> & Partial<Pick<T, Name>>>;
+type Flat<T> = { [K in keyof T]: T[K] };
+
+/**
+ * The values a fieldset's fields submit. `unknown` for a field that leaves its
+ * output to a schema. A field with a `submitWhen` step has an optional key.
+ */
+export type FieldsetOutput<T> = [ConditionalName<T>] extends [never] ? FullOutput<T> : Omittable<FullOutput<T>, ConditionalName<T>>;
 
 /** The names in `T` that are, or contain, a field without its own default. Never for a complete fieldset. */
 type MissingDefault<T> = {

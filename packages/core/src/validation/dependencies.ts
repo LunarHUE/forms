@@ -40,7 +40,7 @@ type CheckDependencies<S, Values> = {
 type AnyKey<T> = T extends unknown ? keyof T : never;
 
 /** `unknown` when `Name` has every key of `Values`. */
-type CheckNames<Values, Name> = [Exclude<AnyKey<Values>, Name>] extends [never]
+export type CheckNames<Values, Name> = [Exclude<AnyKey<Values>, Name>] extends [never]
   ? unknown
   : FieldError<`The check reads "${Exclude<AnyKey<Values>, Name> & (string | number)}", so name it too.`>;
 

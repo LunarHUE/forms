@@ -1,6 +1,6 @@
 import type { FormError } from "../errors.js";
 import type { EachField } from "../fields/each.js";
-import type { Field, FieldError } from "../fields/field.js";
+import type { Field, FieldCondition, FieldError } from "../fields/field.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
 import { parseField, type SchemaField } from "../fields/schema.js";
 import { own } from "../internal/equality.js";
@@ -85,6 +85,11 @@ const isSchemaField = (field: Field<unknown>): field is SchemaField => {
   return (isObject(schema) || typeof schema === "function") && "~standard" in schema;
 };
 
+const holds = (conditions: readonly FieldCondition[] = [], value: unknown, siblings: object): boolean =>
+  // Each condition takes the field's input and its siblings, which `FieldCondition` can't say.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  conditions.every((test) => (test as (value: unknown, values: object) => boolean)(value, siblings));
+
 /**
  * Validates `values` against every field of a nested fieldset and makes the
  * output to submit. A field's checks and then its schema get the value as it
@@ -97,6 +102,11 @@ const isSchemaField = (field: Field<unknown>): field is SchemaField => {
  * An `each` field's own checks run once on the whole array and come before its
  * rows. Every row is then validated like a nested fieldset, with its index in
  * the path.
+ *
+ * A field whose `submitWhen` is false has no key in the output but is still
+ * validated. A false `validateWhen` skips the field's checks and those in its
+ * rows. The schema runs unless both are false, since the output needs it.
+ * A condition that throws is a failure, and nothing else of its field runs.
  *
  * Fields start in the order they are declared, without waiting for the
  * asynchronous schemas before them. Issues and failures come in that order
@@ -134,9 +144,9 @@ export function validateFieldset<T extends Fieldset>(
     return entry;
   };
 
-  const start = (field: Field<unknown>, value: unknown, siblings: object, path: FieldsetPath): Entry => {
+  const start = (field: Field<unknown>, value: unknown, siblings: object, path: FieldsetPath, checks: boolean): Entry => {
     const entry = add(value);
-    for (const failure of checkField(field, value, siblings)) {
+    for (const failure of checks ? checkField(field, value, siblings) : []) {
       if (failure.source === "thrown") entry.failures.push({ path, cause: failure.cause });
       else entry.issues.push({ source: "returned", path, error: failure.error });
     }
@@ -174,38 +184,70 @@ export function validateFieldset<T extends Fieldset>(
     return () => undefined;
   };
 
-  /** Starts one field or group and returns what reads its output once everything has settled. */
-  const visit = (node: Field<unknown> | Fieldset, value: unknown, siblings: object, path: FieldsetPath): (() => unknown) => {
-    if (!isField(node)) return walk(node, value, path);
+  /**
+   * Starts one field or group and returns what reads its output once everything
+   * has settled, or undefined to leave the key out. `checks` is false inside an
+   * `each` field whose `validateWhen` is.
+   */
+  const visit = (
+    node: Field<unknown> | Fieldset,
+    value: unknown,
+    siblings: object,
+    path: FieldsetPath,
+    checks: boolean,
+  ): (() => unknown) | undefined => {
+    if (!isField(node)) return walk(node, value, path, checks);
+    let submits: boolean;
+    try {
+      submits = holds(node["~submitWhen"], value, siblings);
+      checks &&= holds(node["~validateWhen"], value, siblings);
+    } catch (cause) {
+      add(undefined).failures.push({ path, cause });
+      return undefined;
+    }
+    // A condition may have aborted.
+    if (aborted() || (!submits && !checks)) return undefined;
+    const read = visitField(node, value, siblings, path, checks);
+    return submits ? read : undefined;
+  };
+
+  const visitField = (
+    node: Field<unknown>,
+    value: unknown,
+    siblings: object,
+    path: FieldsetPath,
+    checks: boolean,
+  ): (() => unknown) => {
     if (!isEachField(node)) {
-      const entry = start(node, value, siblings, path);
+      const entry = start(node, value, siblings, path, checks);
       return () => entry.output;
     }
     if (!Array.isArray(value)) return misshapen(path, "an array of rows");
     const rows: readonly unknown[] = value;
-    start(node, rows, siblings, path);
+    start(node, rows, siblings, path, checks);
     const readers: (() => unknown)[] = [];
     // `entries` also visits a hole, which `map` would skip.
     for (const [index, row] of rows.entries()) {
       if (aborted()) break;
-      readers.push(walk(node.row, row, [...path, index]));
+      readers.push(walk(node.row, row, [...path, index], checks));
     }
     return () => readers.map((read) => read());
   };
 
   /** Does the same for all the fields of `node`. */
-  const walk = (node: Fieldset, held: unknown, path: FieldsetPath): (() => unknown) => {
+  const walk = (node: Fieldset, held: unknown, path: FieldsetPath, checks: boolean): (() => unknown) => {
     if (!isObject(held)) return misshapen(path, "an object of values");
     const readers: (readonly [string, () => unknown])[] = [];
     for (const [key, child] of Object.entries(node)) {
       if (aborted()) break;
-      readers.push([key, visit(child, own(held, key), held, [...path, key])]);
+      const read = visit(child, own(held, key), held, [...path, key], checks);
+      if (read) readers.push([key, read]);
     }
     // `fromEntries` defines each key, so a field named `__proto__` can't change the prototype.
     return () => Object.fromEntries(readers.map(([key, read]) => [key, read()]));
   };
 
-  const read = walk(fieldset, values, []);
+  const read = walk(fieldset, values, [], true);
   const finish = (): FieldsetResult<FieldsetOutput<T>> => {
     if (aborted()) return { status: "cancelled" };
     const issues = entries.flatMap((entry) => entry.issues);
