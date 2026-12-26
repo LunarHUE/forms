@@ -37,6 +37,8 @@ export interface BaselineRows<T> {
  * - An edit leaves the baseline and its rows alone.
  * - After a reset, or a rebase that took the whole incoming array, both have
  *   the current rows.
+ * - When the baseline becomes earlier values of the form, the very object, it
+ *   has the rows the array had then. `baselineOnSubmit` does that.
  * - When the current array is kept instead, the baseline's rows stay with
  *   their items, matched as in `compare`.
  *
@@ -106,6 +108,9 @@ export function createBaselineRows<V extends object, E, K extends ArrayKey<V>>(
     return list;
   };
 
+  // The current array's list by the values it was in.
+  let earlier = new WeakMap<object, RowList<T>>([[form.get().values, currentOf(form.get())]]);
+
   // The list of the last commit.
   let settled = listOf(form.get());
   let disposed = false;
@@ -113,13 +118,15 @@ export function createBaselineRows<V extends object, E, K extends ArrayKey<V>>(
   // After the hook of the array's own rows, which has the current list ready.
   const release = form.beforeWrite((next, before) => {
     const [items, current, last] = [itemsOf(next), currentOf(next), listOf(before)];
+    earlier.set(next.values, current);
+    const sent = next.baseline === before.baseline ? undefined : earlier.get(next.baseline);
     // A reset, or a rebase that took the array. An edit can also put back the
     // baseline's array, but its rows then only match by index without `keyOf`,
     // so the baseline's own rows still tell that the user had moved one.
     const together = current.items === items && (next.values === next.baseline || items !== settled.items);
     // A transaction that ends on the array it started with changed no rows.
     const known = [last, settled].find((list) => list.items === items);
-    lists.set(next, together ? current : (known ?? match(last, current, items, false)));
+    lists.set(next, sent ?? (together ? current : (known ?? match(last, current, items, false))));
   });
   const stop = form.subscribe((snapshot) => { settled = listOf(snapshot); });
 
@@ -136,6 +143,7 @@ export function createBaselineRows<V extends object, E, K extends ArrayKey<V>>(
       stop();
       settled = none;
       lists = new WeakMap();
+      earlier = new WeakMap();
     },
   };
 }

@@ -301,6 +301,32 @@ for (const provider of [undefined, "ownJournal(), ownConnection()", "journal(), 
   assert.ok(!has("submission/quiet-saves") && !has("submission/engine"), `${provider} build, engines of autosave`);
 }
 
+// `baselineOnSubmit` works beside history, rebase, rows and autosave but brings none of them. Another feature of its name keeps it out.
+for (const selected of [undefined, "original", "replacement"]) {
+  const { code, modules } = await bundle("baseline-on-submit", `
+    import { mountForm } from "../packages/core/dist/esm/define/headless.js";
+    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
+    import { autosave } from "../packages/core/dist/esm/features/autosave.js";
+    import { baselineOnSubmit } from "../packages/core/dist/esm/features/baseline-on-submit.js";
+    import { feature } from "../packages/core/dist/esm/features/feature.js";
+    import { history } from "../packages/core/dist/esm/features/history.js";
+    import { journal } from "../packages/core/dist/esm/features/journal.js";
+    import { rebase } from "../packages/core/dist/esm/features/rebase.js";
+    import { quietSaves } from "../packages/core/dist/esm/submission/quiet-saves.js";
+
+    const original = baselineOnSubmit;
+    const replacement = /* @__PURE__ */ feature({ name: "baselineOnSubmit", setup: () => globalThis.replacementBaseline() });
+    export const mount = options => mountForm({
+      ...options,
+      ${selected ? `features: (plan, form, update) => pipe(plan, ${selected}(form, update)),` : ""}
+    });
+  `);
+  assert.equal(modules.some((id) => id.endsWith("/features/baseline-on-submit.js")), selected === "original", `${selected} build, baselineOnSubmit`);
+  assert.equal(code.includes("replacementBaseline"), selected === "replacement", `${selected} build, replacement baselineOnSubmit`);
+  const others = /\/(features\/(autosave|connection|history|journal|persist|rebase|rebase-plan)|fields\/[\w-]*rows|submission\/[\w-]+)\.js$/;
+  assert.deepEqual(modules.filter((id) => others.test(id)), [], `${selected} build, other modules`);
+}
+
 async function bundle(name, source) {
   const input = join(import.meta.dir, `${name}-consumer.js`);
   const result = await build({
