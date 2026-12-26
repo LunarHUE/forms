@@ -34,6 +34,42 @@ interface MountDefinition<Input, Output, Props, Result, Resolved> {
   readonly resolve: (...args: ResolveArgs<Props>) => Resolved & ResolvedDefinition<Input, Output, Props, Result>;
 }
 
+/** What one instance's features and form have to release. `createCleanups` makes it. */
+export interface Cleanups {
+  /** Throws once `dispose` was called. */
+  readonly add: OnCleanup;
+  /** Calls `cancel` and then every cleanup, last registered first. A throw doesn't stop the rest. Once all have run, the first error is thrown. */
+  readonly dispose: (this: void, cancel: () => void) => void;
+}
+
+/** Makes the `cleanups` of one instance. It is apart so that a form that can't have features doesn't ship it. */
+export function createCleanups(): Cleanups {
+  let disposed = false;
+  // Made by the first registration, so features without cleanups cost no array.
+  let cleanups: (() => void)[] | undefined;
+  return {
+    add(cleanup) {
+      if (disposed) throw new Error("A feature can't register a cleanup after its form is disposed.");
+      (cleanups ??= []).push(cleanup);
+    },
+    dispose(cancel) {
+      disposed = true;
+      const errors: unknown[] = [];
+      const attempt = (fn: () => void) => {
+        try {
+          fn();
+        } catch (caught) {
+          errors.push(caught);
+        }
+      };
+      // Before the cleanups, so features still work when the cancellation is published.
+      attempt(cancel);
+      for (let cleanup = cleanups?.pop(); cleanup; cleanup = cleanups?.pop()) attempt(cleanup);
+      if (errors.length > 0) throw errors[0];
+    },
+  };
+}
+
 /** What `mountInstance` takes. */
 export interface InstanceOptions<
   Input,
@@ -61,8 +97,10 @@ export interface InstanceOptions<
     readonly store: Store;
     readonly hooks: MountHooks<Input, Output, Awaited<Result>, Intent, Errors, Placed>;
   };
-  /** Makes the whole form. What it registers with `onCleanup` runs when the instance is disposed, last registered first. */
-  readonly createForm: (store: Store, submission: Submission<Intent, Awaited<Result>>, onCleanup: OnCleanup) => Form;
+  /** Makes the whole form. */
+  readonly createForm: (store: Store, submission: Submission<Intent, Awaited<Result>>) => Form;
+  /** Runs when the instance is disposed or `createForm` throws. Make a new one for each instance. */
+  readonly cleanups?: Cleanups | undefined;
 }
 
 export interface MountOptions<
@@ -77,7 +115,7 @@ export interface MountOptions<
   Errors,
   Placed,
   Resolved extends ResolvedDefinition<Input, Output, Props, Result> = ResolvedDefinition<Input, Output, Props, Result>,
-> extends Omit<InstanceOptions<Input, Output, Props, Result, Form, Store, Intent, Errors, Placed, Resolved>, "createForm"> {
+> extends Omit<InstanceOptions<Input, Output, Props, Result, Form, Store, Intent, Errors, Placed, Resolved>, "createForm" | "cleanups"> {
   /**
    * A function makes the plan for each new form, so that features can be given
    * that form. What it registers with `onCleanup` runs after their cleanups.
@@ -122,12 +160,14 @@ export function mount<
   { features, createForm, ...options }: MountOptions<Input, Output, Props, Result, Form, Features, Store, Intent, Errors, Placed, Resolved>,
   ...props: ResolveArgs<Props>
 ): Mounted<Form & Features, Intent, Awaited<Result>> {
+  const cleanups = createCleanups();
   return mountInstance(
     {
       ...options,
-      createForm(store: Store, submission, onCleanup) {
+      cleanups,
+      createForm(store: Store, submission) {
         const made = createForm(store, submission);
-        return installPlan(typeof features === "function" ? features(made, onCleanup) : features, made, onCleanup);
+        return installPlan(typeof features === "function" ? features(made, cleanups.add) : features, made, cleanups.add);
       },
     },
     ...props,
@@ -170,12 +210,6 @@ export function mountInstance<
   });
 
   let disposed = false;
-  // Made by the first registration, so features without cleanups cost no array.
-  let cleanups: (() => void)[] | undefined;
-  const onCleanup: OnCleanup = (cleanup) => {
-    if (disposed) throw new Error("A feature can't register a cleanup after its form is disposed.");
-    (cleanups ??= []).push(cleanup);
-  };
   const submission: Submission<Intent, Settled> = {
     submit: (intent) => (disposed ? Promise.resolve({ status: "cancelled", intent }) : engine.submit(intent)),
     cancel: () => engine.cancel(),
@@ -184,22 +218,12 @@ export function mountInstance<
     if (disposed) return;
     // Set first, because cancelling notifies listeners and one of them may submit.
     disposed = true;
-    const errors: unknown[] = [];
-    const attempt = (fn: () => void) => {
-      try {
-        fn();
-      } catch (caught) {
-        errors.push(caught);
-      }
-    };
-    // Before the cleanups, so features still work when the cancellation is published.
-    attempt(() => engine.cancel());
-    for (let cleanup = cleanups?.pop(); cleanup; cleanup = cleanups?.pop()) attempt(cleanup);
-    if (errors.length > 0) throw errors[0];
+    if (options.cleanups) options.cleanups.dispose(submission.cancel);
+    else submission.cancel();
   };
 
   try {
-    return { form: options.createForm(store, submission, onCleanup), submission, dispose };
+    return { form: options.createForm(store, submission), submission, dispose };
   } catch (error) {
     // An earlier setup may have started a submission or registered a cleanup.
     try {
