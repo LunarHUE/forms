@@ -119,5 +119,8 @@ test.each(newDirs)("keeps %s off 0.2 modules and packages", (dir) => {
   const local = ["store.js", "store/core.js", "mini/store.js", "mini/index.js", "plugin.js", "plugins.js", "plugins/dirty.js", "index.js"];
   const packages = ["react", "solid-js", "preact", "valibot", "zod", "@lunarhue/forms-react", "@lunarhue/forms-schema/zod", "@lunarhue/forms-core"];
   const code = [...local.map((file) => `../${file}`), ...packages].map((path) => `import "${path}";`).join("\n");
-  expect(checkFixture(dir, code, newForbids).violations.toSorted()).toEqual([...local, ...packages].map((path) => `${dir}/a.js -> ${path}`).toSorted());
+  const actual = checkFixture(dir, code, newForbids).violations;
+  const expected = [...local, ...packages].map((path) => `${dir}/a.js -> ${path}`);
+  expect(actual).toHaveLength(expected.length);
+  expect(actual).toEqual(expect.arrayContaining(expected));
 });
