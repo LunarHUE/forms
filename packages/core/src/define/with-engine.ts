@@ -5,7 +5,8 @@ import { type MountHeadlessOptions, mountHeadless } from "./headless.js";
 
 /** What `withValidation` puts in a resolved config. */
 export interface ValidationHooks<V extends object> {
-  readonly "~validation": Required<Pick<MountHeadlessOptions<V, V, unknown, unknown, object>, "check" | "wrapState">>;
+  readonly "~validation": Required<Pick<MountHeadlessOptions<V, V, unknown, unknown, object>, "check" | "wrapState">> &
+    Partial<Pick<MountHeadlessOptions<V, V, unknown, unknown, object>, "finish">>;
 }
 
 /** Mounts a resolved config with `engine`, which `disconnect` turns off and `connect` turns on again. */

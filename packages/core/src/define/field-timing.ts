@@ -42,11 +42,19 @@ export interface FieldTimingConnection<F extends Fieldset> {
   readonly startSubmit: StartSubmit;
   /** The timing's `cancel`, for an adapter that can stop a form and start it again. Only for a form whose state went through `wrapState`. */
   readonly cancel: () => void;
+  /**
+   * With true it also calls `cancel`. Until it is called with false, writes and blurs
+   * don't check and `validate` returns `cancelled`, as after `dispose`. First checks stay.
+   */
+  readonly pause: (paused: boolean) => void;
   readonly extend: <Result, Intent, Call extends readonly unknown[]>(mounted: Mounted<F, Result, Intent, Call>) => Timed<F, Mounted<F, Result, Intent, Call>>;
 }
 
-/** Makes the connection of each new form, whose definition has checked what its fields read. `fieldTiming` returns one. */
-export type FieldTimingSource = <F extends Fieldset>(fields: F) => FieldTimingConnection<F>;
+/**
+ * Makes the connection of each new form, whose definition has checked what its fields read. `fieldTiming` returns one.
+ * `place` can swap each error for a copy before it is written, as in `checkOutput`.
+ */
+export type FieldTimingSource = <F extends Fieldset>(fields: F, place?: (error: FieldsetError) => FieldsetError) => FieldTimingConnection<F>;
 
 /**
  * Makes the `timing` option of `mountFields`. The form then checks its fields
@@ -92,28 +100,34 @@ export type FieldTimingSource = <F extends Fieldset>(fields: F) => FieldTimingCo
  * ```
  */
 export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource {
-  return <F extends Fieldset>(fields: F): FieldTimingConnection<F> => {
+  return <F extends Fieldset>(fields: F, place?: (error: FieldsetError) => FieldsetError): FieldTimingConnection<F> => {
     type Values = FieldsetInput<F>;
     let state: FormState<Values>;
     let timing: FieldsetTiming<F>;
     let disposed = false;
+    /** Also true while paused. */
+    let off = false;
 
     const validate = (keys: readonly (keyof F & string)[] = Object.keys(fields)) =>
-      disposed ? { status: "cancelled" } : timing.validate(keys);
+      off ? { status: "cancelled" } : timing.validate(keys);
 
     return {
       wrapState(given) {
         state = given;
         // `withOutput` put `CheckSiblings` on the fields of the definition.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        timing = createFieldsetTiming<F>(given, fields as F & CheckSiblings<F>, options);
+        timing = createFieldsetTiming<F>(given, fields as F & CheckSiblings<F>, options, place);
         return {
           ...given,
-          setValue: (key, value, write) => { (disposed ? given.setValue : timing.edit)(key, value, write); },
-          update: (change) => { (disposed ? given.update : timing.update)(change); },
+          setValue: (key, value, write) => { (off ? given.setValue : timing.edit)(key, value, write); },
+          update: (change) => { (off ? given.update : timing.update)(change); },
         };
       },
       cancel: () => { timing.cancel(); },
+      pause(paused) {
+        off = disposed || paused;
+        if (paused) timing.cancel();
+      },
       startSubmit() {
         // A copy, since a listener may submit before the delays that its blur ends are over.
         const marks = new Map(state.aside.current);
@@ -136,7 +150,7 @@ export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource 
         const field = <K extends FormKey<Values>>(key: K) => {
           let handle = handles.get(key);
           if (!handle) {
-            const handleBlur = () => { (disposed ? state.setTouched : timing.blur)(key); };
+            const handleBlur = () => { (off ? state.setTouched : timing.blur)(key); };
             handles.set(key, (handle = { ...form.field(key), handleBlur, pending: timing.pending(key) }));
           }
           // The map has under each key the handle that was made for it.
@@ -155,7 +169,7 @@ export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource 
             try {
               dispose();
             } finally {
-              disposed = true;
+              disposed = off = true;
               timing.dispose();
             }
           },

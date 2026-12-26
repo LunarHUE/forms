@@ -9,10 +9,11 @@ import { validateWith } from "../validation/dependencies.js";
 import { define } from "./define.js";
 import type { InputOf, OutputOf, PropsOf, ResultOf, SubmitContext } from "./definition.js";
 import { configOption, type ConfigOption } from "./extension.js";
+import { fieldTiming, type TimedHandle } from "./field-timing.js";
 import { pipe } from "./pipe.js";
 import { withFields } from "./with-fields.js";
 import { withRows } from "./with-rows.js";
-import { type ValidatedDefine, withValidation } from "./with-validation.js";
+import { type TimedDefine, type ValidatedDefine, withTimedValidation, withValidation } from "./with-validation.js";
 
 interface Label extends ConfigOption {
   readonly label?: (values: this["~form"]["input"]) => string;
@@ -94,6 +95,26 @@ describe("withValidation", () => {
     withRows(withValidation(withFields(define)));
     // @ts-expect-error fields is required
     defineChecked({ defaultValues: { name: "" } });
+  });
+
+  it("adds the timed members of the form only with `withTimedValidation`", () => {
+    const defineTimed = pipe(define, configOption<Label>("label"), withFields, withRows, withTimedValidation(fieldTiming()));
+    expectTypeOf(defineTimed).toExtend<TimedDefine<Label & ConfigOption>>();
+    const plan = defineTimed({ fields: { due: schemaField(date, ""), members }, onSubmit: ({ due }) => due.getTime() });
+    expectTypeOf<OutputOf<typeof plan>["due"]>().toEqualTypeOf<Date>();
+    expectTypeOf<ResultOf<typeof plan>>().toEqualTypeOf<number>();
+    const useForm = (row: Row) => {
+      const { form } = plan["~mount"]();
+      expectTypeOf(form.field("due")).toEqualTypeOf<TimedHandle<string>>();
+      expectTypeOf(form.rows("members").field(row, "name")).toEqualTypeOf<RowFieldHandle<string>>();
+      const result = form.validate(["due"]);
+      if (!(result instanceof Promise) && result.status === "valid") expectTypeOf(result.output).toEqualTypeOf<{ due: Date }>();
+      // @ts-expect-error it isn't a field
+      form.field("other");
+      // @ts-expect-error a form without a timing has no validate
+      void defineChecked({ fields: { members } })["~mount"]().form.validate;
+    };
+    expectTypeOf(useForm).toBeFunction();
   });
 
   it("refuses a check that reads a field which isn't beside it", () => {
