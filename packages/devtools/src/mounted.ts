@@ -31,8 +31,9 @@ export interface MountedContext {
  * What was logged before is there again after the next `connect`.
  *
  * It keeps the newest `logCap` transactions and as many submissions. The panel
- * doesn't show mounted forms yet, and this module doesn't import it. Quiet
- * submissions aren't logged, since the form's status doesn't tell of them.
+ * shows them, but this module doesn't import it, so it opens only while a form
+ * with `devtools()` has it on. Quiet submissions aren't logged, since the
+ * form's status doesn't tell of them.
  */
 export const mountedDevtools = {
   name: "devtools",

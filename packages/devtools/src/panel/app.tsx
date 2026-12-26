@@ -7,20 +7,23 @@ import type { Hook } from "../hook.js";
 import { type Corner, cornerLabels, corners, readCorner, saveCorner } from "./corner.js";
 import { empty, panelRoot, surface } from "./classes.js";
 import { Fields, type FieldsProps } from "./fields.js";
-import { type Listed, listForms } from "./forms.js";
+import { type Listed, type ListedMounted, listForms, listMounted } from "./forms.js";
 import { useFrame } from "./frame.js";
 import { IconButton, smallBox } from "./icons.js";
 import { ancestors, FieldCard, type Found, Outlines, useInspect } from "./inspect.js";
-import { Log } from "./log.js";
+import { Log, MountedLog } from "./log.js";
 import { Plugins } from "./plugins.js";
 
 export type Tab = "fields" | "log" | "plugins";
 
-const tabs: readonly { readonly id: Tab; readonly label: string }[] = [
+const legacyTabs: readonly { readonly id: Tab; readonly label: string }[] = [
   { id: "fields", label: "Fields" },
   { id: "log", label: "Log" },
   { id: "plugins", label: "Plugins" },
 ];
+
+/** The tabs of a mounted 0.3 form. The others read a 0.2 store. */
+const mountedTabs = legacyTabs.filter(({ id }) => id === "log");
 
 /** At this width and below the panel renders nothing. */
 const phoneQuery = "(max-width: 640px)";
@@ -44,12 +47,14 @@ const swatch = (on: boolean) => `size-3 shrink-0 border-[1.5px] rounded-xs ${on 
 /** The handle at `path` in `form`, for its elements. */
 const handleOf = (form: Listed | undefined, path: Path | null) => (form && path ? form.entry.store.fieldAt(path) : undefined);
 
+const listAll = (hook: Hook) => ({ forms: listForms(hook), mounted: listMounted(hook) });
+
 /** The forms on the page, kept up to date through the hook's own `subscribe`. */
-function useForms(hook: Hook): Listed[] {
-  const [forms, setForms] = useState(() => listForms(hook));
+function useForms(hook: Hook): ReturnType<typeof listAll> {
+  const [forms, setForms] = useState(() => listAll(hook));
   useEffect(() => {
-    setForms(listForms(hook));
-    const stop = hook.subscribe(() => setForms(listForms(hook)));
+    setForms(listAll(hook));
+    const stop = hook.subscribe(() => setForms(listAll(hook)));
     return () => {
       stop();
     };
@@ -121,11 +126,17 @@ export function App({ hook, host }: AppProps): JSX.Element | null {
 
 /** The dock in a corner of the page, and the outlines and cards it draws over the page. */
 function Dock({ hook, host }: AppProps): JSX.Element {
-  const forms = useForms(hook);
+  const { forms, mounted } = useForms(hook);
+  // The 0.2 forms first, so the panel starts on one of them.
+  const all = [...forms, ...mounted];
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const selected = forms.find((form) => form.id === selectedId);
-  const shown = selected ?? forms[0];
-  const [tab, setTab] = useState<Tab | null>(null);
+  const selected = all.find((form) => form.id === selectedId);
+  const target = selected ?? all[0];
+  const shownMounted = target && "mounted" in target ? target : undefined;
+  const shown = target && "entry" in target ? target : undefined;
+  const [openedTab, setTab] = useState<Tab | null>(null);
+  // A mounted form only has the Log. The tab that was open comes back with the next 0.2 form.
+  const tab = openedTab && shownMounted ? "log" : openedTab;
   const [corner, setCorner] = useState<Corner>(readCorner);
   // The open menu, and its left edge: the left edge of the button that opened it.
   const [menu, setMenu] = useState<{ readonly kind: "dock" | "forms"; readonly left: number } | null>(null);
@@ -192,7 +203,7 @@ function Dock({ hook, host }: AppProps): JSX.Element {
 
   /** Opens a tab, or closes the open one. A tab opened with no form selected selects the form it shows. */
   const openTab = (next: Tab) => {
-    if (selected === undefined && shown) setSelectedId(shown.id);
+    if (selected === undefined && target) setSelectedId(target.id);
     setTab(tab === next ? null : next);
   };
 
@@ -202,7 +213,8 @@ function Dock({ hook, host }: AppProps): JSX.Element {
     setMenu(null);
   };
 
-  const onDisable = shown?.entry.onDisable;
+  // A mounted form has none of its own, so any form's offers it there.
+  const onDisable = shownMounted ? forms.find((form) => form.entry.onDisable)?.entry.onDisable : shown?.entry.onDisable;
   const turnOff = () => {
     setMenu(null);
     // Every form's own `onDisable`, once each, then a read of every `enabled`.
@@ -256,7 +268,7 @@ function Dock({ hook, host }: AppProps): JSX.Element {
     menu?.kind === "dock" ? (
       <DockMenu below={menuBelow} menuRef={menuRef} left={menu.left} corner={corner} onMove={move} onTurnOff={onDisable ? turnOff : undefined} />
     ) : menu?.kind === "forms" ? (
-      <FormsMenu below={menuBelow} menuRef={menuRef} left={menu.left} forms={forms} selectedId={selectedId} onSelect={select} />
+      <FormsMenu below={menuBelow} menuRef={menuRef} left={menu.left} forms={all} selectedId={selectedId} onSelect={select} />
     ) : null;
 
   return (
@@ -267,7 +279,7 @@ function Dock({ hook, host }: AppProps): JSX.Element {
       <div class={`dock ${dock(corner)}`} data-corner={corner}>
         {tab ? (
           <section class={`${surface} flex flex-col w-0 min-w-full max-h-[min(560px,calc(100vh-120px))] overflow-hidden`} aria-label={`Devtools ${tab}`}>
-            <TabContent tab={tab} form={shown} fields={fields} />
+            {shownMounted ? <MountedLog key={shownMounted.id} entry={shownMounted.mounted} /> : <TabContent tab={tab} form={shown} fields={fields} />}
           </section>
         ) : null}
         <div class={`${surface} relative flex items-center gap-0.5 h-10 px-[3px]`} role="toolbar" aria-label="Forms devtools" ref={menuButtons}>
@@ -279,10 +291,10 @@ function Dock({ hook, host }: AppProps): JSX.Element {
             data-tip="Dock position and turning off"
             onClick={(event) => toggleMenu("dock", event)}
           />
-          <FormChip selected={selected} noForms={forms.length === 0} menuOpen={menu?.kind === "forms"} onMenu={(event) => toggleMenu("forms", event)} onClear={() => select(null)} />
+          <FormChip selected={selected} noForms={all.length === 0} menuOpen={menu?.kind === "forms"} onMenu={(event) => toggleMenu("forms", event)} onClear={() => select(null)} />
           <div class="shrink-0 w-px h-4 mx-1 bg-line" aria-hidden="true" />
           {tracked ? <InspectButton inspecting={inspecting} onToggle={() => setInspecting(!inspecting)} /> : null}
-          <TabList active={tab} onTab={openTab} />
+          <TabList tabs={shownMounted ? mountedTabs : legacyTabs} active={tab} onTab={openTab} />
           {openMenu}
         </div>
       </div>
@@ -310,12 +322,13 @@ function TabContent({ tab, form, fields }: TabContentProps): JSX.Element {
 }
 
 interface TabListProps {
+  readonly tabs: readonly { readonly id: Tab; readonly label: string }[];
   readonly active: Tab | null;
   readonly onTab: (tab: Tab) => void;
 }
 
 /** The row of tabs. */
-function TabList({ active, onTab }: TabListProps): JSX.Element {
+function TabList({ tabs, active, onTab }: TabListProps): JSX.Element {
   return (
     <div class="flex gap-0.5" role="tablist" aria-label="Devtools tabs">
       {tabs.map((item) => (
@@ -331,7 +344,7 @@ function TabList({ active, onTab }: TabListProps): JSX.Element {
 }
 
 interface FormChipProps {
-  readonly selected: Listed | undefined;
+  readonly selected: Listed | ListedMounted | undefined;
   /** True when the page has no forms. */
   readonly noForms: boolean;
   readonly menuOpen: boolean;
@@ -377,7 +390,7 @@ interface MenuProps {
 }
 
 interface FormsMenuProps extends MenuProps {
-  readonly forms: readonly Listed[];
+  readonly forms: readonly (Listed | ListedMounted)[];
   readonly selectedId: number | null;
   readonly onSelect: (id: number) => void;
 }

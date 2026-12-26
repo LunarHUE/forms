@@ -1,4 +1,4 @@
-import type { FormEntry, Hook } from "../hook.js";
+import type { FormEntry, Hook, MountedEntry } from "../hook.js";
 
 /** A registered form as the panel lists it. */
 export interface Listed {
@@ -32,6 +32,34 @@ export function listForms(hook: Hook): Listed[] {
     seen.set(name, ordinal);
     return { id, entry, label: `${name} #${ordinal}` };
   });
+}
+
+/** A connected 0.3 form as the panel lists it. */
+export interface ListedMounted {
+  /** The panel's own id for the entry. Negative, so it is never one of the hook's. */
+  readonly id: number;
+  readonly mounted: MountedEntry;
+  readonly label: string;
+}
+
+/**
+ * The number of each mounted form the panel has listed. The hook gives a form
+ * a new id every time it connects, and this one stays, so a form that
+ * reconnects keeps its label and its selection. Weak, so it keeps no form alive.
+ */
+const numbers = new WeakMap<MountedEntry, number>();
+let count = 0;
+
+/** The hook's connected 0.3 forms, by number. They have no id to name them by. */
+export function listMounted(hook: Hook): ListedMounted[] {
+  const listed = [...(hook.mounted?.values() ?? [])].map((mounted) => {
+    const number = numbers.get(mounted) ?? ++count;
+    numbers.set(mounted, number);
+    // -1 is the panel's id for no form.
+    return { id: -1 - number, mounted, label: `mounted form ${number}` };
+  });
+  // oxlint-disable-next-line unicorn/no-array-sort
+  return listed.sort((a, b) => b.id - a.id);
 }
 
 /** True when the form has `dirty()`, so its snapshots have `dirty`. */

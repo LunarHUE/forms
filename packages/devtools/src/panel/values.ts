@@ -28,6 +28,30 @@ export function preview(value: unknown, max = 60): string {
   return String(value);
 }
 
+/**
+ * Follows a change of a top-level value down to the one part that differs,
+ * such as `[0].name`. It stops where several do, or a row came or went.
+ */
+export function changeOf(before: unknown, after: unknown): { readonly path: string; readonly before: unknown; readonly after: unknown } {
+  let path = "";
+  // The limit keeps a value that contains itself from looping forever.
+  for (let depth = 0; depth < 10; depth++) {
+    const shape = shapeOf(before);
+    if (shape === "leaf" || shape !== shapeOf(after)) break;
+    // Both have the same shape, which isn't a leaf.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const [from, to] = [before, after] as [Record<string, unknown>, Record<string, unknown>];
+    if (shape === "array" && from.length !== to.length) break;
+    const changed = [...new Set([...Object.keys(from), ...Object.keys(to)])].filter((key) => !Object.is(from[key], to[key]));
+    const [key] = changed;
+    if (key === undefined || changed.length > 1) break;
+    path += shape === "array" ? `[${key}]` : `.${key}`;
+    before = from[key];
+    after = to[key];
+  }
+  return { path, before, after };
+}
+
 /** A value in full, as the field detail shows it. */
 export function format(value: unknown): string {
   if (value === undefined) return "undefined";
