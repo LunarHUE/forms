@@ -339,7 +339,9 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
               let end: ReturnType<ResetHook> | undefined;
               let kept = false;
               try {
-                try {
+                state.run(() => {
+                  // Its end may still write, which a `beforeWrite` hook can refuse. The outer one then has
+                  // nothing left to write, so after `kept` only listeners can throw.
                   state.run(() => {
                     // First, since it may throw. The submission is then still pending, and its status stays.
                     state.reset(options);
@@ -347,14 +349,17 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
                     end = resetHooks.get(state.get)?.();
                     status.set(idle);
                     submission.cancel();
-                    kept = true;
                   });
-                } finally {
-                  end?.(kept);
-                }
+                  kept = true;
+                });
               } catch (error) {
                 // A state listener threw. Leaving `status.run` by a throw would undo the status.
                 thrown = { error };
+              }
+              try {
+                end?.(kept);
+              } catch (error) {
+                thrown ??= { error };
               }
             });
             if (thrown) throw thrown.error;
