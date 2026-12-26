@@ -95,7 +95,7 @@ type ItemIn = (this: void, member: "values" | "baseline") => Item | undefined;
 type ErrorPath = readonly (string | number)[];
 
 /** Where an array is written, which is a form's field or, for a nested array, a row's. */
-export interface ArrayHandle extends Pick<RowFieldHandle<unknown>, "setValue" | "subscribe"> {
+interface ArrayHandle extends Pick<RowFieldHandle<unknown>, "setValue" | "subscribe"> {
   readonly setValue: (this: void, value: unknown, options?: WriteOptions) => void;
   /** Where the array is now. Only for one that is still in the form. */
   readonly "~path": (this: void) => ErrorPath;

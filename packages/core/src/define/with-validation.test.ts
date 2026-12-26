@@ -144,6 +144,27 @@ describe("withValidation", () => {
     expect([paths(form), JSON.stringify(before)]).toEqual([[["tasks"]], json]);
   });
 
+  it("drops the issue of a whole nested row with its parent, and brings it back with a rollback", async () => {
+    const plain = each({ id: field(""), text: field("") }, { keyOf: ({ id }) => id });
+    const inner = field(plain, validateRows<Note>((rows) => rows.flatMap(({ text }, index) => (text ? [] : [{ message: "Empty", path: [index] }]))));
+    const checked = each({ id: field(""), name: field(""), at: { city: field("") }, notes: inner }, { keyOf: ({ id }) => id });
+    const { form, rows } = mount([task("a", "A", note("n1", "ok"), note("n2")), task("b", "B", note("n1"))], checked);
+    const a = at(rows, 0);
+    await form.submit();
+    const before = form.get();
+    expect(paths(form)).toEqual([["tasks", 0, "notes", 1], ["tasks", 1, "notes", 0]]);
+    expect(() => form.run(() => { rows.remove(a); expect(paths(form)).toEqual([["tasks", 0, "notes", 0]]); throw new Error("undo"); })).toThrow("undo");
+    expect(form.get()).toBe(before);
+    // The rollback left the issue on its row.
+    rows.move(a, 1);
+    rows.rows(a, "notes").move(at(rows.rows(a, "notes"), 1), 0);
+    expect(paths(form)).toEqual([["tasks", 1, "notes", 0], ["tasks", 0, "notes", 0]]);
+    rows.remove(a);
+    expect(paths(form)).toEqual([["tasks", 0, "notes", 0]]);
+    rows.remove(at(rows, 0));
+    expect([form.get().issues, form.get().errors]).toEqual([{}, {}]);
+  });
+
   it("follows a row without a key function", async () => {
     const loose = each({ name: field("", required) });
     const form = defineChecked({ fields: { loose }, defaultValues: { loose: [{ name: "" }, { name: "B" }] } })["~mount"]().form;
