@@ -269,8 +269,9 @@ describe("store to form", () => {
   it("writes functions and keys that come and go", () => {
     interface Loose { format?: (() => string) | undefined; note?: string | undefined }
     const box = outside<Loose>({ note: "n" });
+    const defaultValues: Loose = { note: "" };
     const { form } = mountForm({
-      definition: defineForm({ defaultValues: { note: "" } as Loose, onSubmit: () => {} }),
+      definition: defineForm({ defaultValues, onSubmit: () => {} }),
       engine,
       features: (plan, made) => pipe(plan, journal(), connection(), bind(made, box.options)),
     });

@@ -73,6 +73,32 @@ for (const provider of [undefined, "replacement()", "journal()"]) {
   assert.ok(!modules.some((id) => /\/(field|array)-rows\.js$/.test(id)), "history brings no rows");
 }
 
+// `bind` and `bindRebase` are both imported. A form that binds without `rebase` doesn't bundle it, and neither brings a journal or a connection.
+for (const [steps, rebased] of [[undefined, false], ["bind(form, options.store)", false], ["rebase(form, update), bindRebase(form, options.store)", true]]) {
+  for (const own of steps ? [false, true] : [false]) {
+    const { modules } = await bundle("bind", `
+      import { mountForm } from "../packages/core/dist/esm/define/headless.js";
+      import { pipe } from "../packages/core/dist/esm/define/pipe.js";
+      import { bind, bindRebase } from "../packages/core/dist/esm/features/bind.js";
+      import { connection } from "../packages/core/dist/esm/features/connection.js";
+      import { feature } from "../packages/core/dist/esm/features/feature.js";
+      import { journal } from "../packages/core/dist/esm/features/journal.js";
+      import { rebase } from "../packages/core/dist/esm/features/rebase.js";
+
+      const ownJournal = /* @__PURE__ */ feature({ name: "journal", setup: () => globalThis.ownJournal() });
+      const ownConnection = /* @__PURE__ */ feature({ name: "connection", setup: () => globalThis.ownConnection() });
+      export const mount = options => mountForm({
+        ...options,
+        ${steps ? `features: (plan, form, update) => pipe(plan, ${own ? "ownJournal(), ownConnection()" : "journal(), connection()"}, ${steps}),` : ""}
+      });
+    `);
+    const has = (name) => modules.some((id) => id.endsWith(`/features/${name}.js`));
+    assert.equal(has("bind"), steps !== undefined, `${steps} build, bind`);
+    for (const name of ["rebase", "rebase-plan"]) assert.equal(has(name), rebased, `${steps} build, ${name}`);
+    for (const name of ["journal", "connection"]) assert.equal(has(name), steps !== undefined && !own, `${steps} build, ${name}`);
+  }
+}
+
 // `rebase` is imported every time. It finds no journal and brings none, and only it brings the planner and the baseline's rows.
 for (const used of [false, true]) {
   const { modules } = await bundle("rebase", `
@@ -270,32 +296,6 @@ for (const provider of [undefined, "ownJournal(), ownConnection()", "journal(), 
   assert.equal(has("features/autosave"), provider !== undefined, `${provider} build, autosave`);
   for (const name of ["features/journal", "features/connection"]) assert.equal(has(name), provider === "journal(), connection()", `${provider} build, ${name} of autosave`);
   assert.ok(!has("submission/quiet-saves") && !has("submission/engine"), `${provider} build, engines of autosave`);
-}
-
-// `bind` and `bindRebase` are both imported. A form that binds without `rebase` doesn't bundle it, and neither brings a journal or a connection.
-for (const [steps, rebased] of [[undefined, false], ["bind(form, options.store)", false], ["rebase(form, update), bindRebase(form, options.store)", true]]) {
-  for (const own of steps ? [false, true] : [false]) {
-    const { modules } = await bundle("bind", `
-      import { mountForm } from "../packages/core/dist/esm/define/headless.js";
-      import { pipe } from "../packages/core/dist/esm/define/pipe.js";
-      import { bind, bindRebase } from "../packages/core/dist/esm/features/bind.js";
-      import { connection } from "../packages/core/dist/esm/features/connection.js";
-      import { feature } from "../packages/core/dist/esm/features/feature.js";
-      import { journal } from "../packages/core/dist/esm/features/journal.js";
-      import { rebase } from "../packages/core/dist/esm/features/rebase.js";
-
-      const ownJournal = /* @__PURE__ */ feature({ name: "journal", setup: () => globalThis.ownJournal() });
-      const ownConnection = /* @__PURE__ */ feature({ name: "connection", setup: () => globalThis.ownConnection() });
-      export const mount = options => mountForm({
-        ...options,
-        ${steps ? `features: (plan, form, update) => pipe(plan, ${own ? "ownJournal(), ownConnection()" : "journal(), connection()"}, ${steps}),` : ""}
-      });
-    `);
-    const has = (name) => modules.some((id) => id.endsWith(`/features/${name}.js`));
-    assert.equal(has("bind"), steps !== undefined, `${steps} build, bind`);
-    for (const name of ["rebase", "rebase-plan"]) assert.equal(has(name), rebased, `${steps} build, ${name}`);
-    for (const name of ["journal", "connection"]) assert.equal(has(name), steps !== undefined && !own, `${steps} build, ${name}`);
-  }
 }
 
 async function bundle(name, source) {
