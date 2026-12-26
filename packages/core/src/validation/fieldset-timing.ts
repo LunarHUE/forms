@@ -42,8 +42,9 @@ export interface FieldPending {
   /** Inside `run` this includes the checks started so far. */
   get(this: void): boolean;
   /**
-   * Calls `listener` when this field's value has changed, after the outermost
-   * `run` and the form's own listeners. A newer check that replaces a pending
+   * Calls `listener` when this field's value isn't what the listener last saw,
+   * or what it was on subscribing, after the outermost `run` and the form's
+   * own listeners. A newer check that replaces a pending
    * one changes nothing. Returns the function that unsubscribes.
    */
   subscribe(this: void, listener: () => void): () => void;
@@ -144,8 +145,10 @@ export function createFieldsetTiming<T extends Fieldset>(
   const pending = new Map<CheckMark, { readonly controllers: Map<string, InstanceType<typeof AbortController>>; readonly waits: CheckWaits }>();
   /** The marks of all checks that haven't settled, superseded ones too. */
   const running = new Set<CheckMark | undefined>();
-  /** The pending fields that listeners were told about. */
-  const shown = createTransactionState<ReadonlySet<string>>(new Set());
+  /** Replaced whenever a field may have started or stopped being pending, so that each listener looks at its own. */
+  const ticks = createTransactionState<object>(running);
+  /** Whether a check was running when `ticks` last changed. */
+  let wasRunning = false;
   let disposed = false;
 
   const isPending = (key: string): boolean => {
@@ -154,9 +157,14 @@ export function createFieldsetTiming<T extends Fieldset>(
     return !disposed && (running.has(latest) || running.has(latest?.older));
   };
 
-  /** Tells the listeners of each field whose value changed. Without asynchronous checks it does nothing. */
+  /**
+   * Calls the listeners of each field whose value changed. Only fields with a
+   * listener cost anything. Without asynchronous checks it does nothing.
+   */
   const showPending = () => {
-    if (running.size > 0 || shown.get().size > 0) shown.set(new Set(Object.keys(fieldset).filter(isPending)));
+    if (running.size === 0 && !wasRunning) return;
+    wasRunning = running.size > 0;
+    ticks.set({});
   };
 
   /** Whether `mark` is still the field's latest check, or the one a submit found and hasn't replaced yet. */
@@ -282,10 +290,16 @@ export function createFieldsetTiming<T extends Fieldset>(
     validate: validate as FieldsetTiming<T>["validate"],
     pending: (key) => ({
       get: () => isPending(key),
-      subscribe: (listener) =>
-        shown.subscribe((now, before) => {
-          if (now.has(key) !== before.has(key)) listener();
-        }),
+      subscribe(listener) {
+        let seen = isPending(key);
+        return ticks.subscribe(() => {
+          const now = isPending(key);
+          if (now === seen) return;
+          // First, since the listener may write.
+          seen = now;
+          listener();
+        });
+      },
     }),
     dispose() {
       disposed = true;

@@ -264,6 +264,60 @@ describe("listeners", () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
+  it("only hear of the end when they subscribe to a pending field", async () => {
+    const { form, latest } = mount();
+    const { pending } = form.field("name");
+    form.field("name").setValue("a");
+    const seen: boolean[] = [];
+    pending.subscribe(() => { seen.push(pending.get()); });
+    form.field("plain").setValue("p");
+    form.field("name").setValue("ab");
+    expect(seen).toEqual([]);
+    latest("ab").answer();
+    await settle();
+    expect(seen).toEqual([false]);
+  });
+
+  it("that subscribe inside a run hear when it takes back what they saw", () => {
+    const { form } = mount();
+    const { pending } = form.field("name");
+    const seen: boolean[] = [];
+    expect(() => form.run(() => {
+      form.field("name").setValue("a");
+      pending.subscribe(() => { seen.push(pending.get()); });
+      undo();
+    })).toThrow("undo");
+    expect(seen).toEqual([false]);
+  });
+
+  it("skip a change that an earlier listener took back", () => {
+    // An empty value needs no request, so its check ends at once.
+    const ask = validateAsync((value: string) => (value ? new Promise<undefined>(() => undefined) : undefined));
+    const { form } = mountFields({ definition: define({ fields: { name: field("", ask) } }), engine, timing: fieldTiming({ on: "input" }) });
+    const { pending, setValue } = form.field("name");
+    const seen: string[] = [];
+    pending.subscribe(() => {
+      seen.push(`first ${String(pending.get())}`);
+      if (pending.get()) setValue("");
+    });
+    pending.subscribe(() => { seen.push(`second ${String(pending.get())}`); });
+    setValue("a");
+    expect(seen).toEqual(["first true", "first false"]);
+  });
+
+  it("can unsubscribe themselves and others while they are called", () => {
+    const { form } = mount();
+    const { pending } = form.field("name");
+    const other = vi.fn<() => void>();
+    const stops: (() => void)[] = [];
+    const first = vi.fn<() => void>(() => { for (const stop of stops) stop(); });
+    stops.push(pending.subscribe(first), pending.subscribe(other));
+    form.field("name").setValue("a");
+    form.reset();
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(other).not.toHaveBeenCalled();
+  });
+
   it("may edit, and one that throws undoes nothing and stops no other", () => {
     const { form, pending } = mount();
     const { pending: name } = form.field("name");
