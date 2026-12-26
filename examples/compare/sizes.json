@@ -52,14 +52,14 @@
     "signup": {
       "lunarhue": {
         "total": {
-          "min": 256679,
-          "gzip": 81387,
-          "brotli": 70482
+          "min": 256729,
+          "gzip": 81411,
+          "brotli": 70572
         },
         "forms": {
-          "min": 37010,
-          "gzip": 13932,
-          "brotli": 12716
+          "min": 37060,
+          "gzip": 13956,
+          "brotli": 12735
         },
         "app": {
           "min": 3731,

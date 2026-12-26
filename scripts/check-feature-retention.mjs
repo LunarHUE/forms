@@ -384,6 +384,8 @@ for (const [root, factory] of [["core", "createFormsCore"], ["react", "createFor
     ["withFields", ["define/extension", "define/with-fields", "fields/fieldset", "internal/equality"]],
     ["each", ["fields/each"]],
     ["withRows", ["define/with-rows", ...rowModules]],
+    // It still chains 0.2 validators too, so it brings what those need, but no definition step and no engine.
+    ["pipe", ["store/tree", "store/validate/inputs", "validate-timing"]],
     [factory, undefined],
   ];
   for (const [used, expected] of cases) {

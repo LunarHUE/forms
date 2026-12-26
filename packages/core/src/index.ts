@@ -32,6 +32,7 @@ export type {
   ResolveArgs,
   ResultOf,
 } from "./define/definition.js";
+export type { Define } from "./define/define.js";
 export type { ConfigOption, ExtendedDefine, ExtendedDefinition, OptionStep } from "./define/extension.js";
 export type { FieldsDefine, FieldsOption } from "./define/with-fields.js";
 export type { FormRows, RowsDefine, RowsDefinition } from "./define/with-rows.js";

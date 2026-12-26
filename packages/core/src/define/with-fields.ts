@@ -100,7 +100,7 @@ export function withFields<D extends AnyDefine>(define: D & CheckFree<FieldsOpti
   const extended = (config: LooseConfig | ((props: unknown) => LooseConfig)) =>
     // Always a callback, so a static config's defaults are also made once per instance.
     base((props: unknown) => withDefaults(typeof config === "function" ? config(props) : config));
-  const result: unknown = Object.assign(extended, { optionNames: named.optionNames });
+  const result: unknown = Object.assign(extended, named);
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   return result as FieldsDefine<OptionsOf<D>>;
 }

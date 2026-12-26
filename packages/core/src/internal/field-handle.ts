@@ -43,8 +43,6 @@ type Loose = FieldState<unknown, unknown>;
 
 const none: readonly never[] = Object.freeze([]);
 
-const isObject = (value: unknown): value is object => typeof value === "object" && value !== null && isPlainObject(value);
-
 const isUpdater = (value: unknown): value is (previous: unknown) => unknown => typeof value === "function";
 
 const isList = (errors: unknown): errors is readonly unknown[] => Array.isArray(errors);
@@ -128,7 +126,7 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
       setValue(value: unknown, options?: WriteOptions & { readonly replace?: boolean }) {
         const previous = own(state.get().values, key);
         const next = isUpdater(value) ? value(previous) : value;
-        const merges = options?.replace !== true && isObject(next) && (previous === undefined || previous === null || isObject(previous));
+        const merges = options?.replace !== true && isPlainObject(next) && (previous === undefined || previous === null || isPlainObject(previous));
         state.setValue(key, merges ? merge(previous, next) : next, options);
       },
       setTouched: (touched?: boolean) => state.setTouched(key, touched),

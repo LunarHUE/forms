@@ -117,14 +117,16 @@ export type CheckFree<Added extends ConfigOption, Options extends ConfigOption> 
   ? unknown
   : OptionError<`Option "${OptionKeys<Added> & OptionKeys<Options> & string}" is already defined.`>;
 
+/** The public `define`, or what a step made from it. `optionNames` is how `pipe` tells one from a validator. */
+export interface NamedDefine {
+  (config: never): AnyDefinition;
+  readonly "~options"?: ConfigOption;
+  /** The custom options' keys, in the order they were added. */
+  readonly optionNames: readonly string[];
+}
+
 /** `defineForm`, or what an earlier step made from it. */
-export type AnyDefine =
-  | typeof defineForm
-  | {
-      (config: never): AnyDefinition;
-      readonly "~options"?: ConfigOption;
-      readonly optionNames: readonly string[];
-    };
+export type AnyDefine = typeof defineForm | NamedDefine;
 
 /** Every custom option a define function has so far. */
 export type OptionsOf<D extends AnyDefine> = D extends { readonly "~options"?: infer Options extends ConfigOption }
@@ -158,6 +160,7 @@ const reserved: Readonly<Record<ReservedName, true>> = { defaultValues: true, on
 export function configOption<Added extends ConfigOption = never>(name: OptionName<Added> & string): OptionStep<Added> {
   if (Object.keys(reserved).includes(name)) throw new Error(`Option "${name}" is reserved.`);
   const step = (define: AnyDefine): unknown => {
+    // Only `defineForm` has none.
     const names = "optionNames" in define ? define.optionNames : [];
     if (names.includes(name)) throw new Error(`Option "${name}" is already defined.`);
     // `defineForm` copies every config key to each instance, so only the types change.

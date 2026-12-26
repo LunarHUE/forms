@@ -77,7 +77,7 @@ function createPersistence(journal: OriginJournal, form: PersistForm, { key, sto
     let written = false;
     try {
       const value: unknown = JSON.parse(text);
-      if (typeof value !== "object" || value === null || !isPlainObject(value)) throw new TypeError("The saved value isn't an object.");
+      if (!isPlainObject(value)) throw new TypeError("The saved value isn't an object.");
       saved = undefined;
       journal.runAs(restoreOrigin, () => {
         for (const [name, item] of Object.entries(value)) {
