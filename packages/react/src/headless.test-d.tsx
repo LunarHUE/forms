@@ -1,9 +1,17 @@
 import { expectTypeOf, test } from "vitest";
 import { defineForm } from "../../core/src/define/definition.js";
+import { fieldRows } from "../../core/src/define/field-rows.js";
 import type { SubmitStatus } from "../../core/src/define/headless.js";
-import type { StateHandle } from "../../core/src/internal/field-handle.js";
+import { pipe } from "../../core/src/define/pipe.js";
+import { withFields } from "../../core/src/define/with-fields.js";
+import { type FieldsetError, withOutput } from "../../core/src/define/with-output.js";
+import type { ArrayRows } from "../../core/src/fields/array-rows.js";
+import { each } from "../../core/src/fields/each.js";
+import { field } from "../../core/src/fields/field.js";
+import type { RowList } from "../../core/src/fields/rows.js";
+import type { FieldState, StateHandle } from "../../core/src/internal/field-handle.js";
 import { createSubmissionEngine } from "../../core/src/submission/engine.js";
-import { useFieldState, useHeadlessForm, useSubmitStatus } from "./test/headless.js";
+import { useFieldsForm, useFieldState, useHeadlessForm, useRows, useSubmitStatus } from "./test/headless.js";
 
 const engine = createSubmissionEngine;
 const contact = defineForm(({ name }: { readonly name: string }) => ({
@@ -11,6 +19,18 @@ const contact = defineForm(({ name }: { readonly name: string }) => ({
   onSubmit: (values) => Promise.resolve(values.age),
 }));
 const plain = defineForm({ defaultValues: { name: "" } });
+
+const define = pipe(defineForm, withFields, withOutput);
+const fields = { title: field(""), members: each({ id: field(0), email: field("") }, { keyOf: ({ id }) => id }) };
+const team = define(({ title }: { readonly title: string }) => ({
+  fields,
+  defaultValues: { title },
+  onSubmit: (values) => Promise.resolve(values.members.length),
+}));
+interface Member {
+  id: number;
+  email: string;
+}
 
 function TextField({ handle }: { readonly handle: StateHandle<string> }) {
   return <p>{useFieldState(handle).value}</p>;
@@ -38,7 +58,28 @@ function Plain() {
   return null;
 }
 
+function Team() {
+  const form = useFieldsForm({ definition: team, engine, rows: fieldRows() }, { title: "Team" });
+  const rows = form.rows("members");
+  expectTypeOf(rows).toEqualTypeOf<ArrayRows<Member>>();
+  expectTypeOf(useRows(form.field("members"), rows)).toEqualTypeOf<RowList<Member>>();
+  expectTypeOf(useFieldState(form.field("members"))).toEqualTypeOf<FieldState<Member[], FieldsetError>>();
+  expectTypeOf(useSubmitStatus(form)).toEqualTypeOf<SubmitStatus<number>>();
+  // @ts-expect-error The title has no rows.
+  form.rows("title");
+  // @ts-expect-error The email is missing.
+  rows.insert(0, { id: 1 });
+  const unkeyed = useFieldsForm({ definition: team, engine }, { title: "Team" });
+  expectTypeOf(unkeyed.field("title").get().value).toEqualTypeOf<string>();
+  // @ts-expect-error The form was mounted without rows.
+  void unkeyed.rows;
+  // @ts-expect-error The definition needs its props.
+  useFieldsForm({ definition: team, engine, rows: fieldRows() });
+  return null;
+}
+
 test("components keep a definition's types and props", () => {
   expectTypeOf(Contact).toBeFunction();
   expectTypeOf(Plain).toBeFunction();
+  expectTypeOf(Team).toBeFunction();
 });
