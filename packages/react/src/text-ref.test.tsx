@@ -44,10 +44,16 @@ interface TextProps {
   readonly handle: StateHandle<string> | StateHandle<string | undefined>;
 }
 
-function Text({ label, type = "text", handle }: TextProps) {
-  const { value = "" } = useFieldState<string | undefined, unknown>(handle);
+function Text({ label, type, handle }: TextProps) {
+  const { value } = useFieldState<string | undefined, unknown>(handle);
   return (
-    <input ref={useTextRef(handle)} type={type} aria-label={label} value={value} onChange={(event) => handle.setValue(event.target.value)} />
+    <input
+      ref={useTextRef(handle)}
+      type={type ?? "text"}
+      aria-label={label}
+      value={value ?? ""}
+      onChange={(event) => handle.setValue(event.target.value)}
+    />
   );
 }
 
