@@ -1,0 +1,145 @@
+import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
+import type { StateHandle } from "../internal/field-handle.js";
+import type { FormKey, FormState } from "../internal/form-state.js";
+import type { CheckSiblings } from "../validation/fieldset.js";
+import { createFieldsetTiming, type FieldsetTiming, type FieldsetTimingOptions } from "../validation/fieldset-timing.js";
+import { markChecked } from "../validation/timing.js";
+import type { MountedForm } from "./headless.js";
+import type { FieldsetError } from "./with-output.js";
+
+/** The handle of a field in a form with timed checks. */
+export interface TimedHandle<T> extends StateHandle<T, FieldsetError> {
+  /** Marks the field touched. With `on: "blur"`, also gives it its first check. `setTouched` only sets the flag. */
+  handleBlur(this: void): void;
+}
+
+/** What a timing changes on a form from `mountFields`. */
+export interface TimedMembers<F extends Fieldset> extends Pick<FieldsetTiming<F>, "validate"> {
+  /** Returns the handle of a top-level field, the same one on every call. Its `setValue` also checks. */
+  readonly field: <K extends FormKey<FieldsetInput<F>>>(key: K) => TimedHandle<FieldsetInput<F>[K]>;
+}
+
+type Mounted<F extends Fieldset, Result> = MountedForm<FieldsetInput<F>, Result, FieldsetError>;
+
+/** `M`, what `mountFields` returns for the other options, with a timed form. Its `dispose` drops the pending checks too. */
+export type Timed<F extends Fieldset, M extends { readonly form: object }> = Omit<M, "form"> & {
+  readonly form: Omit<M["form"], keyof TimedMembers<F>> & TimedMembers<F>;
+};
+
+/**
+ * Called when a submit starts to validate. What it returns is called once,
+ * when the submit's issues are written. It gives the fields to write them on:
+ * those for which no newer check has settled.
+ */
+export type StartSubmit = () => () => readonly string[];
+
+/** Connects the checks of one form, for `mountFields`. */
+export interface FieldTimingConnection<F extends Fieldset> {
+  readonly wrapState: (state: FormState<FieldsetInput<F>>) => FormState<FieldsetInput<F>>;
+  /** Only for a form whose state went through `wrapState`. */
+  readonly startSubmit: StartSubmit;
+  readonly extend: <Result>(mounted: Mounted<F, Result>) => Timed<F, Mounted<F, Result>>;
+}
+
+/** Makes the connection of each new form, whose definition has checked what its fields read. `fieldTiming` returns one. */
+export type FieldTimingSource = <F extends Fieldset>(fields: F) => FieldTimingConnection<F>;
+
+/**
+ * Makes the `timing` option of `mountFields`. The form then checks its fields
+ * with `createFieldsetTiming`, and each handle has `handleBlur`. `on` picks
+ * what first checks a field.
+ *
+ * Every write to the form checks: `setValue` on a handle, and what `rows`
+ * does. A submit is the first check of all fields, so correcting a refused
+ * value clears its error in the same commit. When the field has an
+ * asynchronous schema, the error stays until that settles.
+ *
+ * `form.validate(keys)` checks some top-level fields, such as a wizard
+ * step's, and returns their output. It doesn't submit.
+ *
+ * A submit runs each check once itself. If a field is checked again while the
+ * submit validates, the newer check decides its errors. Until that one
+ * settles, the field shows the submit's errors that the edit didn't make stale.
+ *
+ * What a check throws goes to `onFailure` after an edit or blur, and into the
+ * settlement after a submit. `onFailure` is shared by every form mounted with
+ * this. It may be called inside the edit's commit, so don't submit from it.
+ *
+ * After `dispose`, late results are dropped, writes no longer check and
+ * `validate` returns `cancelled`.
+ *
+ * ```ts
+ * const { form, dispose } = mountFields({ definition: signup, engine: createSubmissionEngine, timing: fieldTiming() });
+ * const name = form.field("name");
+ * name.setValue("Ada");
+ * name.handleBlur();
+ * const result = await form.validate(["name", "address"]);
+ * if (result.status === "valid") next(result.output.address);
+ * ```
+ */
+export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource {
+  return <F extends Fieldset>(fields: F): FieldTimingConnection<F> => {
+    type Values = FieldsetInput<F>;
+    let state: FormState<Values>;
+    let timing: FieldsetTiming<F>;
+    let disposed = false;
+
+    const validate = (keys: readonly (keyof F & string)[] = Object.keys(fields)) =>
+      disposed ? { status: "cancelled" } : timing.validate(keys);
+
+    return {
+      wrapState(given) {
+        state = given;
+        // `withOutput` put `CheckSiblings` on the fields of the definition.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+        timing = createFieldsetTiming<F>(given, fields as F & CheckSiblings<F>, options);
+        return {
+          ...given,
+          setValue: (key, value, write) => { (disposed ? given.setValue : timing.edit)(key, value, write); },
+        };
+      },
+      startSubmit() {
+        const mark = {};
+        markChecked(state, Object.keys(fields), mark);
+        return () => {
+          // A field without a mark had a newer check that settled, or a reset.
+          const keys = Object.keys(fields).filter((key) => state.aside.current?.get(key));
+          // A newer check that is still pending keeps its own mark, and writes last.
+          markChecked(state, keys.filter((key) => state.aside.current?.get(key) === mark));
+          return keys;
+        };
+      },
+      extend({ form, dispose }) {
+        const handles = new Map<string, object>();
+        const field = <K extends FormKey<Values>>(key: K) => {
+          let handle = handles.get(key);
+          if (!handle) {
+            const handleBlur = () => { (disposed ? state.setTouched : timing.blur)(key); };
+            handles.set(key, (handle = { ...form.field(key), handleBlur }));
+          }
+          // The map has under each key the handle that was made for it.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+          return handle as TimedHandle<Values[K]>;
+        };
+        return {
+          form: {
+            ...form,
+            field,
+            // The overloads give the output of `keys`, which this passes on.
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+            validate: validate as FieldsetTiming<F>["validate"],
+          },
+          dispose() {
+            try {
+              dispose();
+            } finally {
+              disposed = true;
+              // A late result finds no mark, so it writes nothing.
+              state.aside.current = undefined;
+            }
+          },
+        };
+      },
+    };
+  };
+}
