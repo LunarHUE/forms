@@ -380,8 +380,8 @@ for (const [root, factory] of [["core", "createFormsCore"], ["react", "createFor
   const cases = [
     ["define", mounting],
     ["configOption", ["define/extension"]],
-    ["field", ["fields/field"]],
-    ["withFields", ["define/extension", "define/with-fields", "fields/fieldset", "internal/equality"]],
+    ["field", ["fields/field", "internal/equality"]],
+    ["withFields", ["define/extension", "define/with-fields", "fields/field", "fields/fieldset", "internal/equality"]],
     ["each", ["fields/each"]],
     ["withRows", ["define/with-rows", ...rowModules]],
     // It still chains 0.2 validators too, so it brings what those need, but no definition step and no engine.

@@ -81,8 +81,6 @@ export interface FormState<V, E = FormError> extends Pick<TransactionState<FormS
 /** `FormStateSnapshot` without its key types, which the public type of `createFormState` checks. */
 type Loose = Readonly<Record<keyof FormStateSnapshot<never>, object>>;
 
-const members = ["values", "baseline", "dirty", "touched", "errors", "issues"] as const;
-
 const pristine = (values: object): Loose => ({ values, baseline: values, dirty: {}, touched: {}, errors: {}, issues: {} });
 
 /** `record` with `value` at `key`, or without `key` when `value` is undefined. A copy unless nothing changes. */
@@ -110,7 +108,9 @@ export const putList = (record: object, key: string, list: readonly unknown[]): 
  */
 function settle(next: Loose, old: Loose): Loose {
   const settled: Record<keyof Loose, object> = { ...next };
-  for (const member of members) {
+  // `pristine` made the first state, so each one has exactly its members.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  for (const member of Object.keys(old) as (keyof Loose)[]) {
     if (sameEntries(next[member], old[member], member === "errors" || member === "issues" ? sameList : Object.is)) settled[member] = old[member];
   }
   return [old, next].find((state) => sameEntries(settled, state)) ?? settled;

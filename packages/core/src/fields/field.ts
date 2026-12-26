@@ -1,4 +1,5 @@
 import type { FormError } from "../errors.js";
+import { isPlainObject, own } from "../internal/equality.js";
 import type { ValidatorResult } from "../validator.js";
 import type { Widened } from "../value.js";
 
@@ -69,8 +70,7 @@ type CheckFirst<First> = unknown extends First
 
 type Step<A, B> = (field: A) => B;
 
-const isField = (value: unknown): value is Field<unknown> =>
-  typeof value === "object" && value !== null && "~field" in value && value["~field"] === true;
+export const isField = (value: unknown): value is Field<unknown> => isPlainObject(value) && own(value, "~field") === true;
 
 /**
  * Declares a field from its default value, from another field, or from a step
