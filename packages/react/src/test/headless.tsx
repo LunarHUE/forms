@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useState } from "react";
 import { useSyncExternalStore } from "#lunarhue/react";
 // Relative, because core doesn't export the 0.3 form yet.
 import type { ResolveArgs } from "../../../core/src/define/definition.js";
@@ -26,7 +26,8 @@ import type { ArrayRows } from "../../../core/src/fields/array-rows.js";
 import type { Fieldset, FieldsetInput } from "../../../core/src/fields/fieldset.js";
 import type { Row, RowList } from "../../../core/src/fields/rows.js";
 import type { FieldState, StateHandle } from "../../../core/src/internal/field-handle.js";
-import type { FormKey } from "../../../core/src/internal/form-state.js";
+import { own, sameEntries, sameList } from "../../../core/src/internal/equality.js";
+import { type FormKey, type FormState, type FormStateSnapshot, listAt } from "../../../core/src/internal/form-state.js";
 import type { SubmissionEngine } from "../../../core/src/submission/engine.js";
 import { type AsyncChecks, createAsyncChecks } from "../../../core/src/validation/async.js";
 
@@ -45,6 +46,79 @@ interface AdapterFeatures {
   readonly [name: string]: unknown;
 }
 
+/** Something a hook reads through `useSyncExternalStore`. */
+interface Readable {
+  get(this: void): unknown;
+}
+
+/** The parts of a form that the hooks subscribe to. */
+interface Subscribable {
+  get(this: void): Pick<FormStateSnapshot<object, unknown>, "values" | "dirty" | "touched" | "errors">;
+  field(this: void, key: string): { get(this: void): object };
+  readonly status: Readable;
+  /** Undefined for a field without rows, whatever the form's type says. */
+  rows?(this: void, key: string): (Readable & Pick<ArrayRows<unknown>, "~tracking">) | undefined;
+}
+
+/**
+ * Reads what each `get` returned when its form was made, which is what the
+ * server rendered. A Suspense boundary may hydrate long after the form, when
+ * the current state no longer fits its HTML. By `get`, since a copy of a
+ * handle still has the same one.
+ */
+const initial = new WeakMap<Readable["get"], () => unknown>();
+
+/** Makes `read` the initial state of `source`. It runs at most once, and only if a component hydrates with it. */
+function setInitial({ get }: Readable, read: () => unknown) {
+  if (initial.has(get)) return;
+  let kept: { readonly state: unknown } | undefined;
+  initial.set(get, () => (kept ??= { state: read() }).state);
+}
+
+/** For `useSyncExternalStore`, which reads it on the server and to hydrate, then goes on with `get`. */
+function initialOf<T>(get: () => T): () => T;
+function initialOf(get: () => unknown) {
+  return initial.get(get) ?? get;
+}
+
+/**
+ * `mounted` with a form that sets the initial state of each handle and of
+ * each array's rows when it is asked for them. It makes none itself, and
+ * keeps only the first snapshot, from which it can tell them all.
+ */
+function withInitial<T extends { readonly form: object }>(mounted: T): T {
+  const { get, field, status, rows }: Partial<Subscribable> = mounted.form;
+  if (!get || !field || !status) return mounted;
+  const first = get();
+  const firstStatus = status.get();
+  setInitial(status, () => firstStatus);
+  const members = {
+    field(key: string) {
+      const handle = field(key);
+      setInitial(handle, () => {
+        const state = {
+          value: own(first.values, key),
+          dirty: own(first.dirty, key) === true,
+          touched: own(first.touched, key) === true,
+          errors: listAt(first.errors, key),
+        };
+        const now = handle.get();
+        // The same object when nothing changed, so that the component doesn't render again after it hydrates.
+        return sameEntries(now, state, (a, b) => Object.is(a, b) || sameList(a, b)) ? now : state;
+      });
+      return handle;
+    },
+    ...(rows && {
+      rows(key: string) {
+        const list = rows(key);
+        if (list) setInitial(list, () => list["~tracking"].listOf(first));
+        return list;
+      },
+    }),
+  };
+  return Object.assign({}, mounted, { form: Object.assign({}, mounted.form, members) });
+}
+
 /** What a hook mounts its form with. */
 interface Connection {
   /** The given engine, which refuses submissions while disconnected. */
@@ -52,6 +126,8 @@ interface Connection {
   readonly isConnected: () => boolean;
   /** Calls `stop` on every disconnect, before the pending submission is cancelled. If it throws, that still happens. */
   readonly onDisconnect: (stop: () => void) => void;
+  /** Calls `read` once, when the form and its features are made. */
+  readonly onMounted: (read: () => void) => void;
 }
 
 /** Runs every task, even after one throws, then throws the first error. */
@@ -82,6 +158,7 @@ function connectionOf(form: object): Connectable | undefined {
 function createConnection<T extends { readonly form: object }>(engine: SubmissionEngine, mount: (connection: Connection) => T) {
   let connected = true;
   const stops: (() => void)[] = [];
+  const reads: (() => void)[] = [];
   let cancel: (() => void) | undefined;
   const gated: SubmissionEngine = (hooks) => {
     const inner = engine(hooks);
@@ -91,11 +168,13 @@ function createConnection<T extends { readonly form: object }>(engine: Submissio
       cancel,
     };
   };
-  const mounted = mount({
+  const mounted = withInitial(mount({
     engine: gated,
     isConnected: () => connected,
     onDisconnect: (stop) => { stops.push(stop); },
-  });
+    onMounted: (read) => { reads.push(read); },
+  }));
+  for (const read of reads) read();
   const features = connectionOf(mounted.form);
   /** Cancels the pending work and refuses more until `connect`. The state stays. */
   const disconnect = () => {
@@ -167,14 +246,18 @@ export function useHeadlessForm<V extends object, Props, Result>(
  * `validate` returns `cancelled`, as after `dispose`. Which fields had their
  * first check stays, so the first edit after a reconnect checks them again.
  */
-function connectTiming(source: FieldTimingSource, { isConnected, onDisconnect }: Connection): FieldTimingSource {
+function connectTiming(source: FieldTimingSource, { isConnected, onDisconnect, onMounted }: Connection): FieldTimingSource {
   return <F extends Fieldset>(fields: F): FieldTimingConnection<F> => {
     type Values = FieldsetInput<F>;
     const timing = source(fields);
     onDisconnect(timing.cancel);
+    // The checks that a feature started as the form was made. `pending` isn't in the form's snapshot.
+    let started: readonly string[] = [];
+    let checks: FormState<Values>["aside"] | undefined;
     return {
       ...timing,
       wrapState(given) {
+        checks = given.aside;
         const timed = timing.wrapState(given);
         return {
           ...timed,
@@ -184,10 +267,15 @@ function connectTiming(source: FieldTimingSource, { isConnected, onDisconnect }:
       extend(mounted) {
         const { form, dispose } = timing.extend(mounted);
         const handles = new Map<string, object>();
+        // Only a field that has a check is asked, so the others stay without a handle.
+        onMounted(() => {
+          started = Object.keys(fields).filter((key) => checks?.current?.get(key) && form.field(key).pending.get());
+        });
         const field = <K extends FormKey<Values>>(key: K) => {
           let handle = handles.get(key);
           if (!handle) {
             const inner = form.field(key);
+            setInitial(inner.pending, () => started.includes(key));
             const handleBlur = () => { if (isConnected()) inner.handleBlur(); else inner.setTouched(); };
             handles.set(key, (handle = { ...inner, handleBlur }));
           }
@@ -277,20 +365,37 @@ export function useCheckedRows<F extends Fieldset, Props, Result>(
 
 /** Subscribes the component to one field. */
 export function useFieldState<T, E>(handle: StateHandle<T, E>): FieldState<T, E> {
-  return useSyncExternalStore(handle.subscribe, handle.get, handle.get);
+  return useSyncExternalStore(handle.subscribe, handle.get, initialOf(handle.get));
 }
 
 /** Subscribes the component to whether one field has a pending check, and to nothing else of the field. */
 export function useFieldPending({ pending }: Pick<TimedHandle<unknown>, "pending">): boolean {
-  return useSyncExternalStore(pending.subscribe, pending.get, pending.get);
+  return useSyncExternalStore(pending.subscribe, pending.get, initialOf(pending.get));
 }
 
 /** Subscribes the component to an array's items and rows, given the handle and the rows of the same field. */
 export function useRows<T>(handle: Pick<StateHandle<unknown>, "subscribe">, rows: ArrayRows<T>): RowList<T> {
-  return useSyncExternalStore(handle.subscribe, rows.get, rows.get);
+  return useSyncExternalStore(handle.subscribe, rows.get, initialOf(rows.get));
 }
 
 /** Subscribes the component to the submission status alone. */
 export function useSubmitStatus<Result>({ status }: Pick<HeadlessForm<unknown, Result>, "status">): SubmitStatus<Result> {
-  return useSyncExternalStore(status.subscribe, status.get, status.get);
+  return useSyncExternalStore(status.subscribe, status.get, initialOf(status.get));
+}
+
+/**
+ * Calls `onTyped` with the text of a controlled input that hydrated with other
+ * text than `value`, what it rendered. The user typed it before React listened,
+ * so no change event reports it, and the next render would erase it. After
+ * hydration React keeps the two equal, so then this does nothing.
+ *
+ * The form may have changed since the server rendered `value`. `onTyped`
+ * decides whether the text still counts.
+ */
+export function useTypedText(input: RefObject<HTMLInputElement | null>, value: string, onTyped: (text: string) => void): void {
+  // A layout effect, so that the text is in the form before the first render that could erase it.
+  useLayoutEffect(() => {
+    const text = input.current?.value;
+    if (text !== undefined && text !== value) onTyped(text);
+  }, [input, value, onTyped]);
 }
