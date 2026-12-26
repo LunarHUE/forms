@@ -5,7 +5,7 @@ import { createFieldHandles, type FieldHandles } from "../internal/field-handle.
 import { createFormState, type FormState } from "../internal/form-state.js";
 import { createTransactionState, type TransactionState } from "../internal/transaction.js";
 import type { FormResetOptions } from "../store.js";
-import type { Settlement, Snapshot, SubmissionEngine } from "../submission/engine.js";
+import type { Settlement, Snapshot, SubmissionEngine, SubmissionEngineFor } from "../submission/engine.js";
 import type { SubmittedErrors } from "../submission/place.js";
 import type { PlatformAbortSignal } from "../value.js";
 import type { Definition, ResolveArgs, ResolvedDefinition } from "./definition.js";
@@ -102,13 +102,15 @@ export interface MountTransformOptions<V extends object, Output, Props, Result> 
 
 /** For a definition made with `withSubmission` or `withReject`. */
 export interface MountSubmissionOptions<V extends object, Props, Result, Intent, Call extends readonly unknown[]>
-  extends Pick<MountFormOptions<V, Props, Result>, "engine" | "validate"> {
+  extends Pick<MountFormOptions<V, Props, Result>, "validate"> {
+  readonly engine: SubmissionEngineFor<NoInfer<Intent>>;
   readonly definition: Pick<SubmissionDefinition<ConfigOption, V, V, Props, Result, Intent, Call>, "resolve">;
 }
 
 /** The same for one whose `onSubmit` takes something else than the form holds. */
 export interface MountSubmissionTransformOptions<V extends object, Output, Props, Result, Intent, Call extends readonly unknown[]>
-  extends Pick<MountTransformOptions<V, Output, Props, Result>, "engine" | "validate"> {
+  extends Pick<MountTransformOptions<V, Output, Props, Result>, "validate"> {
+  readonly engine: SubmissionEngineFor<NoInfer<Intent>>;
   readonly definition: Pick<SubmissionDefinition<ConfigOption, V, Output, Props, Result, Intent, Call>, "resolve">;
 }
 

@@ -116,3 +116,12 @@ export type SubmissionEngine = <V, O, I, E, R, P>(
   submit(intent: I): Promise<Settlement<I, R>>;
   cancel(): void;
 };
+
+/** One form's engine. `submit` isn't a method, so its intent is checked strictly. */
+export interface EngineInstance<I, R> {
+  readonly submit: (intent: I) => Promise<Settlement<I, R>>;
+  cancel(): void;
+}
+
+/** An engine for forms with the intent `I`. Every `SubmissionEngine` is one, and `quietSaves` makes one that reads the intent. */
+export type SubmissionEngineFor<I> = <V, O, E, R, P>(hooks: SubmissionHooks<V, O, I, E, R, P>) => EngineInstance<I, R>;
