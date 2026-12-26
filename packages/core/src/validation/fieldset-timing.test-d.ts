@@ -4,9 +4,11 @@ import { field, validate } from "../fields/field.js";
 import { schemaField } from "../fields/schema.js";
 import type { FormState } from "../internal/form-state.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
+import type { PlatformAbortSignal } from "../value.js";
 import { submitWhen } from "./conditions.js";
 import { validateWith } from "./dependencies.js";
 import { createFieldsetTiming } from "./fieldset-timing.js";
+import { validateAsync, type AsyncCheckContext } from "./validate-async.js";
 import { validateFieldset, type FieldsetResult, type ScopedOutput } from "./fieldset.js";
 
 declare const date: StandardSchemaV1<string, Date>;
@@ -31,6 +33,7 @@ interface Output {
   event: { due: Date };
   rows: { due: Date }[];
 }
+declare const signal: PlatformAbortSignal;
 declare const values: Values;
 declare const form: FormState<Values>;
 declare const missingStart: FormState<{ end: number }>;
@@ -86,6 +89,22 @@ it("types the timing by the fieldset", async () => {
   timing.blur("due");
   // @ts-expect-error There is no such field.
   void timing.validate(["due"]);
+});
+
+it("times asynchronous checks and takes a signal per field only with a scope", () => {
+  const asked = { ...fields, name: field("", validateAsync(async (_name: string, context: AsyncCheckContext) => {
+    expectTypeOf(context.signal).toEqualTypeOf<PlatformAbortSignal | undefined>();
+    return undefined;
+  })) };
+  const timing = createFieldsetTiming(form, asked);
+  expectTypeOf(timing.validate(["name"])).toEqualTypeOf<Settled<{ name: string }>>();
+  expectTypeOf(timing.dispose).toEqualTypeOf<() => void>();
+  void validateFieldset(asked, values, { keys: ["name"], signalFor: (key) => {
+    expectTypeOf(key).toEqualTypeOf<string>();
+    return signal;
+  } });
+  // @ts-expect-error A whole validation has one signal.
+  void validateFieldset(asked, values, { signalFor: () => signal });
 });
 
 it("refuses a form or a fieldset that doesn't fit", () => {

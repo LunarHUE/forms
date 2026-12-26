@@ -42,11 +42,18 @@ export interface ValidateFieldsetOptions {
   readonly signal?: PlatformAbortSignal | undefined;
   /** Never set here. `ValidateScopeOptions` has the scope, whose output is another type. */
   readonly keys?: undefined;
+  readonly signalFor?: undefined;
 }
 
 export interface ValidateScopeOptions<Keys extends readonly string[]> extends Pick<ValidateFieldsetOptions, "signal"> {
   /** The top-level fields and groups to validate, in any order. None for an empty list. */
   readonly keys: Keys;
+  /**
+   * Gives the checks from `validateAsync` in one top-level field, its rows
+   * included, a signal of their own instead of `signal`. Called only for a
+   * field that has such a check. Aborting it stops nothing else.
+   */
+  readonly signalFor?: ((key: string) => PlatformAbortSignal) | undefined;
 }
 
 /** `K`, or never when it is a union, which doesn't say which of its names is there. */
@@ -179,7 +186,7 @@ export function validateFieldset<T extends Fieldset, const Keys extends readonly
 export function validateFieldset<T extends Fieldset>(
   fieldset: T,
   values: FieldsetInput<T>,
-  { signal, keys }: ValidateFieldsetOptions | ValidateScopeOptions<readonly string[]> = {},
+  { signal, keys, signalFor }: ValidateFieldsetOptions | ValidateScopeOptions<readonly string[]> = {},
 ): FieldsetResult<FieldsetOutput<T>> | Promise<FieldsetResult<FieldsetOutput<T>>> {
   const entries: Entry[] = [];
   const pending: Promise<void>[] = [];
@@ -195,7 +202,7 @@ export function validateFieldset<T extends Fieldset>(
     const all: StartedChecks = !checks
       ? []
       : isAsyncField(field)
-        ? field["~async"].start(field, value, siblings, signal)
+        ? field["~async"].start(field, value, siblings, signalFor?.(String(path[0])) ?? signal)
         : checkField(field, value, siblings);
     for (const started of all) {
       // An entry of its own keeps its place, whenever it settles.

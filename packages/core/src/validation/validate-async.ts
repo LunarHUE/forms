@@ -6,7 +6,11 @@ import { checkField, type CheckFailure } from "./check.js";
 
 /** What an asynchronous check gets besides the value. */
 export interface AsyncCheckContext {
-  /** The signal given to `validateFieldset`, such as the submission's. Undefined when it got none. */
+  /**
+   * Aborts once nothing needs the answer. In a submit it is the submission's.
+   * In a form with `fieldTiming`, an edit, a blur and `form.validate` give each
+   * top-level field its own. Undefined when `validateFieldset` got none.
+   */
   readonly signal: PlatformAbortSignal | undefined;
 }
 
