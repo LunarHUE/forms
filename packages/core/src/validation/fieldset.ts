@@ -39,7 +39,36 @@ export type FieldsetResult<Output> =
 export interface ValidateFieldsetOptions {
   /** Once it aborts, no other field starts and the result is `cancelled`. */
   readonly signal?: PlatformAbortSignal | undefined;
+  /** Never set here. `ValidateScopeOptions` has the scope, whose output is another type. */
+  readonly keys?: undefined;
 }
+
+export interface ValidateScopeOptions<Keys extends readonly string[]> extends Pick<ValidateFieldsetOptions, "signal"> {
+  /** The top-level fields and groups to validate, in any order. None for an empty list. */
+  readonly keys: Keys;
+}
+
+/** `K`, or never when it is a union, which doesn't say which of its names is there. */
+type Single<K> = [K] extends [(K extends unknown ? (name: K) => void : never) extends (name: infer Every) => void ? Every : never] ? K : never;
+
+/** The names that are in `Keys` for certain. None for a list of unknown length. */
+type Certain<Keys extends readonly string[]> = number extends Keys["length"]
+  ? never
+  : { [I in keyof Keys]: Single<Keys[I]> }[number];
+
+type Flat<T> = { [K in keyof T]: T[K] };
+
+/**
+ * The part of a fieldset's output that validating only `Keys` makes. A name
+ * that `Keys` may not have, as in a `("a" | "b")[]`, has an optional key.
+ * Each member of a union of tuples, such as a wizard's steps, has its own output.
+ */
+export type ScopedOutput<T, Keys extends readonly string[]> = Keys extends unknown
+  ? Flat<
+      Pick<FieldsetOutput<T>, Certain<Keys> & keyof FieldsetOutput<T>> &
+        Partial<Pick<FieldsetOutput<T>, Exclude<Keys[number], Certain<Keys>> & keyof FieldsetOutput<T>>>
+    >
+  : never;
 
 /** The keys of `Reads` that `Values` lacks or has with a type the check can't take. Readonly doesn't count. */
 type Unreadable<Reads, Values> = {
@@ -118,6 +147,11 @@ const holds = (conditions: readonly FieldCondition[] = [], value: unknown, sibli
  * there, and any other field the very value it was given. Values the fieldset
  * doesn't declare are left out.
  *
+ * With `keys`, only those top-level fields and groups are validated and in the
+ * output. Pass all the values anyway. A check or condition in scope reads the
+ * ones beside it even when they are out of scope, so a field gets the same
+ * issues as when everything is validated.
+ *
  * It writes nothing, and what a check or schema throws is in the result.
  * Aborting doesn't interrupt a running schema, so the promise waits for it and
  * then says `cancelled`. An abort can still land just before the caller
@@ -132,7 +166,17 @@ const holds = (conditions: readonly FieldCondition[] = [], value: unknown, sibli
 export function validateFieldset<T extends Fieldset>(
   fieldset: T & CheckSiblings<T>,
   values: FieldsetInput<T>,
-  { signal }: ValidateFieldsetOptions = {},
+  options?: ValidateFieldsetOptions,
+): FieldsetResult<FieldsetOutput<T>> | Promise<FieldsetResult<FieldsetOutput<T>>>;
+export function validateFieldset<T extends Fieldset, const Keys extends readonly (keyof T & string)[]>(
+  fieldset: T & CheckSiblings<T>,
+  values: FieldsetInput<T>,
+  options: ValidateScopeOptions<Keys>,
+): FieldsetResult<ScopedOutput<T, Keys>> | Promise<FieldsetResult<ScopedOutput<T, Keys>>>;
+export function validateFieldset<T extends Fieldset>(
+  fieldset: T,
+  values: FieldsetInput<T>,
+  { signal, keys }: ValidateFieldsetOptions | ValidateScopeOptions<readonly string[]> = {},
 ): FieldsetResult<FieldsetOutput<T>> | Promise<FieldsetResult<FieldsetOutput<T>>> {
   const entries: Entry[] = [];
   const pending: Promise<void>[] = [];
@@ -161,8 +205,8 @@ export function validateFieldset<T extends Fieldset>(
       // The schema refused the value even if its list is empty.
       entry.refused = true;
       for (const issue of result.issues) {
-        const keys = (issue.path ?? []).map((segment) => (typeof segment === "object" ? segment.key : segment));
-        entry.issues.push({ source: "schema", path: [...path, ...keys], issue });
+        const rest = (issue.path ?? []).map((segment) => (typeof segment === "object" ? segment.key : segment));
+        entry.issues.push({ source: "schema", path: [...path, ...rest], issue });
       }
     };
     const fail = (cause: unknown) => { entry.failures.push({ path, cause }); };
@@ -247,14 +291,16 @@ export function validateFieldset<T extends Fieldset>(
     return () => Object.fromEntries(readers.map(([key, read]) => [key, read()]));
   };
 
-  const read = walk(fieldset, values, [], true);
+  // Only the declarations are narrowed. `walk` still passes every value on as a sibling.
+  const scope = keys ? Object.fromEntries(Object.entries(fieldset).filter(([key]) => keys.includes(key))) : fieldset;
+  const read = walk(scope, values, [], true);
   const finish = (): FieldsetResult<FieldsetOutput<T>> => {
     if (aborted()) return { status: "cancelled" };
     const issues = entries.flatMap((entry) => entry.issues);
     const failures = entries.flatMap((entry) => entry.failures);
     if (failures.length > 0) return { status: "failed", failures, issues };
     if (entries.some((entry) => entry.refused) || issues.length > 0) return { status: "invalid", issues };
-    // `walk` followed the declared tree, and every schema returned its own output.
+    // `walk` followed the declared tree, which the overloads narrow to `keys`, and every schema returned its own output.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     return { status: "valid", output: read() as FieldsetOutput<T> };
   };

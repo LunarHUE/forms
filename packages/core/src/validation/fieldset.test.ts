@@ -424,3 +424,27 @@ describe("validateWith", () => {
     expect(check.mock.calls).toEqual([["x"]]);
   });
 });
+
+describe("keys", () => {
+  const throwing = vi.fn<() => undefined>(throws("out of scope"));
+  const fields = {
+    max: field(1, validate(throwing)),
+    group: { n: schemaField(count, "") },
+    rows: field(each({ n: schemaField(count, "") }), validateWith(["max"], atMost)),
+  };
+  const values = { max: 1, group: { n: "1" }, rows: [{ n: "2" }, { n: "x" }] };
+
+  it("validates only those fields, in declaration order, against all the values", () => {
+    expect(validateFieldset(fields, values, { keys: ["rows", "group", "rows"] })).toEqual({
+      status: "invalid",
+      issues: [
+        { source: "returned", path: ["rows"], error: { message: "Too many" } },
+        { source: "schema", path: ["rows", 1, "n"], issue: { message: "Not a number" } },
+      ],
+    });
+    expect(validateFieldset(fields, values, { keys: ["group"] })).toStrictEqual({ status: "valid", output: { group: { n: 1 } } });
+    expect(validateFieldset(fields, values, { keys: [] })).toStrictEqual({ status: "valid", output: {} });
+    expect(throwing).not.toHaveBeenCalled();
+    expect(validateFieldset(fields, values)).toMatchObject({ status: "failed" });
+  });
+});
