@@ -1,5 +1,5 @@
 import { own } from "../internal/equality.js";
-import type { FormState } from "../internal/form-state.js";
+import { listAt, type FormState } from "../internal/form-state.js";
 import type { TransactionState } from "../internal/transaction.js";
 
 /**
@@ -65,14 +65,6 @@ export function trackRejected(): RejectedErrors {
       },
     }),
     hooks(place, form, status, publish) {
-      const claiming: typeof form = {
-        ...form,
-        setErrors(key, errors) {
-          // `place` runs in one transaction, so no listener is called in between.
-          form.setErrors(key, errors);
-          change().set(key, attempt);
-        },
-      };
       const settle = (outcome: string, quiet: boolean) => {
         if (outcome === "submitting") return;
         attempt.quiet = quiet;
@@ -97,7 +89,28 @@ export function trackRejected(): RejectedErrors {
         }
       };
       return {
-        place: (input, errors) => place(claiming, input, errors),
+        place: (input, errors) =>
+          form.run(() => {
+            // Written together, since each `setErrors` copies the whole record.
+            // Without a prototype, so that a field can be named `__proto__`.
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+            const lists = Object.create(null) as Record<string, unknown>;
+            const { errors: old, issues } = form.get();
+            const placed = place(
+              {
+                ...form,
+                // `place` never gives an empty list, which would have to remove the key.
+                setErrors(key, list) {
+                  lists[key] = [...listAt(issues, key), ...list];
+                  change().set(key, attempt);
+                },
+              },
+              input,
+              errors,
+            );
+            form.update({ errors: { ...old, ...lists } });
+            return placed;
+          }),
         // One transaction, so a form listener that the cleared errors wake sees the new status.
         publish: (next) => {
           status.run(() => {
