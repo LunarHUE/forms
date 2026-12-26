@@ -1,4 +1,4 @@
-// Run after build. Until the 0.3 barrel lands, import the built ESM directly.
+// Run after build. Most of 0.3 has no public export yet, so its cases import the built ESM directly.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { build } from "vite";
@@ -351,6 +351,24 @@ for (const selected of [undefined, "original", "replacement"]) {
   assert.equal(code.includes("replacementBaseline"), selected === "replacement", `${selected} build, replacement baselineOnSubmit`);
   const others = /\/(features\/(autosave|connection|history|journal|persist|rebase|rebase-plan)|fields\/[\w-]*rows|submission\/[\w-]+)\.js$/;
   assert.deepEqual(modules.filter((id) => others.test(id)), [], `${selected} build, other modules`);
+}
+
+// The roots export `define` beside `createForms`. A bundle has only the one it uses.
+for (const [root, factory] of [["core", "createFormsCore"], ["react", "createForms"], ["solid", "createForms"]]) {
+  /** @type {[string, string[] | undefined][]} */
+  const cases = [
+    ["define", ["define/definition"]],
+    ["configOption", ["define/extension"]],
+    ["field", ["fields/field"]],
+    ["withFields", ["define/extension", "define/with-fields", "fields/fieldset", "internal/equality"]],
+    [factory, undefined],
+  ];
+  for (const [used, expected] of cases) {
+    const { modules } = await bundle("root", `export { ${used} } from "../packages/${root}/dist/esm/index.js";`);
+    const kept = modules.flatMap((id) => /\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []).toSorted();
+    if (expected) assert.deepEqual(kept, expected, `${root} ${used} build, modules`);
+    else assert.deepEqual(kept.filter((id) => /^(define|fields)\//.test(id)), [], `${root} ${used} build, 0.3 modules`);
+  }
 }
 
 async function bundle(name, source) {

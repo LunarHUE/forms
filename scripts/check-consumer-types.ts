@@ -29,7 +29,17 @@ interface Consumer {
 }
 
 const plugins = (adapter: string) => `
-import { createForms, defineField, type FieldApi, type refuse as fromMain } from "@lunarhue/forms-${adapter}";
+import {
+  configOption,
+  createForms,
+  define,
+  defineField,
+  field,
+  withFields,
+  type ConfigOption,
+  type FieldApi,
+  type refuse as fromMain,
+} from "@lunarhue/forms-${adapter}";
 import { history, refuse, ruled, rules } from "@lunarhue/forms-${adapter}/plugins";
 import { digits, masked } from "@lunarhue/forms-${adapter}/text";
 
@@ -52,6 +62,19 @@ export const order = forms.define(
 );
 
 export const undoLimit = history(10);
+
+export interface Summary extends ConfigOption {
+  readonly summary: (values: this["~form"]["input"]) => string;
+}
+export const summary = configOption<Summary>("summary");
+export const defineSummary = summary(define);
+export const defineContact = withFields(defineSummary);
+export const address = { street: field(""), city: field("Oslo") };
+
+export const profile = define({ defaultValues: { name: "" }, onSubmit: async (values) => values.name.length });
+export const invite = define((props: { readonly email: string }) => ({ defaultValues: { email: props.email } }));
+export const summarized = defineSummary({ defaultValues: { name: "" }, summary: (values) => values.name });
+export const contact = defineContact({ fields: { name: field(""), address }, summary: (values) => values.address.city });
 `;
 
 // Valibot, zustand and devtools with React, zod and a signal with Solid, so
