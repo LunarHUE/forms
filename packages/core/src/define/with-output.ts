@@ -1,16 +1,16 @@
 import type { FormError } from "../errors.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
-import { hasOwn, own } from "../internal/equality.js";
-import { findRow } from "../internal/find-row.js";
 import type { FormState } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
 import type { SubmissionEngine } from "../submission/engine.js";
-import { validateFieldset, type CheckSiblings, type FieldsetIssue, type FieldsetPath, type FieldsetResult } from "../validation/fieldset.js";
+import type { MountFieldRowsSubmissionOptions, MountFieldsSubmissionOptions } from "./output-submission.js";
+import { validateFieldset, type CheckSiblings, type FieldsetPath, type FieldsetResult } from "../validation/fieldset.js";
+import { currentPath, toError } from "../validation/fieldset-issues.js";
 import type { DefinitionTypes, ResolveArgs, ResolvedDefinition, SubmitContext } from "./definition.js";
 import type { ConfigOption, OptionsFor } from "./extension.js";
 import { mountForm, type MountedForm, type ValidateContext } from "./headless.js";
 import type { FieldRowsSource, RowsForm } from "./field-rows.js";
-import type { MountFieldRowsSubmissionOptions, MountFieldsSubmissionOptions } from "./output-submission.js";
+import type { FieldTimingSource, StartSubmit, Timed } from "./field-timing.js";
 import type { FieldsConfig, FieldsDefine, FieldsOption } from "./with-fields.js";
 
 /** An error of a form from `mountFields`. */
@@ -100,6 +100,11 @@ export interface MountFieldsOptions<F extends Fieldset, Props, Result> {
    * `each` field. Has no default, so a form without it doesn't ship that code.
    */
   readonly rows?: FieldRowsSource | undefined;
+  /**
+   * Pass `fieldTiming()` to also check fields on edits and blurs, and to give
+   * the form `validate`. Has no default, so a form without it doesn't ship that code.
+   */
+  readonly timing?: FieldTimingSource | undefined;
 }
 
 /** `mountFields` options for a form with `rows`. */
@@ -107,47 +112,9 @@ export interface MountFieldRowsOptions<F extends Fieldset, Props, Result> extend
   readonly rows: FieldRowsSource;
 }
 
-const toError = (found: FieldsetIssue): FieldsetError =>
-  found.source === "schema" ? { message: found.issue.message, path: found.path } : { ...found.error, path: found.path };
-
-const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
-
-/**
- * The path in `after` of an issue found in `before`, or undefined when an edit
- * may have made it stale. It follows a row to its new index. An issue about a
- * whole field, an array included, needs that field's value to be the same.
- */
-function currentPath(fields: Fieldset, { source, path }: FieldsetIssue, before: unknown, after: unknown): FieldsetPath | undefined {
-  const current = [...path];
-  let group: unknown = fields;
-  for (let at = 0; at < path.length; at++) {
-    const key = String(path[at]);
-    if (!isObject(group) || !isObject(before) || !isObject(after)) return undefined;
-    const node = own(group, key);
-    if (!isObject(node)) return undefined;
-    const [was, is] = [own(before, key), own(after, key)];
-    if (own(node, "~field") === true) {
-      // A schema on the array itself may report a path into a row, but it read the whole array.
-      const inRow = own(node, "~each") === true && at + 1 < path.length && !(source === "schema" && hasOwn(node, "schema"));
-      // A field's checks read the fields it names. So does `validateWhen`, which also covers the rows.
-      if ((!inRow && source === "returned") || hasOwn(node, "~validateWhen")) {
-        const names = Object.keys(own(node, "~dependsOn") ?? {});
-        const [old, now] = [before, after];
-        if (names.some((name) => !Object.is(own(old, name), own(now, name)))) return undefined;
-      }
-      if (!inRow) return Object.is(was, is) ? current : undefined;
-      if (!Array.isArray(was) || !Array.isArray(is)) return undefined;
-      at++;
-      const index = Number(path[at]);
-      const next = findRow(was, is, index, own(node, "keyOf"));
-      if (next === undefined || next < 0) return undefined;
-      current[at] = next;
-      [group, before, after] = [own(node, "row"), was[index], is[next]];
-    } else {
-      [group, before, after] = [node, was, is];
-    }
-  }
-  return undefined;
+/** `mountFields` options for a form with timed checks. */
+export interface MountTimedOptions<F extends Fieldset, Props, Result> extends MountFieldsOptions<F, Props, Result> {
+  readonly timing: FieldTimingSource;
 }
 
 /** Validates one submission's input and puts the issues on the top-level fields they are in. */
@@ -155,7 +122,10 @@ function checkOutput<F extends Fieldset>(
   form: Pick<FormState<FieldsetInput<F>>, "get" | "run" | "update">,
   fields: F & CheckSiblings<F>,
   { input, signal }: ValidateContext<FieldsetInput<F>>,
+  start?: StartSubmit,
 ) {
+  // Before the checks, so that an edit from here on counts as newer.
+  const claim = start?.();
   const finish = (result: FieldsetResult<FieldsetOutput<F>>) => {
     if (result.status === "cancelled" || signal.aborted) return false;
     // The engine settles as `failed` with what was thrown. The value may be fine, so the issues stay.
@@ -167,7 +137,7 @@ function checkOutput<F extends Fieldset>(
         const path = currentPath(fields, issue, input, values);
         return path ? [toError({ ...issue, path })] : [];
       });
-      for (const key of Object.keys(fields)) {
+      for (const key of claim?.() ?? Object.keys(fields)) {
         // This also clears the older issues, which this run replaces even where the value was edited.
         setIssues<Record<string, unknown>>(form, key, current.filter(({ path }) => path?.[0] === key));
       }
@@ -201,7 +171,16 @@ function checkOutput<F extends Fieldset>(
  *
  * With `withSubmission` or `withReject` after `withOutput`, `submit` and
  * `onSubmit`'s context get what they add, as in `mountForm`.
+ * With `timing: fieldTiming()` it also checks fields on edits and blurs.
  */
+export function mountFields<F extends Fieldset, Props, Result, Intent, Call extends readonly unknown[]>(
+  options: MountFieldRowsSubmissionOptions<F, Props, Result, Intent, Call> & { readonly timing: FieldTimingSource },
+  ...props: ResolveArgs<Props>
+): Timed<F, RowsForm<F, Result, Intent, Call>>;
+export function mountFields<F extends Fieldset, Props, Result, Intent, Call extends readonly unknown[]>(
+  options: MountFieldsSubmissionOptions<F, Props, Result, Intent, Call> & { readonly timing: FieldTimingSource },
+  ...props: ResolveArgs<Props>
+): Timed<F, MountedForm<FieldsetInput<F>, Result, FieldsetError, Intent, Call>>;
 export function mountFields<F extends Fieldset, Props, Result, Intent, Call extends readonly unknown[]>(
   options: MountFieldRowsSubmissionOptions<F, Props, Result, Intent, Call>,
   ...props: ResolveArgs<Props>
@@ -210,6 +189,14 @@ export function mountFields<F extends Fieldset, Props, Result, Intent, Call exte
   options: MountFieldsSubmissionOptions<F, Props, Result, Intent, Call>,
   ...props: ResolveArgs<Props>
 ): MountedForm<FieldsetInput<F>, Result, FieldsetError, Intent, Call>;
+export function mountFields<F extends Fieldset, Props, Result>(
+  options: MountFieldRowsOptions<F, Props, Result> & MountTimedOptions<F, Props, Result>,
+  ...props: ResolveArgs<Props>
+): Timed<F, RowsForm<F, Result>>;
+export function mountFields<F extends Fieldset, Props, Result>(
+  options: MountTimedOptions<F, Props, Result>,
+  ...props: ResolveArgs<Props>
+): Timed<F, MountedForm<FieldsetInput<F>, Result, FieldsetError>>;
 export function mountFields<F extends Fieldset, Props, Result>(
   options: MountFieldRowsOptions<F, Props, Result>,
   ...props: ResolveArgs<Props>
@@ -220,7 +207,7 @@ export function mountFields<F extends Fieldset, Props, Result>(
 ): MountedForm<FieldsetInput<F>, Result, FieldsetError>;
 // As in `mountForm`, the call and its intent are unknown in here.
 export function mountFields<F extends Fieldset, Props, Result>(
-  { definition, engine, rows }: Pick<MountFieldsOptions<F, Props, Result>, "engine" | "rows"> & {
+  { definition, engine, rows, timing }: Pick<MountFieldsOptions<F, Props, Result>, "engine" | "rows" | "timing"> & {
     readonly definition: { readonly resolve: (...props: ResolveArgs<Props>) => ResolvedOutput<ConfigOption, F, Props, Result, never> };
   },
   ...props: ResolveArgs<Props>
@@ -229,15 +216,18 @@ export function mountFields<F extends Fieldset, Props, Result>(
   // `mountForm` finds a submission step's part in it, whatever this type says.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const resolved = definition.resolve(...props) as ResolvedOutput<ConfigOption, F, Props, Result>;
-  const connection = rows?.<F>(resolved.fields);
+  const tracked = rows?.<F>(resolved.fields);
+  const timed = timing?.<F>(resolved.fields);
   const mounted: MountedForm<FieldsetInput<F>, Result, FieldsetError, unknown, unknown[]> = mountForm(
     {
       definition: { resolve: () => resolved },
       engine,
-      validate: (form, context) => checkOutput(form, resolved.fields, context),
-      wrapState: connection?.wrapState,
+      validate: (form, context) => checkOutput(form, resolved.fields, context, timed?.startSubmit),
+      // The checks run after the rows moved the issues, and also on what the rows write.
+      wrapState: tracked ? (state) => tracked.wrapState(state, timed?.wrapState) : timed?.wrapState,
     },
     ...props,
   );
-  return connection ? connection.extend(mounted) : mounted;
+  const extended = timed ? timed.extend(mounted) : mounted;
+  return tracked ? tracked.extend(extended) : extended;
 }

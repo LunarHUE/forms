@@ -80,7 +80,7 @@ interface AnyContext<F extends Fieldset, Props, Intent> extends SubmitContext<Fi
 
 /** `mountFields` options for a definition that also has a submission step. */
 export interface MountFieldsSubmissionOptions<F extends Fieldset, Props, Result, Intent, Call extends readonly unknown[]>
-  extends Pick<MountFieldsOptions<F, Props, Result>, "engine" | "rows"> {
+  extends Pick<MountFieldsOptions<F, Props, Result>, "engine" | "rows" | "timing"> {
   readonly definition: Pick<OutputSubmissionDefinition<ConfigOption, F, Props, Result, Intent, Call, AnyContext<F, Props, Intent>>, "resolve">;
 }
 

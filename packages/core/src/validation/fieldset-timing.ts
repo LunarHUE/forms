@@ -1,4 +1,3 @@
-import type { FieldsetError } from "../define/with-output.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
 import { own } from "../internal/equality.js";
 import { setIssues } from "../internal/issues.js";
@@ -9,10 +8,10 @@ import {
   validateFieldset,
   type CheckSiblings,
   type FieldsetFailure,
-  type FieldsetIssue,
   type FieldsetResult,
   type ScopedOutput,
 } from "./fieldset.js";
+import { toError } from "./fieldset-issues.js";
 import { createTimedWrites, markChecked, type TimedForm, type TimedWrites } from "./timing.js";
 
 export interface FieldsetTimingOptions {
@@ -43,10 +42,6 @@ export interface FieldsetTiming<T extends Fieldset> extends TimedWrites<Fieldset
     keys: Keys,
   ): FieldsetResult<ScopedOutput<T, Keys>> | Promise<FieldsetResult<ScopedOutput<T, Keys>>>;
 }
-
-// The errors `mountFields` makes, so a field has the same ones before and after a submit.
-const toError = (found: FieldsetIssue): FieldsetError =>
-  found.source === "schema" ? { message: found.issue.message, path: found.path } : { ...found.error, path: found.path };
 
 /**
  * `createValidationTiming` for fields with conditions, schemas, nested groups
@@ -108,6 +103,7 @@ export function createFieldsetTiming<T extends Fieldset>(
         const changed = Object.keys(fieldset).filter((key) => !Object.is(own(values, key), own(input, key)));
         const stale = affected(changed);
         const found = settled.status === "invalid" ? settled.issues : [];
+        const settledKeys: Key[] = [];
         let current = true;
         for (const key of keys) {
           if (!checked.current?.has(key) || checked.current.get(key) !== mark) {
@@ -117,9 +113,12 @@ export function createFieldsetTiming<T extends Fieldset>(
           const outdated = stale.includes(key);
           if (outdated) current = false;
           else if (settled.status === "failed") continue;
+          else settledKeys.push(key);
           const issues = outdated ? [] : found.filter(({ path }) => path[0] === key);
           setIssues<Record<string, unknown>>(form, key, issues.map(toError));
         }
+        // Without its mark, a field says that nothing newer than its issues is on the way.
+        if (mark && settledKeys.length > 0) markChecked(form, settledKeys);
         return current ? settled : { status: "cancelled" };
       });
     return result instanceof Promise ? result.then(finish) : finish(result);

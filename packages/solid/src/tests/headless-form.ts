@@ -1,7 +1,14 @@
 import { batch, createSignal } from "#solid";
 import { onCleanup, type Accessor } from "solid-js";
 import type { ResolveArgs } from "../../../core/src/define/definition.js";
+import type { FieldRows } from "../../../core/src/define/field-rows.js";
 import { mountForm, type HeadlessForm, type MountFormOptions, type SubmitStatus } from "../../../core/src/define/headless.js";
+import { mountFields, type FieldsetError, type MountFieldRowsOptions, type MountFieldsOptions } from "../../../core/src/define/with-output.js";
+import type { FormError } from "../../../core/src/errors.js";
+import type { ArrayRows } from "../../../core/src/fields/array-rows.js";
+import type { Fieldset, FieldsetInput } from "../../../core/src/fields/fieldset.js";
+import type { RowList } from "../../../core/src/fields/rows.js";
+import type { FieldState, StateHandle } from "../../../core/src/internal/field-handle.js";
 
 // The least a Solid adapter needs on the 0.3 headless form. It lives with the
 // tests and imports core's source by path, since core doesn't export that form yet.
@@ -22,17 +29,32 @@ export function createSource<S extends object>(source: Source<S>): Accessor<S> {
   return state;
 }
 
+/** An array's state with its rows. */
+export interface RowsState<T, E> extends FieldState<T[], E>, Pick<RowList<T>, "rows"> {}
+
+/**
+ * Mirrors an array, given the handle and the rows of the same field. Both are
+ * in one signal, so an effect in Solid 1 can't see moved rows with old errors.
+ */
+export function createRowsSource<T, E>(handle: StateHandle<T[], E>, rows: Pick<ArrayRows<T>, "get">): Accessor<RowsState<T, E>> {
+  return createSource<RowsState<T, E>>({
+    get: () => ({ ...handle.get(), rows: rows.get().rows }),
+    subscribe: handle.subscribe,
+  });
+}
+
 /** The headless form, with its status as an accessor. */
-export interface SolidForm<V, Result> extends Omit<HeadlessForm<V, Result>, "status"> {
+export interface SolidForm<V, Result, E = FormError> extends Omit<HeadlessForm<V, Result, E>, "status"> {
   readonly status: Accessor<SubmitStatus<Result>>;
 }
 
-/** Mounts a form that is disposed with the current owner. The props are read once, as the form is made. */
-export function createHeadlessForm<V extends object, Props, Result>(
-  options: MountFormOptions<V, Props, Result>,
-  ...props: ResolveArgs<Props>
-): SolidForm<V, Awaited<Result>> {
-  const { form, dispose } = mountForm(options, ...props);
+/** A form from `mountFields` with `rows`. */
+export interface SolidRowsForm<F extends Fieldset, Result> extends SolidForm<FieldsetInput<F>, Result, FieldsetError> {
+  readonly rows: FieldRows<F>;
+}
+
+/** Disposes the form with the current owner and keeps whatever else it has, such as `rows`. */
+function adapt<V, Result, E>({ form, dispose }: { readonly form: HeadlessForm<V, Result, E>; dispose(this: void): void }): SolidForm<V, Result, E> {
   onCleanup(dispose);
   return {
     ...form,
@@ -42,4 +64,28 @@ export function createHeadlessForm<V extends object, Props, Result>(
     run: (fn) => batch(() => form.run(fn)),
     reset: (to) => batch(() => form.reset(to)),
   };
+}
+
+/** Mounts a form that is disposed with the current owner. The props are read once, as the form is made. */
+export function createHeadlessForm<V extends object, Props, Result>(
+  options: MountFormOptions<V, Props, Result>,
+  ...props: ResolveArgs<Props>
+): SolidForm<V, Awaited<Result>> {
+  return adapt(mountForm(options, ...props));
+}
+
+/** `createHeadlessForm` for `mountFields`. With `rows: fieldRows()` the form has `rows`. */
+export function createFieldsForm<F extends Fieldset, Props, Result>(
+  options: MountFieldRowsOptions<F, Props, Result>,
+  ...props: ResolveArgs<Props>
+): SolidRowsForm<F, Awaited<Result>>;
+export function createFieldsForm<F extends Fieldset, Props, Result>(
+  options: MountFieldsOptions<F, Props, Result>,
+  ...props: ResolveArgs<Props>
+): SolidForm<FieldsetInput<F>, Awaited<Result>, FieldsetError>;
+export function createFieldsForm<F extends Fieldset, Props, Result>(
+  options: MountFieldsOptions<F, Props, Result>,
+  ...props: ResolveArgs<Props>
+): SolidForm<FieldsetInput<F>, Awaited<Result>, FieldsetError> {
+  return adapt(mountFields(options, ...props));
 }

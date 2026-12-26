@@ -11,6 +11,7 @@ import { validateWith } from "../validation/dependencies.js";
 import { defineForm, type InputOf, type OutputOf, type PropsOf, type ResultOf } from "./definition.js";
 import { configOption, type ConfigOption } from "./extension.js";
 import { fieldRows } from "./field-rows.js";
+import { fieldTiming } from "./field-timing.js";
 import { mountForm, type SubmitStatus } from "./headless.js";
 import { withRowErrors, type RowSubmissionContext } from "./output-submission.js";
 import { pipe } from "./pipe.js";
@@ -243,4 +244,13 @@ it("keeps earlier options and refuses later ones", () => {
   }
   // @ts-expect-error The option's name is taken.
   void (() => pipe(defineForm, configOption<Taken>("submitDefaults"), withFields, withOutput, withReject));
+});
+
+it("keeps submission arguments and scoped validation with timed rows", () => {
+  const { form } = mountFields({ definition: post, engine, rows: fieldRows(), timing: fieldTiming() }, props);
+  form.field("title").handleBlur();
+  expectTypeOf(form.rows("members")).toEqualTypeOf<ArrayRows<Input["members"][number]>>();
+  expectTypeOf(form.submit({ action: "publish" })).toEqualTypeOf<Promise<Settlement<SaveArguments, { dates: Date[] }>>>();
+  // @ts-expect-error Only top-level field names are in scope.
+  void form.validate(["due"]);
 });

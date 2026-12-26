@@ -6,6 +6,7 @@ import type { StandardSchemaV1 } from "../standard-schema.js";
 import { createSubmissionEngine, type SubmissionEngine } from "../submission/engine.js";
 import { defineForm } from "./definition.js";
 import { fieldRows } from "./field-rows.js";
+import { fieldTiming } from "./field-timing.js";
 import { withRowErrors, type RowSubmissionContext } from "./output-submission.js";
 import { pipe } from "./pipe.js";
 import { withFields } from "./with-fields.js";
@@ -273,4 +274,25 @@ describe("withRowErrors", () => {
     expect(intents).toEqual([{ action: "draft", notify: true }]);
     expect(form.get().errors.members).toEqual([{ ...full, path: ["members", 0, "seats"] }]);
   });
+});
+
+it("submits transformed rows with the chosen intent after a timed correction", async () => {
+  const definition = defineNested({
+    fields,
+    defaultValues: { members: [a, b] },
+    submitDefaults: { action: "draft", notify: false },
+    onSubmit: (values, { intent, reject }) => {
+      expect(intent.action).toBe("publish");
+      expect(values.members[0]?.seats).toBe(2);
+      reject({ "members.0.seats": full });
+    },
+  });
+  const { form, dispose } = mountFields({ definition, engine, rows: fieldRows(), timing: fieldTiming() });
+  expect(await form.submit()).toMatchObject({ status: "invalid" });
+  form.field("title").setValue("Team");
+  expect(form.field("title").get().errors).toEqual([]);
+  form.rows("members").replace([b, a]);
+  expect(await form.submit({ action: "publish" })).toMatchObject({ status: "rejected" });
+  expect(form.get().errors.members).toEqual([{ ...full, path: ["members", 0, "seats"] }]);
+  dispose();
 });
