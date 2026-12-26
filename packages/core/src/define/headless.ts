@@ -3,6 +3,7 @@ import { featurePlanOf, type FeaturePlan, type NoFeatures } from "../features/pl
 import { equalValues } from "../internal/equality.js";
 import { createFieldHandles, type FieldHandles } from "../internal/field-handle.js";
 import { createFormState, type FormState } from "../internal/form-state.js";
+import { type ResetHook, resetHooks } from "../internal/reset-hooks.js";
 import { createTransactionState, type TransactionState } from "../internal/transaction.js";
 import type { FormResetOptions } from "../store.js";
 import type { Settlement, Snapshot, SubmissionEngine, SubmissionEngineFor } from "../submission/engine.js";
@@ -122,6 +123,9 @@ export type MountedForm<V, Result, E = FormError, Intent = undefined, Call exten
   "form" | "dispose"
 >;
 
+/** `FormState`'s `update` for a mounted `Form`. */
+export type UpdateOf<Form> = Form extends { get(this: void): infer S } ? (this: void, change: Partial<S>) => void : never;
+
 /** The option that installs features on a form. `M` is what the mount function returns without it. */
 export interface FeaturesOption<M extends { readonly form: object }, Features extends object> {
   /**
@@ -130,9 +134,13 @@ export interface FeaturesOption<M extends { readonly form: object }, Features ex
    * Its fields, submission and rows work, but the features aren't on it yet.
    * Each feature's API is then at `form[name]`.
    *
+   * `update` writes any part of the form's state at once. It is for a feature
+   * such as `rebase` that writes what no form member does. Errors aren't moved
+   * or cleared for it. With `fieldTiming()`, changed values are then checked.
+   *
    * Has no default, so a form without features doesn't ship any.
    */
-  readonly features?: ((plan: FeaturePlan<M["form"], NoFeatures>, form: M["form"]) => FeaturePlan<M["form"], Features>) | undefined;
+  readonly features?: ((plan: FeaturePlan<M["form"], NoFeatures>, form: M["form"], update: UpdateOf<M["form"]>) => FeaturePlan<M["form"], Features>) | undefined;
 }
 
 /** `M`, what a mount function returns, with the features' APIs on its form. Without features it is `M` itself. */
@@ -147,7 +155,7 @@ interface Wired<V extends object> {
 type LooseForm<V, Result> = HeadlessForm<V, Awaited<Result>, FormError, unknown, unknown[]>;
 
 /** Any `features` option. Its parameters depend on the form that the overloads give. */
-export type LooseFeatures = (plan: never, form: never) => FeaturePlan<object, object>;
+export type LooseFeatures = (plan: never, form: never, update: never) => FeaturePlan<object, object>;
 
 /** What `mountHeadless` takes. The call and its intent are unknown in it. Only the overloads tie them to the definition. */
 interface MountHeadlessOptions<V extends object, Output, Props, Result, Form extends object>
@@ -251,6 +259,7 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
 ): { readonly form: Form; dispose(this: void): void } {
   type Status = SubmitStatus<Awaited<Result>, unknown>;
   let release: (() => void) | undefined;
+  let update: FormState<V>["update"];
   const { form, dispose } = mount(
     {
       // `mount` adds `intent` and `reject` to the handler's context when the hooks have `place`.
@@ -262,9 +271,9 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
         if (release) onCleanup(release);
         // The overloads typed the option for the form that `extend` returns.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        const add = features as ((plan: FeaturePlan<Form, NoFeatures>, form: Form) => FeaturePlan<Form, object>) | undefined;
+        const add = features as ((plan: FeaturePlan<Form, NoFeatures>, form: Form, write: typeof update) => FeaturePlan<Form, object>) | undefined;
         const plan = featurePlanOf(made);
-        return add ? add(plan, made) : plan;
+        return add ? add(plan, made, update) : plan;
       },
       createStore: (resolved: ResolvedDefinition<V, Output, Props, Result> & Partial<Wired<V>>) => {
         const { defaultValues, "~submission": wiring } = resolved;
@@ -335,21 +344,36 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
             // Everything is in place before any listener runs. That includes the
             // aborted signal's, which may submit again as soon as `cancel` is called.
             status.run(() => {
+              let end: ReturnType<ResetHook> | undefined;
+              let kept = false;
               try {
                 state.run(() => {
-                  // First, since it may throw. The submission is then still pending, and its status stays.
-                  state.reset(options);
-                  status.set(idle);
-                  submission.cancel();
+                  // Its end may still write, which a `beforeWrite` hook can refuse. The outer one then has
+                  // nothing left to write, so after `kept` only listeners can throw.
+                  state.run(() => {
+                    // First, since it may throw. The submission is then still pending, and its status stays.
+                    state.reset(options);
+                    // Before `cancel`, whose abort listeners may already edit the form again.
+                    end = resetHooks.get(state.get)?.();
+                    status.set(idle);
+                    submission.cancel();
+                  });
+                  kept = true;
                 });
               } catch (error) {
                 // A state listener threw. Leaving `status.run` by a throw would undo the status.
                 thrown = { error };
               }
+              try {
+                end?.(kept);
+              } catch (error) {
+                thrown ??= { error };
+              }
             });
             if (thrown) throw thrown.error;
           },
         };
+        update = state.update;
         const extended = extend(plain);
         release = extended.dispose;
         return extended.form;

@@ -53,10 +53,11 @@ export type FieldTimingSource = <F extends Fieldset>(fields: F) => FieldTimingCo
  * with `createFieldsetTiming`, and each handle has `handleBlur`. `on` picks
  * what first checks a field.
  *
- * Every write to the form checks: `setValue` on a handle, and what `rows`
- * does. A submit is the first check of all fields, so correcting a refused
- * value clears its error in the same commit. When the field has an
- * asynchronous schema, the error stays until that settles.
+ * Every write to the form checks: `setValue` on a handle, what `rows` does,
+ * and a feature's `update` that changes values. A submit is the first check of
+ * all fields, so correcting a refused value clears its error in the same
+ * commit. When the field has an asynchronous schema, the error stays until
+ * that settles.
  *
  * `form.validate(keys)` checks some top-level fields, such as a wizard
  * step's, and returns their output. It doesn't submit.
@@ -109,6 +110,7 @@ export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource 
         return {
           ...given,
           setValue: (key, value, write) => { (disposed ? given.setValue : timing.edit)(key, value, write); },
+          update: (change) => { (disposed ? given.update : timing.update)(change); },
         };
       },
       cancel: () => { timing.cancel(); },

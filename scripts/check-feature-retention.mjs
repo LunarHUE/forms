@@ -72,6 +72,25 @@ for (const provider of [undefined, "replacement()", "journal()"]) {
   assert.equal(has("journal"), provider === "journal()", `${provider} build, journal of history`);
 }
 
+// `rebase` is imported every time. It finds no journal and brings none, and only it brings the planner and the baseline's rows.
+for (const used of [false, true]) {
+  const { modules } = await bundle("rebase", `
+    import { fieldRows } from "../packages/core/dist/esm/define/field-rows.js";
+    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
+    import { mountFields } from "../packages/core/dist/esm/define/with-output.js";
+    import { rebase } from "../packages/core/dist/esm/features/rebase.js";
+
+    export const mount = options => mountFields({
+      ...options,
+      rows: fieldRows(),
+      ${used ? "features: (plan, form, update) => pipe(plan, rebase(form, update))," : ""}
+    });
+  `);
+  const has = (name) => modules.some((id) => id.endsWith(`/${name}.js`));
+  for (const name of ["features/rebase", "features/rebase-plan", "fields/baseline-rows"]) assert.equal(has(name), used, `${used ? "with" : "without"} rebase, ${name}`);
+  assert.ok(!has("features/journal"), "rebase brings no journal");
+}
+
 // `latestWins` is imported every time, so only a form that calls it bundles it.
 for (const selected of ["createSubmissionEngine", "custom", "latestWins(createSubmissionEngine)", "latestWins(custom)"]) {
   const { code, modules } = await bundle("engine", `

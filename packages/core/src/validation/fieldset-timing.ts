@@ -53,6 +53,12 @@ export interface FieldPending {
 /** The writes and checks of one form whose fields are a fieldset, timed. A nested group or an array is one field here. */
 export interface FieldsetTiming<T extends Fieldset> extends TimedWrites<FieldsetInput<T>> {
   /**
+   * The form's own `update`, for several values in one write. It then checks
+   * each field once that `edit` with `edited: false` would check for any of
+   * them. So a check that reads other fields sees all of them written.
+   */
+  update(this: void, change: Parameters<TimedForm<FieldsetInput<T>>["update"]>[0]): void;
+  /**
    * Validates every field, as a submit does, or exactly the top-level ones in
    * `keys`, such as a wizard step's. Each has then had its first check. Only a
    * `valid` result has an output, and only for the fields in scope.
@@ -207,6 +213,12 @@ export function createFieldsetTiming<T extends Fieldset>(
     showPending();
   };
 
+  /** The fields whose value isn't the one in `old`. */
+  const changedSince = (old: object): Key[] => {
+    const values: object = form.get().values;
+    return Object.keys(fieldset).filter((key) => !Object.is(own(values, key), own(old, key)));
+  };
+
   /** Validates `keys`, which have been marked as checked, and writes their issues. After an edit, a check may wait first. */
   const check = (keys: readonly Key[], edited?: boolean): Result | Promise<Result> => {
     // The snapshot is only typed deeply readonly. Checks take the plain input.
@@ -230,9 +242,7 @@ export function createFieldsetTiming<T extends Fieldset>(
       if (mark) pending.delete(mark);
       if (disposed || (mark && !running.delete(mark))) return { status: "cancelled" };
       return run(() => {
-        const values: object = form.get().values;
-        const changed = Object.keys(fieldset).filter((key) => !Object.is(own(values, key), own(input, key)));
-        const stale = affected(changed);
+        const stale = affected(changedSince(input));
         const found = "issues" in settled ? settled.issues : [];
         const superseded: readonly PropertyKey[] = keys.filter((key) => !isLatest(key, mark));
         const failed = settled.status === "failed" && settled.failures.some(({ path: [key = ""] }) => !superseded.includes(key));
@@ -271,20 +281,25 @@ export function createFieldsetTiming<T extends Fieldset>(
       return check(keys);
     });
 
-  const writes = createTimedWrites<FieldsetInput<T>, Key>(form, fieldset, {
-    on,
-    affected,
-    check: (keys, edited) => {
-      for (const key of keys) {
-        const result = check([key], edited);
-        if (result instanceof Promise) void result.then(report);
-        else report(result);
-      }
-    },
-  });
+  const checkEach = (keys: readonly Key[], edited?: boolean) => {
+    for (const key of keys) {
+      const result = check([key], edited);
+      if (result instanceof Promise) void result.then(report);
+      else report(result);
+    }
+  };
+
+  const writes = createTimedWrites<FieldsetInput<T>, Key>(form, fieldset, { on, affected, check: checkEach });
 
   return {
     ...writes,
+    update(change) {
+      run(() => {
+        const { values } = form.get();
+        form.update(change);
+        checkEach(affected(changedSince(values)).filter((key) => checked.current?.has(key) === true), true);
+      });
+    },
     blur(key) {
       run(() => {
         writes.blur(key);
