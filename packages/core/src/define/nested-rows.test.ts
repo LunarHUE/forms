@@ -89,12 +89,12 @@ function mount(structure: "group" | "row", { people = [a, b, c], keyed = true, .
     key,
     restore,
     /** Replaces the people, and nothing else around them. */
-    write(next: Person[]) {
+    write: (next: Person[]) => {
       if (structure === "group") form.field("group").setValue({ title: "Team", people: next });
       else rows.set(rowAt(1), { id: "second", people: next });
     },
     /** Each issue of the structure as its path from the people on, and its message. */
-    shown() {
+    shown: () => {
       const prefix = structure === "group" ? "group.people." : "rows.1.people.";
       return (form.get().issues[key] ?? []).map(({ message, path = [] }) => {
         const name = path.map(String).join(".");
@@ -103,7 +103,7 @@ function mount(structure: "group" | "row", { people = [a, b, c], keyed = true, .
     },
     answer,
     /** Checks everything once and shows the issues. */
-    async check() {
+    check: async () => {
       const checked = form.validate();
       await answer();
       await checked;
@@ -215,6 +215,34 @@ describe.each(["group", "row"] as const)("issues of rows in a %s, while a new ch
     expect(shown()).toEqual(["2.tags.1.label: bad tag"]);
   });
 
+  it("come back after a nested run that sets the same value again and throws", async () => {
+    const { form, key, restore, shown, check } = mount(structure);
+    await check();
+    // With `replace`, a handle keeps the very object it is given.
+    const fewer = { title: "Team", people: [c] };
+    const list = [{ id: "first", people: [] }, { id: "second", people: [c] }];
+    const drop = () => {
+      if (key === "group") form.field("group").setValue(fewer, { replace: true });
+      else form.field("rows").setValue(list);
+    };
+    form.run(() => {
+      drop();
+      for (let i = 0; i < 2; i++) {
+        expect(() => form.run(() => {
+          restore();
+          expect(shown()).toEqual(invalid);
+          form.field("other").setValue(`bad ${i}`);
+          drop();
+          undo();
+        })).toThrow("undo");
+        expect(shown()).toEqual(["0.tags.1.label: bad tag"]);
+      }
+      form.field("other").setValue("ok");
+      restore();
+    });
+    expect(shown()).toEqual(invalid);
+  });
+
   it("leave everything beside the moved rows as it was", async () => {
     const { form, key, write, check } = mount(structure);
     await check();
@@ -270,6 +298,32 @@ describe("nested rows without timing", () => {
     expect(group.get().errors).toEqual(taken(1));
     group.setValue({ people: [second] });
     expect(group.get().errors).toEqual([]);
+  });
+
+  it("stay with their own field when two groups hold the same object", async () => {
+    const group = { people: each({ id: field(""), email: schemaField(email, "") }, { keyOf }) };
+    const { form } = mountFields({
+      definition: define({ fields: { left: group, right: group }, defaultValues: {} }),
+      engine: createSubmissionEngine,
+      rows: fieldRows(),
+    });
+    const [left, right] = [form.field("left"), form.field("right")];
+    const shared = { people: [{ id: "a", email: "bad" }] };
+    const empty = { people: [] };
+    left.setValue(shared, { replace: true });
+    right.setValue(shared, { replace: true });
+    expect(await form.submit()).toMatchObject({ status: "invalid" });
+    const { issues } = form.get();
+    expect(issues.left).toEqual([{ message: "Bad", path: ["left", "people", 0, "email"] }]);
+    form.run(() => {
+      left.setValue(empty, { replace: true });
+      right.setValue(empty, { replace: true });
+      expect(form.get().issues).toEqual({});
+      left.setValue(shared, { replace: true });
+      expect(form.get().issues).toEqual({ left: issues.left });
+      right.setValue(shared, { replace: true });
+    });
+    expect(form.get().issues).toEqual(issues);
   });
 
   it("move the user errors that name them on a write that isn't an edit", () => {

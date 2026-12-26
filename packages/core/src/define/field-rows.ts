@@ -206,11 +206,20 @@ export function fieldRows({ onStale }: FieldRowsOptions = {}): FieldRowsSource {
         // `arrays` has only the keys of `each` fields, whose values are arrays.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         const state = given as unknown as RowsState;
-        // By the value a `run` got to. A nested `run` that throws goes back to
-        // an earlier value, and so to its entry. The committed one has none.
-        let departures = new WeakMap<object, Departure>();
+        type Snapshot = ReturnType<typeof state.get>;
+        // By snapshot, then by field. A nested `run` that throws puts back an
+        // earlier snapshot, and so its departures. The committed one has none.
+        let departures = new WeakMap<Snapshot, ReadonlyMap<string, Departure>>();
+        const release = state.beforeWrite((next, current) => {
+          const known = departures.get(current);
+          if (known) departures.set(next, known);
+        });
         // Before `createArrayRows` subscribes, since `onStale` may write to the form.
-        unsubscribe = state.subscribe(() => { departures = new WeakMap<object, Departure>(); });
+        const stop = state.subscribe(() => { departures = new WeakMap<Snapshot, ReadonlyMap<string, Departure>>(); });
+        unsubscribe = () => {
+          release();
+          stop();
+        };
         const following: RowsState = {
           ...state,
           setValue(key, value, options) {
@@ -230,12 +239,16 @@ export function fieldRows({ onStale }: FieldRowsOptions = {}): FieldRowsSource {
               const [old, now] = [was ?? before, is ?? after];
               if (now === old || !isObject(old) || !isObject(now)) return;
               const current = errorsAt(state.get().issues, key);
-              const { from, issues, left } = departures.get(old) ?? { from: old, issues: current, left: current };
+              const { from, issues, left } = departures.get(state.get())?.get(key) ?? { from: old, issues: current, left: current };
               const known = sameEntries(current, left) ? issues : undefined;
               followRows(state, key, node, before, after, was && is && [was, is]);
               const followed = errorsAt(state.get().issues, key);
-              if (!sameRows(node, now, from)) departures.set(now, { from, issues: known, left: followed });
-              else if (known && !sameEntries(known, followed)) setIssues(state, key, known);
+              const back = sameRows(node, now, from);
+              if (back && known && !sameEntries(known, followed)) setIssues(state, key, known);
+              const next = new Map(departures.get(state.get()));
+              if (back) next.delete(key);
+              else next.set(key, { from, issues: known, left: followed });
+              departures.set(state.get(), next);
             });
           },
         };
