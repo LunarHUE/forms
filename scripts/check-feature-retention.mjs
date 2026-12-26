@@ -40,6 +40,19 @@ for (const selected of ["createSubmissionEngine", "custom"]) {
   assert.equal(code.includes("customEngine"), selected === "custom", `${selected} build, custom engine`);
 }
 
+for (const step of ["configOption", "withFields"]) {
+  const { modules } = await bundle("fields", `
+    import { defineForm } from "../packages/core/dist/esm/define/definition.js";
+    import { configOption } from "../packages/core/dist/esm/define/extension.js";
+    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
+    import { withFields } from "../packages/core/dist/esm/define/with-fields.js";
+
+    export const define = pipe(defineForm, ${step === "withFields" ? step : `configOption("summary")`});
+  `);
+  const hasFields = modules.some(id => /\/(with-fields|fields\/\w+)\.js$/.test(id));
+  assert.equal(hasFields, step === "withFields", `${step} build, fields modules`);
+}
+
 async function bundle(name, source) {
   const input = join(import.meta.dir, `${name}-consumer.js`);
   const result = await build({
