@@ -34,22 +34,22 @@ export interface ValidationTiming<V, S extends FieldRecord> {
    * true when they passed, whatever user errors there are.
    */
   validate(this: void, keys?: readonly (keyof S & string)[]): boolean;
-  /**
-   * Resets the form, and every field waits for its first check again. The
-   * form's own `reset` doesn't do the second part.
-   */
+  /** The form's own `reset`. Every field waits for its first check again. */
   reset(this: void, options?: FormResetOptions<V>): void;
   /**
-   * The form's `run`, for several of these calls in one commit. When `fn`
-   * throws, it also takes back which fields had their first check. The form's
-   * own `run` can't do that.
+   * The form's own `run`, for several of these calls in one commit. When `fn`
+   * throws, it also takes back which fields had their first check.
    */
   run<T>(this: void, fn: () => T): T;
 }
 
 /**
  * Decides when `validateFields` runs for one form. The caller makes one per
- * form and calls it instead of the form's own writes. It subscribes to nothing.
+ * form and calls it for edits, blurs and checks. The form's own `reset` and
+ * `run` work as well as the ones here. It subscribes to nothing.
+ *
+ * The form keeps which fields had their first check, so a second helper for the
+ * same form goes on from there.
  *
  * ```ts
  * const affected = createEditSelector(fields);
@@ -60,57 +60,40 @@ export interface ValidationTiming<V, S extends FieldRecord> {
  * ```
  */
 export function createValidationTiming<V extends FieldInputs<S> & FieldReads<S[keyof S]>, S extends FieldRecord>(
-  form: Pick<FormState<V>, "get" | "run" | "update" | "setValue" | "setTouched" | "reset">,
+  form: Pick<FormState<V>, "get" | "run" | "update" | "setValue" | "setTouched" | "reset" | "aside">,
   fields: S,
   { on = "blur", affected, mapError }: ValidationTimingOptions<NoInfer<V>, NoInfer<S>> = {},
 ): ValidationTiming<V, S> {
   type Key = keyof S & string;
-  // The fields that had their first check. Replaced and never changed, so `run` can put it back.
-  let checked: ReadonlySet<Key> = new Set();
-
-  const run = <T>(fn: () => T): T =>
-    form.run(() => {
-      const before = checked;
-      // Caught in here, because a listener that throws doesn't undo the commit.
-      try {
-        return fn();
-      } catch (error) {
-        checked = before;
-        throw error;
-      }
-    });
+  const { aside: checked, run, reset } = form;
 
   const isDeclared = (key: string): key is Key => hasOwn(fields, key);
 
   const validate = (keys: readonly Key[] = Object.keys(fields)): boolean =>
     run(() => {
-      checked = new Set([...checked, ...keys]);
+      checked.current = new Set([...(checked.current ?? []), ...keys]);
       return validateFields(form, fields, { keys, mapError });
     });
 
   return {
     run,
+    reset,
     validate,
     edit(key, value, options) {
       run(() => {
         const { values } = form.get();
         form.setValue(key, value, options);
         if (form.get().values === values) return;
-        if (on === "input" && options?.edited !== false && isDeclared(key)) checked = new Set([...checked, key]);
+        const known = new Set(checked.current);
+        if (on === "input" && options?.edited !== false && isDeclared(key)) checked.current = known.add(key);
         const names: readonly string[] = affected ? affected([key]) : [key];
-        validateFields(form, fields, { keys: [...checked].filter((name) => names.includes(name)), mapError });
+        validateFields(form, fields, { keys: [...known].filter(isDeclared).filter((name) => names.includes(name)), mapError });
       });
     },
     blur(key) {
       run(() => {
         form.setTouched(key);
-        if (on === "blur" && isDeclared(key) && !checked.has(key)) validate([key]);
-      });
-    },
-    reset(options) {
-      run(() => {
-        checked = new Set();
-        form.reset(options);
+        if (on === "blur" && isDeclared(key) && !checked.current?.has(key)) validate([key]);
       });
     },
   };
