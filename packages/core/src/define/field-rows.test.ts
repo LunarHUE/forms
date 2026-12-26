@@ -4,13 +4,16 @@ import { field, validate } from "../fields/field.js";
 import type { Row } from "../fields/rows.js";
 import { schemaField } from "../fields/schema.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
+import type { WriteOptions } from "../handle.js";
+import type { FormState } from "../internal/form-state.js";
+import { setIssues } from "../internal/issues.js";
 import { createSubmissionEngine } from "../submission/engine.js";
 import { createAsyncChecks } from "../validation/async.js";
 import { defineForm } from "./definition.js";
-import { fieldRows, type FieldRowsOptions } from "./field-rows.js";
+import { fieldRows, type FieldRowsOptions, type FieldRowsSource } from "./field-rows.js";
 import { pipe } from "./pipe.js";
 import { withFields } from "./with-fields.js";
-import { mountFields, withOutput } from "./with-output.js";
+import { mountFields, withOutput, type FieldsetError } from "./with-output.js";
 
 declare function setTimeout(run: () => void, ms: number): unknown;
 
@@ -34,6 +37,18 @@ const few = validate((rows: readonly unknown[]) => (rows.length > 2 ? { message:
 function mount(members: Member[] = [a, b, c], { keyed = true, ...options }: FieldRowsOptions & { keyed?: boolean } = {}) {
   const onSubmit = vi.fn<(values: unknown) => void>();
   const declared = keyed ? each(row, { keyOf: ({ id }) => id }) : each(row);
+  let state: FormState<Record<string, unknown>, FieldsetError> | undefined;
+  const source: FieldRowsSource = (fields) => {
+    const connection = fieldRows(options)(fields);
+    return {
+      ...connection,
+      wrapState(given) {
+        const wrapped = connection.wrapState(given);
+        state = wrapped as unknown as typeof state;
+        return wrapped;
+      },
+    };
+  };
   const mounted = mountFields({
     definition: define({
       fields: { title: field("", validate(required)), members: field(declared, few), tags: each({ name: field("", validate(required)) }) },
@@ -41,7 +56,7 @@ function mount(members: Member[] = [a, b, c], { keyed = true, ...options }: Fiel
       onSubmit: (values) => { onSubmit(values); },
     }),
     engine,
-    rows: fieldRows(options),
+    rows: source,
   });
   const { form } = mounted;
   const rows = form.rows("members");
@@ -55,6 +70,11 @@ function mount(members: Member[] = [a, b, c], { keyed = true, ...options }: Fiel
     rows,
     at,
     onSubmit,
+    /** What validation writes issues to. The form itself has no way to. */
+    state: () => {
+      if (!state) throw new Error("There is no state.");
+      return state;
+    },
     ids: () => form.get().values.members.map(({ id }) => id),
     rowIds: () => rows.get().rows.map(({ id }) => id),
     /** The errors of the array as `path message`, after a check that both records agree. */
@@ -276,6 +296,232 @@ describe("transactions and reset", () => {
     expect(form.get().dirty).toEqual({});
     form.reset({ values: { title: "", members: [c], tags: [] } });
     expect(rowIds()).toEqual(["k2"]);
+  });
+});
+
+/** A submitted form that can put back the array it holds now. */
+async function submitted(...args: Parameters<typeof mount>) {
+  const made = mount(...args);
+  await made.form.submit();
+  const start = made.form.get();
+  const members = start.values.members as Member[];
+  return { ...made, start, restore: (options?: WriteOptions) => { made.form.field("members").setValue(members, options); } };
+}
+
+describe("going back to the starting array inside a run", () => {
+  it.each([true, false])("keeps rows and issues, and wakes nobody (keyOf: %s)", async (keyed) => {
+    const onStale = vi.fn<() => void>();
+    const { form, rows, at, start, restore, shown, rowIds } = await submitted(undefined, { keyed, onStale });
+    const heard = vi.fn<() => void>();
+    form.subscribe(heard);
+    form.run(() => {
+      rows.remove(at(1));
+      expect(shown()).toEqual(["members At most 2", "members.1.email Required", "members.1.phones.1.number Required"]);
+      restore();
+      expect(shown()).toEqual(invalid);
+    });
+    expect(form.get()).toEqual(start);
+    expect(form.get().issues).toBe(start.issues);
+    expect(rowIds()).toEqual(["k0", "k1", "k2"]);
+    expect(heard).not.toHaveBeenCalled();
+    expect(onStale).not.toHaveBeenCalled();
+  });
+
+  it("works through several changes, edits and an empty array", async () => {
+    const { form, rows, at, restore, shown } = await submitted();
+    form.run(() => {
+      rows.remove(at(1));
+      rows.set(at(1), member(3, "edited"));
+      rows.move(at(1), 0);
+      rows.insert(0, member(4));
+      form.field("title").setValue("Team");
+      rows.replace([]);
+      expect(shown()).toEqual(["members At most 2"]);
+      restore();
+    });
+    expect(shown()).toEqual(invalid);
+  });
+
+  it("works more than once in a run, and again after a commit", async () => {
+    const { form, rows, at, restore, shown } = await submitted();
+    form.run(() => {
+      for (const index of [1, 2, 1]) {
+        rows.remove(at(index));
+        restore();
+        expect(shown()).toEqual(invalid);
+      }
+    });
+    rows.remove(at(0));
+    const left = shown();
+    const items = form.get().values.members as Member[];
+    form.run(() => {
+      rows.remove(at(0));
+      form.field("members").setValue(items);
+    });
+    expect(shown()).toEqual(left);
+  });
+
+  it("survives a nested run that throws, whichever half it undoes", async () => {
+    const { form, rows, at, restore, shown } = await submitted();
+    form.run(() => {
+      rows.remove(at(1));
+      const removed = shown();
+      expect(() => form.run(() => {
+        restore();
+        undo();
+      })).toThrow("undo");
+      expect(shown()).toEqual(removed);
+      expect(() => form.run(() => {
+        rows.remove(at(1));
+        undo();
+      })).toThrow("undo");
+      expect(shown()).toEqual(removed);
+      restore();
+    });
+    expect(shown()).toEqual(invalid);
+  });
+
+  it("starts over after a run that throws", async () => {
+    const { form, rows, at, restore, start, shown } = await submitted();
+    expect(() => form.run(() => {
+      rows.remove(at(1));
+      restore();
+      rows.remove(at(2));
+      undo();
+    })).toThrow("undo");
+    expect(form.get()).toBe(start);
+    form.run(() => {
+      rows.remove(at(1));
+      restore();
+    });
+    expect(shown()).toEqual(invalid);
+  });
+
+  it("doesn't bring back the issues of a removal that was committed", async () => {
+    const { form, rows, at, restore, shown, rowIds } = await submitted();
+    rows.remove(at(1));
+    restore();
+    const gone = ["members At most 2", "members.2.email Required", "members.2.phones.1.number Required"];
+    expect([rowIds(), shown()]).toEqual([["k0", "k3", "k2"], gone]);
+    form.run(() => {
+      rows.remove(at(0));
+      restore();
+    });
+    expect(shown()).toEqual(gone);
+  });
+
+  it("doesn't bring back the issues of a removal when the array is only equal", async () => {
+    const { form, rows, at, shown, rowIds } = await submitted();
+    form.run(() => {
+      rows.remove(at(1));
+      form.field("members").setValue([a, b, c]);
+    });
+    expect(rowIds()).toEqual(["k0", "k3", "k2"]);
+    expect(shown()).toEqual(["members At most 2", "members.2.email Required", "members.2.phones.1.number Required"]);
+  });
+
+  it("starts from the new commit when onStale writes", async () => {
+    let write: (() => void) | undefined;
+    const { form, rows, at, shown } = await submitted(undefined, {
+      onStale: () => {
+        const once = write;
+        write = undefined;
+        once?.();
+      },
+    });
+    write = () => {
+      const items = form.get().values.members as Member[];
+      form.run(() => {
+        rows.remove(at(1));
+        form.field("members").setValue(items);
+      });
+    };
+    rows.remove(at(0));
+    expect(write).toBeUndefined();
+    expect(shown()).toEqual(["members At most 2", "members.0.email Required", "members.1.email Required", "members.1.phones.1.number Required"]);
+  });
+
+  it("keeps issues that were changed in between, and their rows", async () => {
+    const { form, state, rows, at, restore, shown } = await submitted();
+    form.run(() => {
+      rows.remove(at(1));
+      setIssues(state(), "members", [{ message: "New", path: ["members", 1, "email"] }]);
+      rows.move(at(1), 0);
+      restore();
+      expect(shown()).toEqual(["members.2.email New"]);
+      // The new issues are now the ones to go back to.
+      rows.remove(at(2));
+      restore();
+    });
+    expect(shown()).toEqual(["members.2.email New"]);
+  });
+
+  it("doesn't bring back issues that were cleared before or after the removal", async () => {
+    for (const early of [true, false]) {
+      const { form, state, rows, at, restore, shown } = await submitted();
+      form.run(() => {
+        if (early) setIssues(state(), "members", []);
+        rows.remove(at(1));
+        if (!early) setIssues(state(), "members", []);
+        restore();
+      });
+      expect(shown()).toEqual([]);
+    }
+  });
+
+  it("forgets issues changed only in a nested run that throws", async () => {
+    const { form, state, rows, at, restore, shown } = await submitted();
+    form.run(() => {
+      rows.remove(at(1));
+      expect(() => form.run(() => {
+        setIssues(state(), "members", []);
+        undo();
+      })).toThrow("undo");
+      restore();
+    });
+    expect(shown()).toEqual(invalid);
+  });
+
+  it("leaves user errors to the writes, as before", async () => {
+    const taken = { message: "Taken", path: ["members", 0, "email"] };
+    const { form, rows, at, restore, shown } = await submitted();
+    form.field("members").setErrors([taken]);
+    form.run(() => {
+      rows.remove(at(1));
+      restore();
+    });
+    expect(shown()).toEqual(invalid);
+    form.field("members").setErrors([taken]);
+    form.run(() => {
+      form.field("members").setValue([c, a], { edited: false });
+      restore({ edited: false });
+    });
+    expect(shown()).toEqual([...invalid, "members.0.email Taken"]);
+    form.run(() => {
+      rows.remove(at(1));
+      form.field("members").setErrors([taken]);
+      restore({ edited: false });
+    });
+    expect(shown()).toEqual([...invalid, "members.0.email Taken"]);
+  });
+
+  it("brings nothing back after a reset", async () => {
+    const { form, rows, at, restore, start, shown } = await submitted();
+    form.run(() => {
+      rows.remove(at(1));
+      restore();
+    });
+    form.reset();
+    expect([form.get().issues, form.get().errors]).toEqual([{}, {}]);
+    form.run(() => {
+      rows.remove(at(1));
+      restore();
+    });
+    expect(shown()).toEqual([]);
+    rows.remove(at(1));
+    form.reset();
+    expect(form.get().values.members).toBe(start.values.members);
+    expect(shown()).toEqual([]);
   });
 });
 

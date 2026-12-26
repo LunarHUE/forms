@@ -2,7 +2,7 @@ import { createArrayRows, type ArrayRows } from "../fields/array-rows.js";
 import type { EachField } from "../fields/each.js";
 import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
 import type { Row } from "../fields/rows.js";
-import { own } from "../internal/equality.js";
+import { own, sameEntries } from "../internal/equality.js";
 import { listAt, type FormState } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
 import type { MountedForm } from "./headless.js";
@@ -45,6 +45,20 @@ type RowsState = FormState<Record<string, AnyRow[]>, FieldsetError>;
 
 const isEachField = (node: object): node is EachField => own(node, "~each") === true;
 
+/** How a `run` got to a list of rows, so that going back to the committed rows puts back their issues. */
+interface Departure {
+  /** The rows of the last commit. */
+  readonly from: readonly Row[];
+  /** The issues when the rows first changed. Undefined once something else changed the issues after that. */
+  readonly issues: readonly FieldsetError[] | undefined;
+  /** The issues left after the latest change of rows. Other issues mean that something else changed them. */
+  readonly left: readonly FieldsetError[];
+}
+
+// The records hold only the lists of a form from `mountFields`.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion
+const errorsAt = (record: object, key: string) => listAt(record, key) as readonly FieldsetError[];
+
 /** Moves the errors at `key` that name a row by its index to where the row is now, and drops those of removed rows. */
 function followRows(
   form: RowsState,
@@ -64,11 +78,9 @@ function followRows(
       return to === from ? [error] : [{ ...error, path: [key, to, ...rest] }];
     });
   const { errors, issues } = form.get();
-  // Both records hold only the lists of a form from `mountFields`.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const [all, found] = [listAt(errors, key), listAt(issues, key)] as [readonly FieldsetError[], readonly FieldsetError[]];
+  const found = errorsAt(issues, key);
   setIssues(form, key, follow(found));
-  form.setErrors(key, follow(all.slice(found.length)));
+  form.setErrors(key, follow(errorsAt(errors, key).slice(found.length)));
 }
 
 /**
@@ -81,7 +93,9 @@ function followRows(
  *
  * An error whose `path` goes through a row's index moves with the row, in the
  * same commit, and goes away with it. The array's own errors stay. An edit of a
- * row keeps its issues until the next validation, as for any field.
+ * row keeps its issues until the next validation, as for any field. A `run`
+ * that removes rows and then sets the array it started with keeps the issues
+ * too, unless they were changed in between. User errors stay cleared.
  *
  * An `each` inside a group or inside another row isn't tracked. Its `keyOf` is
  * never called, and the errors in it keep their index there.
@@ -103,6 +117,11 @@ export function fieldRows({ onStale }: FieldRowsOptions = {}): FieldRowsSource {
         // Every key used below is an `each` field's, whose value is an array.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         const state = given as unknown as RowsState;
+        // By the rows a `run` got to. A nested `run` that throws goes back to
+        // earlier rows, and so to their entry. The committed rows have none.
+        const departures = new Map<readonly Row[], Departure>();
+        // Before `createArrayRows` subscribes, since `onStale` may write to the form.
+        state.subscribe(() => { departures.clear(); });
         const wrapped: RowsState = {
           ...state,
           setValue(key, value, options) {
@@ -116,7 +135,13 @@ export function fieldRows({ onStale }: FieldRowsOptions = {}): FieldRowsSource {
               const before = rows.get().rows;
               state.setValue(key, value, options);
               const after = rows.get().rows;
-              if (after !== before) followRows(state, key, before, after);
+              if (after === before) return;
+              const current = errorsAt(state.get().issues, key);
+              const { from, issues, left } = departures.get(before) ?? { from: before, issues: current, left: current };
+              const known = sameEntries(current, left) ? issues : undefined;
+              followRows(state, key, before, after);
+              if (after !== from) departures.set(after, { from, issues: known, left: errorsAt(state.get().issues, key) });
+              else if (known) setIssues(state, key, known);
             });
           },
         };
