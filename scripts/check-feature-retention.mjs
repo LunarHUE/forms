@@ -90,12 +90,12 @@ for (const tracked of [false, true]) {
 }
 
 // All the steps are imported, so only those in the pipe decide what a fieldset form bundles.
-for (const [steps, expected] of [
-  ["", []],
-  [", withReject", ["place"]],
-  [", withSubmission()", ["arguments", "place"]],
-  [", withReject, withRowErrors", ["place", "place-rows"]],
-]) {
+for (const [steps, expected] of Object.entries({
+  "": [],
+  ", withReject": ["place"],
+  ", withSubmission()": ["arguments", "place"],
+  ", withReject, withRowErrors": ["place", "place-rows"],
+})) {
   const { modules } = await bundle("fields-submission", `
     import { defineForm } from "../packages/core/dist/esm/define/definition.js";
     import { withRowErrors } from "../packages/core/dist/esm/define/output-submission.js";
