@@ -1,11 +1,15 @@
+import type { Accessor } from "solid-js";
 import { expectTypeOf, it } from "vitest";
 import {
   configOption,
+  createFieldState,
   createForm,
+  createForms,
   define,
   field,
   withFields,
   type ConfigOption,
+  type FieldState,
   type InputOf,
   type PropsOf,
   type ResultOf,
@@ -83,6 +87,24 @@ it("mounts custom definitions, with optional props or none", () => {
     createForm(plain, { id: 1 });
     // @ts-expect-error a form's values are an object
     createForm(define({ defaultValues: "" }));
+  };
+  expectTypeOf(mounted).toBeFunction();
+});
+
+it("types a field's state by its handle, with custom options and fields too", () => {
+  const labelled = configOption<Label>("label")(withFields(define))({
+    fields: { name: field(""), age: field(36), address: { city: field("Oslo") } },
+    label: (values) => values.name,
+  });
+  const mounted = () => {
+    const form = createForm(labelled);
+    expectTypeOf(createFieldState(form.field("name"))).toEqualTypeOf<Accessor<FieldState<string>>>();
+    expectTypeOf(createFieldState(form.field("age"))).toEqualTypeOf<Accessor<FieldState<number>>>();
+    expectTypeOf(createFieldState(form.field("address"))).toEqualTypeOf<Accessor<FieldState<{ city: string }>>>();
+    // @ts-expect-error it takes a handle, not the form
+    createFieldState(form);
+    // @ts-expect-error a field of createForms is read with createField
+    createFieldState(createForm(createForms().define({ defaultValues: { name: "" } })).root.at("name"));
   };
   expectTypeOf(mounted).toBeFunction();
 });

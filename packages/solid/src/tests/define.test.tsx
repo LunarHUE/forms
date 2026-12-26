@@ -1,7 +1,9 @@
 import { beforeEach, expect, it } from "vitest";
-import { configOption, createForm, define, type ConfigOption, type SolidHeadlessForm } from "../index.js";
-import { App, createState, saves, type ContactForm } from "./define-app.js";
+import { Show } from "solid-js";
+import { configOption, createFieldState, createForm, define, type ConfigOption, type SolidHeadlessForm, type StateHandle } from "../index.js";
+import { App, saves, type ContactForm } from "./define-app.js";
 import { get, getAs, mount, settle, typeText } from "./dom.js";
+import { createSignal } from "#solid";
 import { createEffect } from "./solid.js";
 
 // `createForm` with the standalone `define`, all through the package's entry.
@@ -80,8 +82,8 @@ it("runs an effect once for a commit that changes two fields", async () => {
       <App
         onForm={(made) => {
           form = made;
-          const name = createState(made.field("name"));
-          const email = createState(made.field("email"));
+          const name = createFieldState(made.field("name"));
+          const email = createFieldState(made.field("email"));
           createEffect(
             () => `${name().value} ${email().value}`,
             (text) => {
@@ -101,4 +103,76 @@ it("runs an effect once for a commit that changes two fields", async () => {
   form?.reset();
   await settle();
   expect(seen).toEqual(["Ada ", "Grace g@example.com", "Ada "]);
+});
+
+it("updates a field for its own value, flags and errors only", async () => {
+  const seen: string[] = [];
+  const { form } = mountApp();
+  mount(() => {
+    for (const key of ["name", "email"] as const) {
+      const state = createFieldState(form.field(key));
+      createEffect(state, ({ value, dirty, touched, errors }) => {
+        seen.push([key, value, dirty && "dirty", touched && "touched", ...errors.map(({ message }) => message)].filter(Boolean).join(" "));
+      });
+    }
+    return null;
+  });
+  expect(seen.splice(0)).toEqual(["name Ada", "email"]);
+  form.field("name").setValue("Grace");
+  await settle();
+  form.field("name").setTouched();
+  await settle();
+  form.field("name").setErrors({ message: "Taken" });
+  await settle();
+  expect(seen).toEqual(["name Grace dirty", "name Grace dirty touched", "name Grace dirty touched Taken"]);
+});
+
+/** `handle` with a count of its live listeners. */
+function counted(handle: StateHandle<string>) {
+  const live = { count: 0 };
+  const subscribe: typeof handle.subscribe = (listener) => {
+    live.count++;
+    const stop = handle.subscribe(listener);
+    return () => {
+      live.count--;
+      stop();
+    };
+  };
+  return { live, handle: { ...handle, subscribe } };
+}
+
+function Shown(props: { readonly handle: StateHandle<string> }) {
+  const state = createFieldState(props.handle);
+  return <p>{state().value}</p>;
+}
+
+it("follows another handle under a keyed Show, leaves the old one, and stops with its owner", async () => {
+  const { form } = mountApp();
+  const name = counted(form.field("name"));
+  const email = counted(form.field("email"));
+  const [handle, setHandle] = createSignal<StateHandle<string>>(name.handle);
+  const { host, dispose } = mount(() => (
+    <Show when={handle()} keyed>
+      {(current: StateHandle<string>) => <Shown handle={current} />}
+    </Show>
+  ));
+  const shown = () => getAs(host, "p", HTMLElement).textContent;
+  expect([shown(), name.live.count, email.live.count]).toEqual(["Ada", 1, 0]);
+  setHandle(() => email.handle);
+  await settle();
+  expect([shown(), name.live.count, email.live.count]).toEqual(["", 0, 1]);
+  form.field("email").setValue("a@example.com");
+  await settle();
+  expect(shown()).toBe("a@example.com");
+  dispose();
+  expect(email.live.count).toBe(0);
+});
+
+it("reads the current state with no owner, and subscribes to nothing", () => {
+  const { form } = mountApp();
+  const name = counted(form.field("name"));
+  const state = createFieldState(name.handle);
+  form.field("name").setValue("Grace");
+  expect(state().value).toBe("Grace");
+  expect(name.live.count).toBe(0);
 });
