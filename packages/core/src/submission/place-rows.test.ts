@@ -261,6 +261,16 @@ describe("a target that can't be told", () => {
   });
 });
 
+/** Errors out of row order, with some for a whole field between its rows'. New arrays each time. */
+const given = () => ({
+  "notes.1.text": [{ message: "N1" }],
+  "members.2.email": [{ message: "C1" }, { message: "C2" }],
+  "members.0.email": { message: "A" },
+  notes: [{ message: "Whole 1" }, { message: "Whole 2" }],
+  "notes.0.text": [{ message: "N0" }],
+  "members.2.id": [{ message: "C3" }],
+});
+
 describe("writes", () => {
   it("keep issues, and replace user errors with the array's own before its rows'", async () => {
     const { form, start } = make();
@@ -274,6 +284,28 @@ describe("writes", () => {
       notes: [{ message: "Untouched" }],
     });
     expect(form.get().issues).toEqual({ members: [{ message: "Issue" }] });
+  });
+
+  it("keep the order the errors were given in, and leave the given lists as they were", async () => {
+    const { form, start, setMembers } = make();
+    const { reject } = await start();
+    setMembers(reversed);
+    const errors = given();
+    reject(errors);
+    expect(form.get().errors).toEqual({
+      members: [
+        { message: "C1", path: ["members", 0, "email"] },
+        { message: "C2", path: ["members", 0, "email"] },
+        { message: "A", path: ["members", 2, "email"] },
+        { message: "C3", path: ["members", 0, "id"] },
+      ],
+      notes: [{ message: "Whole 1" }, { message: "Whole 2" }, { message: "N1", path: ["notes", 1, "text"] }, { message: "N0", path: ["notes", 0, "text"] }],
+    });
+    expect(errors).toEqual(given());
+    // A second rejection with the same lists doesn't add to the first.
+    const first = form.get().errors;
+    reject(errors);
+    expect(form.get().errors).toEqual(first);
   });
 
   it("put a row's error in place when the array's own is refused", async () => {

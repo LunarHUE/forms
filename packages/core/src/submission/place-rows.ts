@@ -151,8 +151,10 @@ export function placeRowErrors<E extends PathError>(
         const { path } = target;
         const key = String(path[0]);
         // Errors for the whole field, such as "Too many members", stay in front.
-        const placed = lists.get(key) ?? (top.applied.includes(key) ? [...listOf(errors[key] ?? [])] : []);
-        lists.set(key, [...placed, ...list.map((error) => ({ ...error, path }))]);
+        let placed = lists.get(key);
+        // Later errors are pushed onto this list, so it has to be a copy of the caller's.
+        if (!placed) lists.set(key, (placed = top.applied.includes(key) ? [...listOf(errors[key] ?? [])] : []));
+        for (const error of list) placed.push({ ...error, path });
         applied.push({ name, path });
       }
     }
