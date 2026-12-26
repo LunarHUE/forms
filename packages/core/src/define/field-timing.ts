@@ -40,6 +40,8 @@ export interface FieldTimingConnection<F extends Fieldset> {
   readonly wrapState: (state: FormState<FieldsetInput<F>>) => FormState<FieldsetInput<F>>;
   /** Only for a form whose state went through `wrapState`. */
   readonly startSubmit: StartSubmit;
+  /** The timing's `cancel`, for an adapter that can stop a form and start it again. Only for a form whose state went through `wrapState`. */
+  readonly cancel: () => void;
   readonly extend: <Result, Intent, Call extends readonly unknown[]>(mounted: Mounted<F, Result, Intent, Call>) => Timed<F, Mounted<F, Result, Intent, Call>>;
 }
 
@@ -109,6 +111,7 @@ export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource 
           setValue: (key, value, write) => { (disposed ? given.setValue : timing.edit)(key, value, write); },
         };
       },
+      cancel: () => { timing.cancel(); },
       startSubmit() {
         // A copy, since a listener may submit before the delays that its blur ends are over.
         const marks = new Map(state.aside.current);

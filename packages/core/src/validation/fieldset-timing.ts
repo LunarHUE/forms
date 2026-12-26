@@ -69,9 +69,15 @@ export interface FieldsetTiming<T extends Fieldset> extends TimedWrites<Fieldset
   /** Tells whether a top-level field has a pending check. It isn't part of the form's state, whose listeners it never calls. */
   pending(this: void, key: keyof T & string): FieldPending;
   /**
-   * Aborts what is pending, at once even inside a `run`. From then on no check
-   * writes issues or reports a failure, no field is pending, and `validate`
-   * returns `cancelled`.
+   * Aborts what is pending, at once even inside a `run`, and a `run` that
+   * throws doesn't bring it back. Those checks write nothing and report no
+   * failure, and their `validate` returns `cancelled`. Issues and first checks
+   * stay, and later edits, blurs and `validate` check as before.
+   */
+  cancel(this: void): void;
+  /**
+   * `cancel` for good. From then on no check writes issues or reports a
+   * failure, no field is pending, and `validate` returns `cancelled`.
    */
   dispose(this: void): void;
 }
@@ -143,7 +149,7 @@ export function createFieldsetTiming<T extends Fieldset>(
    * ends its delays. Only for fields that asked for a signal.
    */
   const pending = new Map<CheckMark, { readonly controllers: Map<string, InstanceType<typeof AbortController>>; readonly waits: CheckWaits }>();
-  /** The marks of all checks that haven't settled, superseded ones too. */
+  /** The marks of all checks that haven't settled, superseded ones too. No rollback changes it, so what `cancel` removes stays cancelled. */
   const running = new Set<CheckMark | undefined>();
   /** Replaced whenever a field may have started or stopped being pending, so that each listener looks at its own. */
   const ticks = createTransactionState<object>(running);
@@ -154,7 +160,7 @@ export function createFieldsetTiming<T extends Fieldset>(
   const isPending = (key: string): boolean => {
     const latest = checked.current?.get(key);
     // A submit's own mark isn't in `running`, but the check it found may be.
-    return !disposed && (running.has(latest) || running.has(latest?.older));
+    return running.has(latest) || running.has(latest?.older);
   };
 
   /**
@@ -178,7 +184,7 @@ export function createFieldsetTiming<T extends Fieldset>(
   const settlePending = () => {
     for (const [mark, { controllers, waits }] of pending) {
       for (const [key, controller] of controllers) {
-        if (!disposed && isLatest(key, mark)) continue;
+        if (running.has(mark) && isLatest(key, mark)) continue;
         // First, since aborting calls listeners, which may write to the form.
         controllers.delete(key);
         controller.abort();
@@ -215,17 +221,14 @@ export function createFieldsetTiming<T extends Fieldset>(
     };
     const result = validateFieldset<T, readonly Key[]>(fieldset, input, { keys, signalFor, waits: edited ? waits : undefined });
     const mark: CheckMark | undefined = result instanceof Promise ? {} : undefined;
-    if (mark) running.add(mark);
+    if (mark && !disposed) running.add(mark);
     if (mark && controllers.size > 0) pending.set(mark, { controllers, waits });
     // Supersedes the earlier checks. A synchronous one only copies the record if there may be any.
     if (mark || keys.some((key) => checked.current?.get(key))) markChecked(form, keys, mark);
 
     const finish = (settled: Result): Result => {
-      if (mark) {
-        pending.delete(mark);
-        running.delete(mark);
-      }
-      if (disposed) return { status: "cancelled" };
+      if (mark) pending.delete(mark);
+      if (disposed || (mark && !running.delete(mark))) return { status: "cancelled" };
       return run(() => {
         const values: object = form.get().values;
         const changed = Object.keys(fieldset).filter((key) => !Object.is(own(values, key), own(input, key)));
@@ -250,6 +253,12 @@ export function createFieldsetTiming<T extends Fieldset>(
       });
     };
     return result instanceof Promise ? result.then(finish) : finish(result);
+  };
+
+  const cancel = () => {
+    running.clear();
+    settlePending();
+    showPending();
   };
 
   const report = (result: Result) => {
@@ -301,10 +310,10 @@ export function createFieldsetTiming<T extends Fieldset>(
         });
       },
     }),
+    cancel,
     dispose() {
       disposed = true;
-      settlePending();
-      showPending();
+      cancel();
     },
   };
 }
