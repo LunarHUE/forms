@@ -564,7 +564,7 @@ export const createForm: {
    * Takes a definition made with `withRows`, as the next signature does. The form also has `rows`,
    * which `createRows` takes the result of.
    */
-  <V extends object, O, Props, Result, Rows>(
+  <V extends object, Props, Result, Rows, O = V>(
     // `Result` comes only from `resolve`, since `~types` has the awaited result, which an async `onSubmit`
     // doesn't return. `unknown` keeps the check of the other types in `~types`.
     definition: DefinedForm<V, O, Props, unknown> & Pick<DefinedForm<V, O, Props, Result>, "resolve"> & {
@@ -579,7 +579,7 @@ export const createForm: {
    * owner is disposed, the form cancels its pending submission and refuses
    * later ones.
    */
-  <V extends object, O, Props, Result>(
+  <V extends object, Props, Result, O = V>(
     // As above.
     definition: DefinedForm<V, O, Props, unknown> & Pick<DefinedForm<V, O, Props, Result>, "resolve">,
     ...props: ResolveArgs<NoInfer<Props>>
