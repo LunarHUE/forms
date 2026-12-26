@@ -27,7 +27,7 @@ export interface Field<Input, Output = unknown> {
  * `defaultValue` key, so a default of undefined still counts as a default.
  */
 export interface DefaultField<Input, Output> extends Field<Input, Output> {
-  /** Not cloned: every use of the field gets the same reference. */
+  /** Not cloned: every use of the field gets the same reference. `defaultFactory` makes one per use. */
   readonly defaultValue: Input;
 }
 
