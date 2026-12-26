@@ -372,8 +372,8 @@ const mounting = [
   "internal/write",
   "submission/engine",
 ];
-// What `withRows` adds to a form. No other form has them.
-const rowModules = ["fields/keyed-rows", "fields/rows", "internal/equality", "internal/memo"];
+// What `withRows` uses. Only its own form has the first two, and any mounted form has the rest.
+const rowModules = ["fields/keyed-rows", "fields/rows", "internal/equality", "internal/form-state", "internal/memo"];
 // The 0.2 store uses these too, so both kinds of form have them.
 const shared = ["internal/equality", "internal/write"];
 const mountingOnly = new RegExp(`^((define|fields)/|(${mounting.filter((id) => !shared.includes(id)).join("|")})$)`);
