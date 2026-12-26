@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { field, validate, type Field } from "../fields/field.js";
 import { createSubmissionEngine } from "../submission/engine.js";
-import { defineForm, type Define, type DefineCall } from "./definition.js";
+import { defineForm } from "./definition.js";
 import { configOption, type ConfigOption } from "./extension.js";
 import { mountForm } from "./headless.js";
 import { pipe } from "./pipe.js";
@@ -96,16 +96,15 @@ describe("composition", () => {
     expect(pipe(defineForm, summary, withFields).optionNames).toEqual(["summary", "fields"]);
     expect(pipe(defineForm, withFields, summary).optionNames).toEqual(["fields", "summary"]);
     expect(define.optionNames).toEqual(["fields"]);
-    expect(defineForm.optionNames).toEqual([]);
+    expect(defineForm).not.toHaveProperty("optionNames");
   });
 
   it("calls the define function it was given once for each form", () => {
     let calls = 0;
-    const count: DefineCall = (config) => {
+    const counted: typeof defineForm = (config) => {
       calls += 1;
       return defineForm(config);
     };
-    const counted: Define = Object.assign(count, { optionNames: [] });
     pipe(counted, withFields)({ fields: address }).resolve();
     expect(calls).toBe(1);
   });

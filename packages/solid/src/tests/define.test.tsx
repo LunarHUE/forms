@@ -1,7 +1,7 @@
 import { beforeEach, expect, it } from "vitest";
 import { Show } from "solid-js";
 import { latestEngine } from "../../../core/src/define/fixtures/latest-engine.js";
-import { configOption, createFieldState, createForm, define, defineForm, withEngine, type ConfigOption, type SolidHeadlessForm, type StateHandle } from "../index.js";
+import { configOption, createFieldState, createForm, define, withEngine, type ConfigOption, type SolidHeadlessForm, type StateHandle } from "../index.js";
 import { App, saves, type ContactForm } from "./define-app.js";
 import { get, getAs, mount, settle, typeText } from "./dom.js";
 import { createSignal } from "#solid";
@@ -65,7 +65,7 @@ it("mounts a definition with a custom option", async () => {
 
 it("submits through an engine given with withEngine", async () => {
   let attempts = 0;
-  const latest = withEngine(latestEngine(() => (attempts += 1)))(defineForm)({
+  const latest = withEngine(latestEngine(() => (attempts += 1)))({
     defaultValues: { name: "Ada" },
     onSubmit: async (values) => values.name,
   });

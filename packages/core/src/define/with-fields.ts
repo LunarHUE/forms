@@ -1,5 +1,5 @@
 import { fieldsetDefaults, type DefaultsArgs, type Fieldset, type FieldsetInput } from "../fields/fieldset.js";
-import type { Define, DefineCall, DefinitionConfig, SubmitContext } from "./definition.js";
+import type { DefinitionConfig, defineForm, SubmitContext } from "./definition.js";
 import {
   configOption,
   type AnyDefine,
@@ -93,10 +93,10 @@ const fieldsOption = /* @__PURE__ */ configOption<FieldsOption>("fields");
 export function withFields<D extends AnyDefine>(define: D & CheckFree<FieldsOption, OptionsOf<D>>): FieldsDefine<OptionsOf<D>> {
   // The parameter's type already made this step's own check, which fails while `D` is generic.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const named = fieldsOption(define as unknown as Define);
+  const named = fieldsOption(define as unknown as typeof defineForm);
   // `withDefaults` completes every config, so the base takes it as a plain one.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const base = named as unknown as DefineCall;
+  const base = named as unknown as typeof defineForm;
   const extended = (config: LooseConfig | ((props: unknown) => LooseConfig)) =>
     // Always a callback, so a static config's defaults are also made once per instance.
     base((props: unknown) => withDefaults(typeof config === "function" ? config(props) : config));

@@ -3,7 +3,6 @@ import {
   configOption,
   createForms,
   define,
-  defineForm,
   each,
   field,
   pipe,
@@ -286,7 +285,7 @@ const idle: SubmissionEngine = () => ({
 });
 
 it("mounts a definition with another engine", () => {
-  const contact = pipe(defineForm, withEngine(idle), withFields)((props: { name: string }) => ({
+  const contact = pipe(withEngine(idle), withFields)((props: { name: string }) => ({
     fields: { name: field("") },
     defaultValues: { name: props.name },
     onSubmit: async (values) => values.name.length,

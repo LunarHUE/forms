@@ -1,6 +1,5 @@
 export { attach } from "./attach.js";
 export { define } from "./define/define.js";
-export { defineForm } from "./define/definition.js";
 export { configOption } from "./define/extension.js";
 export { withEngine } from "./define/with-engine.js";
 export { withFields } from "./define/with-fields.js";
@@ -26,7 +25,6 @@ export { perField, type Subscribe } from "./store/cells.js";
 // What `define` returns. A declaration tsc writes for a consumer's form names
 // it, and `Definition` is the `createFormsCore` one.
 export type {
-  Define,
   Definition as DefinedForm,
   DefinitionInstance,
   InputOf,
@@ -35,8 +33,8 @@ export type {
   ResolveArgs,
   ResultOf,
 } from "./define/definition.js";
+export type { Define } from "./define/define.js";
 export type { ConfigOption, ExtendedDefine, ExtendedDefinition, OptionStep } from "./define/extension.js";
-export type { EngineStep } from "./define/with-engine.js";
 export type { FieldsDefine, FieldsOption } from "./define/with-fields.js";
 export type { FormRows, RowsDefine, RowsDefinition } from "./define/with-rows.js";
 export type { EachField, EachOptions } from "./fields/each.js";

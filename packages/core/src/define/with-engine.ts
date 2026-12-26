@@ -1,6 +1,6 @@
 import type { SubmissionEngine } from "../submission/engine.js";
-import type { DefineCall, Definition, DefinitionInstance } from "./definition.js";
-import type { AnyDefine } from "./extension.js";
+import type { Define } from "./define.js";
+import { defineForm, type Definition, type DefinitionInstance } from "./definition.js";
 import { mountForm } from "./headless.js";
 
 /** Mounts `definition` with `engine`, which `disconnect` turns off and `connect` turns on again. */
@@ -34,37 +34,28 @@ function mountInstance<V extends object, Props, Result>(
   };
 }
 
-/** What `withEngine` returns. It has a name so that a consumer's declarations can refer to it. */
-export type EngineStep = <D extends AnyDefine>(define: D) => D;
-
 /**
- * The step that lets `useForm` and `createForm` mount a define function's
- * definitions, with `engine`. It imports no engine, so a bundle has only the
- * one given here:
+ * Makes a define function whose forms submit through `engine`. It works as
+ * `define` does, on its own or as the start of a `pipe`:
  *
  * ```ts
- * const defineSaved = pipe(defineForm, withEngine(myEngine), withFields);
+ * const defineSaved = pipe(withEngine(myEngine), withFields);
+ * const contact = defineSaved({ fields: { name: field("") }, onSubmit: save });
  * ```
  *
- * An engine is called once for each form, with that form's hooks. The step keeps
- * the define function's type and works before or after `withFields` and custom
- * options. It goes before `withRows`, which has to be last.
+ * The engine decides what `submit` does while a submission is pending. It is
+ * called once for each form, with that form's hooks. A bundle has only the
+ * engine given here, not the one `define` uses.
  */
-export const withEngine =
-  (engine: SubmissionEngine): EngineStep =>
-  <D extends AnyDefine>(define: D): D => {
-    // Only the call matters here. `D` keeps the config's and the definition's types.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    const base = define as unknown as DefineCall;
-    const mountable: DefineCall = (config) => {
-      const definition = base(config);
-      return {
-        ...definition,
-        // The adapters' types check the values and the props.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        "~mount": (...props) => mountInstance(definition as never, engine, props as never),
-      };
+export const withEngine = (engine: SubmissionEngine): Define => {
+  const mountable: typeof defineForm = (config) => {
+    const definition = defineForm(config);
+    return {
+      ...definition,
+      // The adapters' types check the values and the props.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      "~mount": (...props) => mountInstance(definition as never, engine, props as never),
     };
-    // Copies the option names that an earlier step put on the function.
-    return Object.assign(mountable, define);
   };
+  return Object.assign(mountable, { optionNames: [] });
+};

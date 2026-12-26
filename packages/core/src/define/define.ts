@@ -1,14 +1,22 @@
 import { createSubmissionEngine } from "../submission/engine.js";
-import { defineForm, type Define } from "./definition.js";
+import type { Definition, DefinitionConfig } from "./definition.js";
 import { withEngine } from "./with-engine.js";
 
-// Two calls, since a bundler drops a call that nothing uses only when each one is marked.
-const withDefaultEngine = /* @__PURE__ */ withEngine(createSubmissionEngine);
+/** The type of `define` and of what `withEngine` returns. It has a name so that a consumer's declarations can refer to it. */
+export interface Define {
+  <Input, Props = undefined, Result = undefined>(
+    config:
+      | DefinitionConfig<Input, Input, Props, Result>
+      | ((props: Props) => DefinitionConfig<Input, Input, Props, Result>),
+  ): Definition<Input, Input, Props, Result>;
+  /** Empty, because no step has added an option. `pipe` tells a define function from a validator by it. */
+  readonly optionNames: readonly string[];
+}
 
 /**
- * `defineForm` with the default submission engine. While a submission is
- * pending, another `submit` returns its promise. For another engine, start
- * from `defineForm`. `withEngine` on `define` also replaces the engine, but
- * the default one stays in the bundle.
+ * Defines a form from a config, or from a callback that makes one from an
+ * instance's props. Its forms use the default submission engine, which returns
+ * the pending submission's promise when `submit` is called again. For another
+ * engine, use `withEngine`.
  */
-export const define: Define = /* @__PURE__ */ withDefaultEngine(defineForm);
+export const define: Define = /* @__PURE__ */ withEngine(createSubmissionEngine);

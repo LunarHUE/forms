@@ -3,7 +3,6 @@ import { mountForm } from "./define/headless.js";
 import {
   configOption,
   define,
-  defineForm,
   each,
   field,
   fieldValidators,
@@ -328,14 +327,9 @@ const ownEngine: SubmissionEngine = (hooks) => ({
 });
 
 describe("withEngine", () => {
-  it("keeps the type of the define function it is given", () => {
-    expectTypeOf(defineForm).toEqualTypeOf<Define>();
-    expectTypeOf(pipe(defineForm, withEngine(ownEngine))).toEqualTypeOf<Define>();
-    expectTypeOf(pipe(defineForm, withEngine(ownEngine), withAudit, withFields)).toEqualTypeOf(pipe(define, withAudit, withFields));
-    expectTypeOf(pipe(defineForm, withAudit, withFields, withEngine(ownEngine), withRows)).toEqualTypeOf(
-      pipe(define, withAudit, withFields, withRows),
-    );
-    const contact = withEngine(ownEngine)(defineForm)((props: { name: string }) => ({
+  it("returns a define function with the type of define", () => {
+    expectTypeOf(withEngine(ownEngine)).toEqualTypeOf<Define>();
+    const contact = withEngine(ownEngine)((props: { name: string }) => ({
       defaultValues: { name: props.name },
       onSubmit: async (values) => values.name.length,
     }));
@@ -343,15 +337,25 @@ describe("withEngine", () => {
     expectTypeOf<ResultOf<typeof contact>>().toEqualTypeOf<number>();
   });
 
-  it("refuses what isn't an engine, and any step after withRows", () => {
+  it("composes as define does, by pipe or by nested calls", () => {
+    expectTypeOf(pipe(withEngine(ownEngine), withFields)).toEqualTypeOf(pipe(define, withFields));
+    expectTypeOf(withFields(withAudit(withEngine(ownEngine)))).toEqualTypeOf(withFields(withAudit(define)));
+    expectTypeOf(pipe(withEngine(ownEngine), withAudit, withFields, withRows)).toEqualTypeOf(pipe(define, withAudit, withFields, withRows));
+  });
+
+  it("refuses what isn't an engine, and isn't a step", () => {
     // @ts-expect-error an engine returns submit and cancel
     withEngine(() => ({ cancel: () => undefined }));
     // @ts-expect-error submit settles, with one of the outcomes
     withEngine(() => ({ submit: async () => "sent", cancel: () => undefined }));
+    // @ts-expect-error the engine is required
+    withEngine();
     // @ts-expect-error the engine itself isn't a step
-    pipe(defineForm, ownEngine);
-    // @ts-expect-error withRows comes last
-    pipe(defineForm, withFields, withRows, withEngine(ownEngine));
+    pipe(define, ownEngine);
+    // @ts-expect-error it starts a pipe, and doesn't replace another define function's engine
+    pipe(define, withEngine(ownEngine));
+    // @ts-expect-error it takes a config, not a define function
+    withEngine(ownEngine)(define);
     expectTypeOf<ReturnType<ReturnType<SubmissionEngine>["submit"]>>().toEqualTypeOf<Promise<Settlement<unknown, unknown>>>();
   });
 });

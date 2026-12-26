@@ -34,7 +34,6 @@ import {
   createForms,
   define,
   defineField,
-  defineForm,
   each,
   field,
   ${hook},
@@ -110,9 +109,9 @@ export const ownEngine = <V, O, I, E, R, P>(hooks: SubmissionHooks<V, O, I, E, R
   cancel: () => {},
 });
 export const namedEngine: SubmissionEngine = (hooks) => ownEngine(hooks);
-export const ownStep = withEngine(ownEngine);
-export const defineOwn = pipe(defineForm, withEngine(namedEngine));
-export const defineOwnRows = pipe(defineForm, ownStep, summary, withFields, withRows);
+export const defineOwn = withEngine(ownEngine);
+export const defineNamed = pipe(withEngine(namedEngine), withFields);
+export const defineOwnRows = pipe(defineOwn, summary, withFields, withRows);
 export const own = defineOwn({ defaultValues: { name: "" }, onSubmit: async (values) => values.name.length });
 export const useOwn = () => ${hook}(own);
 export const crew = definePipedRows({ fields: { members }, summary: (values) => String(values.members.length) });

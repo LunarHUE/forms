@@ -8,7 +8,6 @@ import {
   type ConfigOption,
   configOption,
   define,
-  defineForm,
   type HeadlessForm,
   type StateHandle,
   useFieldState,
@@ -119,7 +118,7 @@ it("mounts a definition with a custom option", async () => {
 
 it("submits through an engine given with withEngine", async () => {
   const started = vi.fn<() => void>();
-  const latest = withEngine(latestEngine(started))(defineForm)((props: { readonly id: number; readonly name: string }) => ({
+  const latest = withEngine(latestEngine(started))((props: { readonly id: number; readonly name: string }) => ({
     defaultValues: { name: props.name },
     onSubmit: (values, { signal }) =>
       new Promise<string>((done) => {

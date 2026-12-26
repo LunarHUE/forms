@@ -386,7 +386,6 @@ for (const [root, factory] of [["core", "createFormsCore"], ["react", "createFor
     ["withRows", ["define/with-rows", ...rowModules]],
     // It still chains 0.2 validators too, so it brings what those need, but no definition step and no engine.
     ["pipe", ["store/tree", "store/validate/inputs", "validate-timing"]],
-    ["defineForm", ["define/definition"]],
     [factory, undefined],
   ];
   for (const [used, expected] of cases) {
@@ -431,20 +430,20 @@ for (const [root, hook] of [["react", "useForm"], ["solid", "createForm"]]) {
 // With another engine, a form in either adapter has all of that but the default engine and the `define` that picks it.
 // `define` is in the root too, so this also checks that importing the root doesn't keep it. All imports are public.
 const ownEngine = "withEngine((hooks) => globalThis.replacementEngine(hooks))";
+const fields = ["define/extension", "define/with-fields", "fields/field", "fields/fieldset"];
 const validators = ["store/tree", "store/validate/inputs", "validate-timing"];
 for (const [root, hook] of [["core", undefined], ["react", "useForm"], ["solid", "createForm"]]) {
   const own = mounting.filter((id) => id !== "define/define" && id !== "submission/engine");
   /** @type {[string, string[]][]} */
   const cases = [
-    [`${ownEngine}(defineForm)`, own],
-    [`pipe(defineForm, ${ownEngine})`, [...own, ...validators]],
-    [`pipe(defineForm, ${ownEngine}, withFields)`, [...own, ...validators, "define/extension", "define/with-fields", "fields/field", "fields/fieldset"]],
-    // This works too, but nothing can drop the engine that `define` already has.
-    [`${ownEngine}(define)`, mounting],
+    [ownEngine, own],
+    [`withFields(${ownEngine})`, [...own, ...fields]],
+    [`pipe(${ownEngine}, withFields)`, [...own, ...fields, ...validators]],
+    [`pipe(${ownEngine}, configOption("label"), withFields, withRows)`, [...own, ...fields, ...validators, "define/with-rows", ...rowModules.filter((id) => !own.includes(id))]],
   ];
   for (const [made, expected] of cases) {
     const { code, modules } = await bundle("engine", `
-      import { define, defineForm, pipe, withEngine, withFields } from "../packages/${root}/dist/esm/index.js";
+      import { configOption, define, pipe, withEngine, withFields, withRows } from "../packages/${root}/dist/esm/index.js";
       ${hook ? `export { ${hook} } from "../packages/${root}/dist/esm/index.js";` : ""}
       export const defineOwn = ${made};
     `);
@@ -455,7 +454,7 @@ for (const [root, hook] of [["core", undefined], ["react", "useForm"], ["solid",
 }
 
 // The size limits of 0.2 import these lists, so an export that isn't in one would have no limit.
-const added = ["configOption", "define", "defineForm", "each", "field", "withEngine", "withFields", "withRows"];
+const added = ["configOption", "define", "each", "field", "withEngine", "withFields", "withRows"];
 const legacyFile = (/** @type {string} */ name) => join(import.meta.dir, `fixtures/legacy/${name}.js`);
 for (const root of ["core", "react", "solid", "vue"]) {
   const all = await bundle("root", `export * from "../packages/${root}/dist/esm/index.js";`);

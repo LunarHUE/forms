@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { latestEngine } from "./define/fixtures/latest-engine.js";
 import { mountForm } from "./define/headless.js";
-import { configOption, debounced, define, defineForm, each, field, pipe, withEngine, withFields, withRows, type ConfigOption, type PlatformAbortSignal } from "./index.js";
+import { configOption, debounced, define, each, field, pipe, withEngine, withFields, withRows, type ConfigOption, type PlatformAbortSignal } from "./index.js";
+import * as root from "./index.js";
 import { createSubmissionEngine } from "./submission/engine.js";
 
 interface Summary extends ConfigOption {
@@ -145,13 +146,23 @@ describe("pipe", () => {
 describe("withEngine", () => {
   const members = each({ id: field(""), name: field("") }, { keyOf: ({ id }) => id });
 
-  it.each([
-    ["before", (started: () => void) => pipe(defineForm, withEngine(latestEngine(started)), withSummary, withFields, withRows)],
-    ["after", (started: () => void) => pipe(defineForm, withSummary, withFields, withEngine(latestEngine(started)), withRows)],
-    ["over the default engine,", (started: () => void) => pipe(define, withSummary, withFields, withEngine(latestEngine(started)), withRows)],
-  ])("mounts with an engine of the app's own, %s the other steps", async (_, make) => {
+  it("defines and mounts a form with only an engine", async () => {
     let attempts = 0;
-    const team = make(() => (attempts += 1))({
+    const contact = withEngine(latestEngine(() => (attempts += 1)))((props: { name: string }) => ({
+      defaultValues: { name: props.name },
+      onSubmit: async (values) => `saved ${values.name}`,
+    }));
+    const instance = contact["~mount"]?.({ name: "Ada" });
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const form = instance?.form as { submit: () => Promise<unknown> } | undefined;
+    expect(await form?.submit()).toMatchObject({ status: "succeeded", result: "saved Ada" });
+    expect(attempts).toBe(1);
+  });
+
+  it("starts a pipe with an option, fields and rows", async () => {
+    let attempts = 0;
+    const own = withEngine(latestEngine(() => (attempts += 1)));
+    const team = pipe(own, withSummary, withFields, withRows)({
       fields: { members },
       defaultValues: { members: [{ id: "a", name: "Ada" }] },
       onSubmit: async (values) => values.members.map(({ name }) => name).join(),
@@ -171,10 +182,8 @@ describe("withEngine", () => {
     expect(attempts).toBe(2);
   });
 
-  it("is what a definition from defineForm needs to mount", () => {
-    const refused = "Add an engine with withEngine.";
-    expect(defineForm.optionNames).toEqual([]);
-    expect(() => defineForm({ defaultValues: { name: "" } })["~mount"]?.()).toThrow(refused);
-    expect(() => pipe(defineForm, withFields, withRows)({ fields: { members } })["~mount"]()).toThrow(refused);
+  it("is the only way to another engine, so no define function lacks one", () => {
+    expect(root).not.toHaveProperty("defineForm");
+    expect(withEngine(latestEngine(() => {})).optionNames).toEqual([]);
   });
 });

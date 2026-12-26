@@ -133,7 +133,7 @@
     {
       "name": "react, standalone define + another engine",
       "import": {
-        "dist/esm/index.js": "{ defineForm, withEngine, useForm }"
+        "dist/esm/index.js": "{ withEngine, useForm }"
       },
       "limit": "3.5 kB"
     },

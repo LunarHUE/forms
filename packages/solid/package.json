@@ -115,7 +115,7 @@
     {
       "name": "solid, standalone define + another engine",
       "import": {
-        "dist/esm/index.js": "{ defineForm, withEngine, createForm }"
+        "dist/esm/index.js": "{ withEngine, createForm }"
       },
       "limit": "3.5 kB"
     },
