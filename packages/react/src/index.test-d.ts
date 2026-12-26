@@ -110,7 +110,9 @@ it("types a field's state by its handle, with custom options and fields too", ()
 });
 
 it("takes a text input's ref from the handle of a string field", () => {
-  const texts = define({ defaultValues: { name: "", age: 36, size: "s" as "s" | "m" } as { name: string; age: number; size: "s" | "m"; note?: string } });
+  const texts = define<{ name: string; age: number; size: "s" | "m"; note?: string }>({
+    defaultValues: { name: "", age: 36, size: "s" },
+  });
   const useMounted = () => {
     const form = useForm(texts);
     expectTypeOf(useTextRef(form.field("name"))).toEqualTypeOf<(element: HTMLInputElement | null) => void>();
