@@ -89,6 +89,28 @@ for (const tracked of [false, true]) {
   assert.equal(rowModules.length, tracked ? 3 : 0, `${tracked ? "with" : "without"} fieldRows, row modules: ${rowModules.join(", ")}`);
 }
 
+// All the steps are imported, so only those in the pipe decide what a fieldset form bundles.
+for (const [steps, expected] of [
+  ["", []],
+  [", withReject", ["place"]],
+  [", withSubmission()", ["arguments", "place"]],
+  [", withReject, withRowErrors", ["place", "place-rows"]],
+]) {
+  const { modules } = await bundle("fields-submission", `
+    import { defineForm } from "../packages/core/dist/esm/define/definition.js";
+    import { withRowErrors } from "../packages/core/dist/esm/define/output-submission.js";
+    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
+    import { withFields } from "../packages/core/dist/esm/define/with-fields.js";
+    import { mountFields, withOutput } from "../packages/core/dist/esm/define/with-output.js";
+    import { withReject, withSubmission } from "../packages/core/dist/esm/define/with-submission.js";
+
+    export const mount = mountFields;
+    export const define = pipe(defineForm, withFields, withOutput${steps});
+  `);
+  const submission = modules.flatMap(id => /\/submission\/([\w-]+)\.js$/.exec(id)?.[1] ?? []);
+  assert.deepEqual(submission.toSorted(), expected, `withOutput${steps} build, submission modules`);
+}
+
 async function bundle(name, source) {
   const input = join(import.meta.dir, `${name}-consumer.js`);
   const result = await build({
