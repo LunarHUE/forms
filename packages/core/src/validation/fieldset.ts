@@ -1,11 +1,12 @@
 import type { FormError } from "../errors.js";
-import type { Field } from "../fields/field.js";
+import type { EachField } from "../fields/each.js";
+import type { Field, FieldError } from "../fields/field.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
 import { parseField, type SchemaField } from "../fields/schema.js";
 import { own } from "../internal/equality.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
-import type { PlatformAbortSignal } from "../value.js";
-import { checkField } from "./check.js";
+import type { DeepReadonly, PlatformAbortSignal } from "../value.js";
+import { checkField, type FieldReads } from "./check.js";
 
 /** Where something went wrong, from the root of the fieldset. A schema may report symbols, which `Path` leaves out. */
 export type FieldsetPath = readonly PropertyKey[];
@@ -40,6 +41,32 @@ export interface ValidateFieldsetOptions {
   readonly signal?: PlatformAbortSignal | undefined;
 }
 
+/** The keys of `Reads` that `Values` lacks or has with a type the check can't take. Readonly doesn't count. */
+type Unreadable<Reads, Values> = {
+  [K in keyof Reads & string]: DeepReadonly<Values> extends DeepReadonly<Pick<Reads, K>> ? never : K;
+}[keyof Reads & string];
+
+/** `unknown` when the group that `F` is in has everything its checks read. */
+type CheckReads<F, Group> = unknown extends FieldReads<F>
+  ? unknown
+  : [Unreadable<FieldReads<F>, FieldsetInput<Group>>] extends [never]
+    ? unknown
+    : FieldError<`This check reads "${Unreadable<FieldReads<F>, FieldsetInput<Group>>}", which isn't beside its field or has another type.`>;
+
+/**
+ * Changes nothing in an intersection with `T` when every check in `T`, rows
+ * included, finds what it reads beside its own field. A fieldset without known
+ * names passes, which also ends the recursion for the plain `Fieldset` type.
+ * A generic caller has to put this on its own parameter.
+ */
+export type CheckSiblings<T> = string extends keyof T
+  ? unknown
+  : {
+      readonly [K in keyof T]: T[K] extends Field<unknown>
+        ? CheckReads<T[K], T> & (T[K] extends EachField<infer Row> ? { readonly row: CheckSiblings<Row> } : unknown)
+        : CheckSiblings<T[K]>;
+    };
+
 /** What one field has come to so far. */
 interface Entry {
   output: unknown;
@@ -50,6 +77,7 @@ interface Entry {
 
 const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
 const isField = (node: Field<unknown> | Fieldset): node is Field<unknown> => own(node, "~field") === true;
+const isEachField = (field: Field<unknown>): field is EachField => own(field, "~each") === true;
 
 /** Looks for the schema itself, since a step may add other metadata named `schema`. A schema can be a function. */
 const isSchemaField = (field: Field<unknown>): field is SchemaField => {
@@ -62,14 +90,23 @@ const isSchemaField = (field: Field<unknown>): field is SchemaField => {
  * output to submit. A field's checks and then its schema get the value as it
  * was edited. The schema runs once, even when a check refused the value.
  *
+ * A check from `validateWith` reads the fields beside its own: the ones in the
+ * same nested group, or in the same row. It gets that group or row itself, as
+ * it was edited, so no schema's output is in it.
+ *
+ * An `each` field's own checks run once on the whole array and come before its
+ * rows. Every row is then validated like a nested fieldset, with its index in
+ * the path.
+ *
  * Fields start in the order they are declared, without waiting for the
  * asynchronous schemas before them. Issues and failures come in that order
  * too, whichever schema settles first. The result is a promise only when a
  * schema returned one, so check before awaiting it.
  *
- * The output has new objects for the fieldset and the ones nested in it. A
- * schema field holds its schema's output there, and any other field the very
- * value it was given. Values the fieldset doesn't declare are left out.
+ * The output has new objects for the fieldset and the ones nested in it, and
+ * new arrays for the `each` fields. A schema field holds its schema's output
+ * there, and any other field the very value it was given. Values the fieldset
+ * doesn't declare are left out.
  *
  * It writes nothing, and what a check or schema throws is in the result.
  * Aborting doesn't interrupt a running schema, so the promise waits for it and
@@ -83,7 +120,7 @@ const isSchemaField = (field: Field<unknown>): field is SchemaField => {
  * ```
  */
 export function validateFieldset<T extends Fieldset>(
-  fieldset: T,
+  fieldset: T & CheckSiblings<T>,
   values: FieldsetInput<T>,
   { signal }: ValidateFieldsetOptions = {},
 ): FieldsetResult<FieldsetOutput<T>> | Promise<FieldsetResult<FieldsetOutput<T>>> {
@@ -97,9 +134,9 @@ export function validateFieldset<T extends Fieldset>(
     return entry;
   };
 
-  const start = (field: Field<unknown>, value: unknown, path: FieldsetPath): Entry => {
+  const start = (field: Field<unknown>, value: unknown, siblings: object, path: FieldsetPath): Entry => {
     const entry = add(value);
-    for (const failure of checkField(field, value)) {
+    for (const failure of checkField(field, value, siblings)) {
       if (failure.source === "thrown") entry.failures.push({ path, cause: failure.cause });
       else entry.issues.push({ source: "returned", path, error: failure.error });
     }
@@ -130,24 +167,39 @@ export function validateFieldset<T extends Fieldset>(
     return entry;
   };
 
-  /** Starts the fields below `node` and returns what reads their output once all have settled. */
-  const walk = (node: Fieldset, held: unknown, path: FieldsetPath): (() => unknown) => {
-    if (!isObject(held)) {
-      const name = path.length > 0 ? `"${path.map(String).join(".")}"` : "The fieldset";
-      add(undefined).failures.push({ path, cause: new Error(`${name} needs an object of values.`) });
-      return () => undefined;
+  /** Fails a group or an array that the values don't have, since there is nothing to check in it. */
+  const misshapen = (path: FieldsetPath, needs: string): (() => undefined) => {
+    const name = path.length > 0 ? `"${path.map(String).join(".")}"` : "The fieldset";
+    add(undefined).failures.push({ path, cause: new Error(`${name} needs ${needs}.`) });
+    return () => undefined;
+  };
+
+  /** Starts one field or group and returns what reads its output once everything has settled. */
+  const visit = (node: Field<unknown> | Fieldset, value: unknown, siblings: object, path: FieldsetPath): (() => unknown) => {
+    if (!isField(node)) return walk(node, value, path);
+    if (!isEachField(node)) {
+      const entry = start(node, value, siblings, path);
+      return () => entry.output;
     }
+    if (!Array.isArray(value)) return misshapen(path, "an array of rows");
+    const rows: readonly unknown[] = value;
+    start(node, rows, siblings, path);
+    const readers: (() => unknown)[] = [];
+    // `entries` also visits a hole, which `map` would skip.
+    for (const [index, row] of rows.entries()) {
+      if (aborted()) break;
+      readers.push(walk(node.row, row, [...path, index]));
+    }
+    return () => readers.map((read) => read());
+  };
+
+  /** Does the same for all the fields of `node`. */
+  const walk = (node: Fieldset, held: unknown, path: FieldsetPath): (() => unknown) => {
+    if (!isObject(held)) return misshapen(path, "an object of values");
     const readers: (readonly [string, () => unknown])[] = [];
     for (const [key, child] of Object.entries(node)) {
       if (aborted()) break;
-      const at = [...path, key];
-      const value = own(held, key);
-      if (isField(child)) {
-        const entry = start(child, value, at);
-        readers.push([key, () => entry.output]);
-      } else {
-        readers.push([key, walk(child, value, at)]);
-      }
+      readers.push([key, visit(child, own(held, key), held, [...path, key])]);
     }
     // `fromEntries` defines each key, so a field named `__proto__` can't change the prototype.
     return () => Object.fromEntries(readers.map(([key, read]) => [key, read()]));

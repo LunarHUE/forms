@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { each } from "../fields/each.js";
 import { field, validate, type Field } from "../fields/field.js";
 import { schemaField } from "../fields/schema.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { PlatformAbortSignal } from "../value.js";
+import { validateWith } from "./dependencies.js";
 import { validateFieldset } from "./fieldset.js";
 
 declare const AbortController: new () => { readonly signal: PlatformAbortSignal; abort(): void };
@@ -14,6 +16,8 @@ const schema = <Input, Output>(run: StandardSchemaV1.Props<unknown, Output>["val
 });
 const refuse = (...issues: StandardSchemaV1.Issue[]) => ({ issues });
 const required = (value: string) => (value ? undefined : { message: "Required" });
+const atMost = (rows: readonly unknown[], { max }: { max: number }) =>
+  rows.length > max ? { message: "Too many" } : undefined;
 const throws = (cause: unknown) => (): never => {
   throw cause;
 };
@@ -216,5 +220,207 @@ describe("cancellation", () => {
       return result;
     });
     expect(await Promise.all(results)).toEqual([{ status: "cancelled" }, { status: "cancelled" }, { status: "cancelled" }]);
+  });
+});
+
+describe("rows", () => {
+  const text = field("", validate(required));
+  const addRow = <F extends Field<string>>(target: F) => ({ ...target, row: { a: text } });
+
+  it("submit their schemas' outputs at every depth and leave the input alone", () => {
+    const tags = Object.freeze(["x"]);
+    const line = { n: schemaField(count, ""), tags: field<readonly string[]>([]), parts: each({ n: schemaField(count, "") }) };
+    const values = {
+      group: {
+        lines: [
+          { n: "1", tags, parts: [{ n: "2" }, { n: "3" }] },
+          { n: "4", tags, parts: [] },
+        ],
+      },
+    };
+    for (const row of values.group.lines) {
+      row.parts.forEach(Object.freeze);
+      Object.freeze(row.parts);
+      Object.freeze(row);
+    }
+    Object.freeze(values.group.lines);
+    const before = JSON.stringify(values);
+    const result = validateFieldset({ group: { lines: each(line) } }, values);
+    expect(result).toStrictEqual({
+      status: "valid",
+      output: {
+        group: {
+          lines: [
+            { n: 1, tags: ["x"], parts: [{ n: 2 }, { n: 3 }] },
+            { n: 4, tags: ["x"], parts: [] },
+          ],
+        },
+      },
+    });
+    expect(result).toHaveProperty("output.group.lines.0.tags", expect.toSatisfy((value) => value === tags));
+    expect(JSON.stringify(values)).toBe(before);
+  });
+
+  it("give a new array even when there are none", () => {
+    const lines = each({ n: schemaField(count, "") });
+    const result = validateFieldset({ lines }, { lines: lines.defaultValue });
+    expect(result).toStrictEqual({ status: "valid", output: { lines: [] } });
+    expect(result).toHaveProperty("output.lines", expect.toSatisfy((value) => value !== lines.defaultValue));
+  });
+
+  it("run the array's checks once, then each row's checks and schema once", () => {
+    const calls: unknown[] = [];
+    const run = vi.fn<(value: unknown) => Result<number>>((value) => {
+      calls.push(["schema", value]);
+      return refuse({ message: "Schema", path: ["x"] });
+    });
+    const n = field(schemaField(schema<string, number>(run)), validate((value: string) => {
+      calls.push(["row", value]);
+      return { message: "Row" };
+    }));
+    const lines = field(each({ n }), validate((rows: { n: string }[]) => {
+      calls.push(["array", rows]);
+      return { message: "Array" };
+    }));
+    const values = { lines: [{ n: "a" }, { n: "b" }], after: "" };
+    const result = validateFieldset({ lines, after: text }, values);
+    expect(calls).toEqual([["array", values.lines], ["row", "a"], ["schema", "a"], ["row", "b"], ["schema", "b"]]);
+    expect(calls).toHaveProperty("0.1", expect.toSatisfy((value) => value === values.lines));
+    expect(result).toMatchObject({
+      status: "invalid",
+      issues: [
+        { path: ["lines"], error: { message: "Array" } },
+        { path: ["lines", 0, "n"], error: { message: "Row" } },
+        { path: ["lines", 0, "n", "x"], issue: { message: "Schema" } },
+        { path: ["lines", 1, "n"], error: { message: "Row" } },
+        { path: ["lines", 1, "n", "x"], issue: { message: "Schema" } },
+        { path: ["after"] },
+      ],
+    });
+  });
+
+  it("start async transforms together and keep their order, nested too", async () => {
+    const pending = new Map<string, ReturnType<typeof deferred<string>>>();
+    const slow = schemaField(schema<string, string>((value) => {
+      const next = deferred<string>();
+      pending.set(String(value), next);
+      return next.run(value);
+    }));
+    const fields = { lines: each({ id: slow, parts: each({ id: slow }) }) };
+    const values = { lines: [{ id: "a", parts: [{ id: "b" }] }, { id: "c", parts: [] }] };
+    const passed = validateFieldset(fields, values);
+    expect([...pending.keys()]).toEqual(["a", "b", "c"]);
+    for (const id of ["c", "b", "a"]) {
+      pending.get(id)?.resolve({ value: id.toUpperCase() });
+      await Promise.resolve();
+    }
+    expect(await passed).toStrictEqual({
+      status: "valid",
+      output: { lines: [{ id: "A", parts: [{ id: "B" }] }, { id: "C", parts: [] }] },
+    });
+
+    const refused = validateFieldset(fields, values);
+    pending.get("c")?.resolve(refuse({ message: "C" }));
+    await Promise.resolve();
+    pending.get("b")?.resolve(refuse({ message: "B" }));
+    pending.get("a")?.reject("offline");
+    expect(await refused).toMatchObject({
+      status: "failed",
+      failures: [{ path: ["lines", 0, "id"], cause: "offline" }],
+      issues: [{ path: ["lines", 0, "parts", 0, "id"] }, { path: ["lines", 1, "id"] }],
+    });
+  });
+
+  it("fail on a value of the wrong shape and still validate the others", () => {
+    const notEmpty = vi.fn<(rows: readonly unknown[]) => undefined>();
+    const fields = { gone: field(each({ a: text }), validate(notEmpty)), lines: each({ a: text }) };
+    const values = { gone: [{ a: "" }], lines: [{ a: "" }, { a: "" }, { a: "" }] };
+    Object.assign(values, { gone: undefined });
+    Object.assign(values.lines, { 0: null });
+    // A hole is a missing row, not one to skip.
+    Reflect.deleteProperty(values.lines, 1);
+    expect(validateFieldset(fields, values)).toMatchObject({
+      status: "failed",
+      failures: [
+        { path: ["gone"], cause: { message: '"gone" needs an array of rows.' } },
+        { path: ["lines", 0], cause: { message: '"lines.0" needs an object of values.' } },
+        { path: ["lines", 1], cause: { message: '"lines.1" needs an object of values.' } },
+      ],
+      issues: [{ path: ["lines", 2, "a"] }],
+    });
+    expect(notEmpty).not.toHaveBeenCalled();
+  });
+
+  it("stop at the check that aborts, in the array or in a row", () => {
+    const seen: string[] = [];
+    const run = (stopAt: string) => {
+      const controller = new AbortController();
+      const see = (name: string) => {
+        seen.push(name);
+        if (name === stopAt) controller.abort();
+        return undefined;
+      };
+      const lines = field(each({ a: field("", validate(see)), b: field("", validate(see)) }), validate(() => see("array")));
+      const values = { lines: [{ a: "a0", b: "b0" }, { a: "a1", b: "b1" }], after: "after" };
+      return validateFieldset({ lines, after: field("", validate(see)) }, values, { signal: controller.signal });
+    };
+    expect(run("array")).toEqual({ status: "cancelled" });
+    expect(run("a0")).toEqual({ status: "cancelled" });
+    expect(run("b0")).toEqual({ status: "cancelled" });
+    expect(seen).toEqual(["array", "array", "a0", "array", "a0", "b0"]);
+  });
+
+  it("drop a row's output that arrives after the abort", async () => {
+    const controller = new AbortController();
+    const slow = deferred<string>();
+    const { signal } = controller;
+    const result = validateFieldset({ lines: each({ a: schemaField(slow.schema) }) }, { lines: [{ a: "" }] }, { signal });
+    controller.abort();
+    slow.resolve({ value: "stale" });
+    expect(await result).toEqual({ status: "cancelled" });
+  });
+
+  it("aren't read from metadata named `row`", () => {
+    expect(validateFieldset({ note: field("", addRow) }, { note: "b" })).toEqual({ status: "valid", output: { note: "b" } });
+  });
+});
+
+describe("validateWith", () => {
+  const seen = vi.fn<(value: string, values: object) => void>();
+  const after = (end: string, values: { start: string }) => {
+    seen(end, values);
+    return Number(end) < Number(values.start) ? { message: "Ends too early" } : undefined;
+  };
+  const range = { start: schemaField(count, ""), end: field(schemaField(count, ""), validateWith(["start"], after)) };
+
+  it("reads the original values beside the field, at the root, in a group and in every row", () => {
+    seen.mockClear();
+    const values = {
+      start: "1",
+      end: "2",
+      group: { start: "3", end: "4" },
+      rows: [{ start: "5", end: "6", inner: [{ start: "7", end: "0" }] }, { start: "8", end: "0", inner: [] }],
+    };
+    const result = validateFieldset({ ...range, group: range, rows: each({ ...range, inner: each(range) }) }, values);
+    expect(result).toMatchObject({
+      status: "invalid",
+      issues: [{ path: ["rows", 0, "inner", 0, "end"] }, { path: ["rows", 1, "end"] }],
+    });
+    const groups: unknown[] = [values, values.group, values.rows[0], values.rows[0]?.inner[0], values.rows[1]];
+    expect(seen.mock.calls.map(([, group]) => groups.indexOf(group))).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it("gives an array's check the fields beside the array", () => {
+    const fields = { max: field(1), rows: field(each({ a: field("") }), validateWith(["max"], atMost)) };
+    expect(validateFieldset(fields, { max: 1, rows: [{ a: "" }, { a: "" }] })).toEqual({
+      status: "invalid",
+      issues: [{ source: "returned", path: ["rows"], error: { message: "Too many" } }],
+    });
+  });
+
+  it("passes nothing extra to an ordinary check", () => {
+    const check = vi.fn<(value: string, optional?: unknown) => undefined>();
+    void validateFieldset({ rows: each({ a: field("", validate(check)) }) }, { rows: [{ a: "x" }] });
+    expect(check.mock.calls).toEqual([["x"]]);
   });
 });
