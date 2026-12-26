@@ -115,7 +115,9 @@ describe("invalid option values", () => {
     });
   });
 
-  it("rejects them", () => {
+  it("requires a typed audit option and rejects unregistered keys", () => {
+    const valid = define({ defaultValues: { name: "" }, audit: { label: "a" } });
+    expectTypeOf(valid.resolve().audit.label).toEqualTypeOf<string>();
     // @ts-expect-error audit is required
     define({ defaultValues: { name: "" } });
     // @ts-expect-error audit is required in a callback's config
@@ -139,6 +141,7 @@ describe("invalid option values", () => {
 
 describe("invalid options", () => {
   it("refuses a key that is already defined", () => {
+    expectTypeOf(define.optionNames).toEqualTypeOf<readonly string[]>();
     interface Other extends ConfigOption {
       readonly summary: number;
     }
@@ -153,6 +156,7 @@ describe("invalid options", () => {
   });
 
   it("only extends a define function", () => {
+    expectTypeOf(summary(defineForm)).toBeFunction();
     // @ts-expect-error a config isn't a define function
     pipe({ defaultValues: { name: "" } }, summary);
     // @ts-expect-error neither is this function
@@ -160,6 +164,7 @@ describe("invalid options", () => {
   });
 
   it("needs one literal key that the base config doesn't use", () => {
+    expectTypeOf(configOption<Summary>("summary")).toEqualTypeOf<typeof summary>();
     interface Two extends ConfigOption {
       readonly a: string;
       readonly b: string;
