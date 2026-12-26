@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { clientEntry, standaloneScenario, testIds } from "../contract/index.js";
-import { consoleProblems, expect, input, test } from "./fixtures.js";
+import { caret, consoleProblems, expect, formState, input, test } from "./fixtures.js";
 
 // A form from the standalone `define`, used before and after it hydrates.
 
@@ -29,23 +29,6 @@ async function openServerHtml(page: Page): Promise<() => Promise<void>> {
     await expect(probe).not.toBeEmpty();
   };
 }
-
-/** The form's values and dirty flags, as the probe shows them now. */
-async function formState(page: Page): Promise<unknown> {
-  const text = await page.getByTestId(testIds.probe).textContent();
-  // The probe writes the form's state, which has both members.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const { values, dirty } = JSON.parse(text ?? "null") as { readonly values: unknown; readonly dirty: unknown };
-  return { values, dirty };
-}
-
-/** What a user sees of a focused input: its text and selection. */
-const caret = (field: Locator) =>
-  field.evaluate((element: HTMLInputElement) => ({
-    focused: element === document.activeElement,
-    value: element.value,
-    selection: [element.selectionStart, element.selectionEnd, element.selectionDirection],
-  }));
 
 /** Ways "Ada Byron" gets into the focused name input, with its last two letters selected backward. */
 const entries: readonly { readonly how: string; readonly enter: (name: Locator) => Promise<void> }[] = [

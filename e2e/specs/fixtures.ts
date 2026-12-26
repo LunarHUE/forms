@@ -149,6 +149,23 @@ export async function probe(page: Page): Promise<ProbeState> {
 /** An input by its label. */
 export const input = (page: Page, label: string): Locator => page.getByLabel(label, { exact: true });
 
+/** The values and dirty flags of a form from the standalone `define`, as its probe shows them now. */
+export async function formState(page: Page): Promise<unknown> {
+  const text = await page.getByTestId(testIds.probe).textContent();
+  // The probe writes the form's state, which has both members.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const { values, dirty } = JSON.parse(text ?? "null") as { readonly values: unknown; readonly dirty: unknown };
+  return { values, dirty };
+}
+
+/** What a user sees of a focused input: its text and selection. */
+export const caret = (field: Locator) =>
+  field.evaluate((element: HTMLInputElement) => ({
+    focused: element === document.activeElement,
+    value: element.value,
+    selection: [element.selectionStart, element.selectionEnd, element.selectionDirection],
+  }));
+
 /** The element that holds an input's errors, found through its `aria-describedby`. */
 export async function describedBy(page: Page, field: Locator): Promise<Locator> {
   const id = await field.getAttribute("aria-describedby");
