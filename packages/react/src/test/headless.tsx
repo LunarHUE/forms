@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "#lunarhue/react";
 // Relative, because core doesn't export the 0.3 form yet.
 import type { ResolveArgs } from "../../../core/src/define/definition.js";
 import { type HeadlessForm, type MountedForm, mountForm, type MountFormOptions, type SubmitStatus } from "../../../core/src/define/headless.js";
-import type { Timed, TimedHandle } from "../../../core/src/define/field-timing.js";
+import type { FieldTimingConnection, FieldTimingSource, Timed, TimedHandle } from "../../../core/src/define/field-timing.js";
 import {
   type FieldsetError,
   type MountFieldRowsOptions,
@@ -16,15 +16,17 @@ import type { ArrayRows } from "../../../core/src/fields/array-rows.js";
 import type { Fieldset, FieldsetInput } from "../../../core/src/fields/fieldset.js";
 import type { Row, RowList } from "../../../core/src/fields/rows.js";
 import type { FieldState, StateHandle } from "../../../core/src/internal/field-handle.js";
+import type { FormKey } from "../../../core/src/internal/form-state.js";
 import type { SubmissionEngine } from "../../../core/src/submission/engine.js";
 import { type AsyncChecks, createAsyncChecks } from "../../../core/src/validation/async.js";
+import { markChecked } from "../../../core/src/validation/timing.js";
 
 /** What a hook mounts its form with. */
 interface Connection {
   /** The given engine, which refuses submissions while disconnected. */
   readonly engine: SubmissionEngine;
   readonly isConnected: () => boolean;
-  /** Calls `stop` on every disconnect, before the pending submission is cancelled. It must not throw. */
+  /** Calls `stop` on every disconnect, before the pending submission is cancelled. If it throws, that still happens. */
   readonly onDisconnect: (stop: () => void) => void;
 }
 
@@ -59,9 +61,11 @@ function createConnection<T>(engine: SubmissionEngine, mount: (connection: Conne
     disconnect(this: void) {
       // Set first, because cancelling notifies listeners and one of them may submit or start other work.
       connected = false;
-      // Before the submission, whose status listeners may throw.
-      for (const stop of stops) stop();
-      cancel?.();
+      try {
+        for (const stop of stops) stop();
+      } finally {
+        cancel?.();
+      }
     },
   };
 }
@@ -72,8 +76,8 @@ function createConnection<T>(engine: SubmissionEngine, mount: (connection: Conne
  *
  * React runs the same effect cleanups when it unmounts a component, when an
  * `Activity` hides it and when StrictMode mounts it twice, and doesn't say
- * which. So each of them cancels the pending submission and any row checks,
- * refuses others, and keeps the state. If the effects run again, the form
+ * which. So each of them cancels the pending submission and any row or timed
+ * checks, refuses others, and keeps the state. If the effects run again, the form
  * takes them again but restarts none itself. A check that must resume belongs
  * in an effect. After an unmount they never run again, and a remount makes a
  * new form. In development, StrictMode also runs the effects twice when a
@@ -104,8 +108,61 @@ export function useHeadlessForm<V extends object, Props, Result>(
 }
 
 /**
+ * `source` for a form that React can disconnect. A disconnect cancels the
+ * pending checks, delayed ones included, and the fields keep the issues they
+ * had. While disconnected, an edit or a blur writes without checking and
+ * `validate` returns `cancelled`, as after `dispose`. Which fields had their
+ * first check stays, so the first edit after a reconnect checks them again.
+ */
+function connectTiming(source: FieldTimingSource, { isConnected, onDisconnect }: Connection): FieldTimingSource {
+  return <F extends Fieldset>(fields: F): FieldTimingConnection<F> => {
+    type Values = FieldsetInput<F>;
+    const timing = source(fields);
+    return {
+      startSubmit: timing.startSubmit,
+      wrapState(given) {
+        onDisconnect(() => {
+          const pending = [...(given.aside.current ?? [])].flatMap(([key, mark]) => (mark ? [key] : []));
+          // Without its mark a check is superseded. The end of the `run` aborts it and tells the `pending` listeners.
+          if (pending.length > 0) given.run(() => markChecked(given, pending));
+        });
+        const timed = timing.wrapState(given);
+        return {
+          ...timed,
+          setValue: (key, value, write) => { (isConnected() ? timed : given).setValue(key, value, write); },
+        };
+      },
+      extend(mounted) {
+        const { form, dispose } = timing.extend(mounted);
+        const handles = new Map<string, object>();
+        const field = <K extends FormKey<Values>>(key: K) => {
+          let handle = handles.get(key);
+          if (!handle) {
+            const inner = form.field(key);
+            const handleBlur = () => { if (isConnected()) inner.handleBlur(); else inner.setTouched(); };
+            handles.set(key, (handle = { ...inner, handleBlur }));
+          }
+          // The map has under each key the handle that was made for it.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+          return handle as TimedHandle<Values[K]>;
+        };
+        const validate = (keys: readonly (keyof F & string)[] = Object.keys(fields)) =>
+          isConnected() ? form.validate(keys) : { status: "cancelled" };
+        return {
+          // The overloads give the output of `keys`, which this passes on.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+          form: { ...form, field, validate: validate as typeof form.validate },
+          dispose,
+        };
+      },
+    };
+  };
+}
+
+/**
  * `mountFields` for a component. With `rows: fieldRows()` the form has `rows`.
  * With `timing: fieldTiming()` it has `validate`, and its handles `handleBlur`.
+ * Only then does it wrap the checks, so the other forms don't pay for it.
  */
 export function useFieldsForm<F extends Fieldset, Props, Result>(
   options: MountFieldRowsOptions<F, Props, Result> & MountTimedOptions<F, Props, Result>,
@@ -127,7 +184,10 @@ export function useFieldsForm<F extends Fieldset, Props, Result>(
   options: MountFieldsOptions<F, Props, Result>,
   ...props: ResolveArgs<Props>
 ): HeadlessForm<FieldsetInput<F>, Awaited<Result>, FieldsetError> {
-  return useConnection(options.engine, ({ engine }) => mountFields({ ...options, engine }, ...props).form);
+  return useConnection(options.engine, (connection) => {
+    const timing = options.timing && connectTiming(options.timing, connection);
+    return mountFields({ ...options, engine: connection.engine, timing }, ...props).form;
+  });
 }
 
 /**
