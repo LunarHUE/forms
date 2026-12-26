@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
+import type { Fieldset } from "../fields/fieldset.js";
 import { schemaField } from "../fields/schema.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import { createSubmissionEngine } from "../submission/engine.js";
+import { validateWhen } from "../validation/conditions.js";
 import { validateWith } from "../validation/dependencies.js";
 import { defineForm } from "./definition.js";
 import { configOption, type ConfigOption } from "./extension.js";
@@ -216,6 +218,145 @@ describe("rows and sibling checks", () => {
     runs[0]?.resolve({ value: 30 });
     expect(await attempt).toMatchObject({ status: "succeeded", result: { start: 30, end: "2" } });
     expect(seen.mock.calls).toEqual([["2", { start: "3", end: "2" }]]);
+  });
+});
+
+interface Line { readonly id: string; readonly name: string; readonly note: string }
+const line = (id: string, name = "", note = ""): Line => ({ id, name, note });
+const row = { id: field(""), name: field("", validate(required)), note: field("", validate(required)) };
+const few = validate((rows: readonly unknown[]) => (rows.length > 1 ? { message: "Too many" } : undefined));
+const nameAt = (index: number) => ({ message: "Required", path: ["lines", index, "name"] });
+const noteAt = (index: number) => ({ message: "Required", path: ["lines", index, "note"] });
+
+/** Submits `fields` with `values`, edits while the schema is pending and returns the errors it settles with. */
+async function editing(fields: Fieldset, values: Readonly<Record<string, unknown>>, edited: Readonly<Record<string, unknown>>) {
+  const { slow, runs } = deferred();
+  const onSubmit = vi.fn<() => void>();
+  const all: Fieldset = { ...fields, slow: schemaField(slow, "1") };
+  const { form } = mountFields({ definition: define({ fields: all, defaultValues: {}, onSubmit }), engine });
+  // The cases have different fields, so their values have no common type.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const write = (next: object) => { for (const [key, value] of Object.entries(next)) form.field(key).setValue(value as never); };
+  write(values);
+  const attempt = form.submit();
+  expect(form.status.get()).toEqual({ status: "submitting" });
+  write(edited);
+  runs[0]?.resolve({ value: 1 });
+  expect(await attempt).toMatchObject({ status: "invalid" });
+  expect(onSubmit).not.toHaveBeenCalled();
+  return form.get().errors;
+}
+
+const keyed = each(row, { keyOf: ({ id }) => id });
+const editRows = async (lines: Fieldset[string], before: readonly unknown[], after: readonly unknown[]) =>
+  (await editing({ lines }, { lines: before }, { lines: after }))["lines"] ?? [];
+
+describe("edits while validation is pending", () => {
+  const [a, b, c] = [line("a"), line("b"), line("c", "ok", "ok")];
+
+  it.each([["with", keyed], ["without", each(row)]] as const)("keep the errors of row 0 when row 1 changes, %s keyOf", async (_name, lines) => {
+    const errors = await editRows(field(lines, few), [a, b], [a, { ...b, name: "x", note: "y" }]);
+    expect(errors).toEqual([nameAt(0), noteAt(0)]);
+  });
+
+  it("drop only the edited field's error in a row with a key", async () => {
+    expect(await editRows(keyed, [a, b], [{ ...a, name: "x" }, b])).toEqual([noteAt(0), nameAt(1), noteAt(1)]);
+  });
+
+  it("drop every error of an edited row without a key", async () => {
+    expect(await editRows(each(row), [a, b], [{ ...a, name: "x" }, b])).toEqual([nameAt(1), noteAt(1)]);
+  });
+
+  it("follow a row with a key through a move, an insert, a removal and an edit", async () => {
+    // `a` and `b` hold equal values apart from their keys.
+    expect(await editRows(keyed, [a, c], [c, { ...a }])).toEqual([nameAt(1), noteAt(1)]);
+    expect(await editRows(keyed, [a], [b, { ...a, name: "x" }])).toEqual([noteAt(1)]);
+    expect(await editRows(keyed, [a, b], [{ ...b }])).toEqual([nameAt(0), noteAt(0)]);
+    expect(await editRows(keyed, [a], [{ ...b }])).toEqual([]);
+    expect(await editRows(keyed, [a], [])).toEqual([]);
+  });
+
+  it("follow the same row object without a key, but not an equal one", async () => {
+    expect(await editRows(each(row), [a, c], [c, a])).toEqual([nameAt(1), noteAt(1)]);
+    expect(await editRows(each(row), [a, c], [{ ...c }, { ...a }])).toEqual([]);
+    expect(await editRows(each(row), [a, c], [{ ...a }])).toEqual([]);
+  });
+
+  it("drop the errors of a row that can't be told from another", async () => {
+    expect(await editRows(keyed, [a, { ...a }], [c, { ...a }])).toEqual([]);
+    expect(await editRows(keyed, [a], [c, { ...a }, { ...a }])).toEqual([]);
+    // The object is still at index 0, so its errors are true there.
+    expect(await editRows(each(row), [a, a], [a])).toEqual([nameAt(0), noteAt(0)]);
+  });
+
+  it("drop an array's own errors when anything in it changes, and keep them when nothing does", async () => {
+    const lines = field(keyed, few);
+    const own = { message: "Too many", path: ["lines"] };
+    const good = line("b", "ok", "ok");
+    expect(await editRows(lines, [c, good], [good, c])).toEqual([]);
+    expect(await editRows(lines, [c, good], [c, { ...good, name: "x" }])).toEqual([]);
+    expect(await editing({ lines, other: field("") }, { lines: [c, good] }, { other: "x" })).toEqual({ lines: [own] });
+  });
+
+  it("drop what a schema on the array found in a row", async () => {
+    const unique = schema<never>(() => ({ issues: [{ message: "Twice", path: [0, "name"] }] }));
+    const lines = Object.assign({}, keyed, { schema: unique });
+    expect(await editRows(lines, [c, b], [c, { ...b, name: "x" }])).toEqual([noteAt(1)]);
+  });
+
+  it("use the keyOf of each array in nested rows", async () => {
+    const parts = each(row, { keyOf: ({ id }) => id });
+    const lines = each({ code: field("", validate(required)), parts }, { keyOf: ({ code }) => code });
+    const before = [{ code: "x", parts: [a, c] }, { code: "y", parts: [a, b] }];
+    const after = [{ code: "y", parts: [{ ...b }, { ...a, name: "ok" }] }, { code: "x", parts: [{ ...c }, { ...a }] }];
+    expect((await editRows(lines, before, after)).map(({ path }) => path)).toEqual([
+      ["lines", 1, "parts", 1, "name"],
+      ["lines", 1, "parts", 1, "note"],
+      ["lines", 0, "parts", 1, "note"],
+      ["lines", 0, "parts", 0, "name"],
+      ["lines", 0, "parts", 0, "note"],
+    ]);
+  });
+
+  it("keep the errors beside an edited field in nested groups", async () => {
+    const place = { city: field("", validate(required)), zip: field("", validate(required)) };
+    const errors = await editing(
+      { billing: { place, name: field("", validate(required)) } },
+      {},
+      { billing: { place: { city: "Oslo", zip: "" }, name: "" } },
+    );
+    expect(errors).toEqual({
+      billing: [{ message: "Required", path: ["billing", "place", "zip"] }, { message: "Required", path: ["billing", "name"] }],
+    });
+  });
+
+  it("drop the error of a check or condition that reads the edited field, but not its schema's", async () => {
+    const after = validateWith(["from"], (to: string, { from }: { from: string }) => (to < from ? { message: "Early" } : undefined));
+    const dates = { from: field("5"), to: field(schemaField(schema<never>(() => ({ issues: [{ message: "Not a date" }] })), "3"), after) };
+    expect(await editing({ dates }, {}, { dates: { from: "1", to: "3" } })).toEqual({
+      dates: [{ message: "Not a date", path: ["dates", "to"] }],
+    });
+    const lines = field(keyed, validateWhen(["on"], (_rows: readonly unknown[], { on }: { on: boolean }) => on));
+    const group = { on: field(true), other: field(""), lines };
+    const held = { on: true, other: "", lines: [a] };
+    expect(await editing({ group }, { group: held }, { group: { ...held, on: false } })).toEqual({});
+    expect((await editing({ group }, { group: held }, { group: { ...held, other: "x" } }))["group"]).toHaveLength(2);
+  });
+
+  it("replace the issues from before and keep the user errors", async () => {
+    const { slow, runs } = deferred();
+    const { form } = mountFields({ definition: define({ fields: { lines: keyed, slow: schemaField(slow, "1") }, onSubmit: () => undefined }), engine });
+    form.field("lines").setValue([a, b]);
+    const first = form.submit();
+    runs[0]?.resolve({ value: 1 });
+    await first;
+    expect(form.field("lines").get().errors).toHaveLength(4);
+    const second = form.submit();
+    form.field("lines").setValue([{ ...b, name: "x" }]);
+    form.field("lines").setErrors({ message: "User" });
+    runs[1]?.resolve({ value: 1 });
+    expect(await second).toMatchObject({ status: "invalid" });
+    expect(form.field("lines").get().errors).toEqual([noteAt(0), { message: "User" }]);
   });
 });
 

@@ -30,7 +30,8 @@ export interface EachOptions<T extends Fieldset> {
  * shares the empty array. It is frozen, so changing it in place throws.
  *
  * This only declares the rows. `validateFieldset` runs the checks and schemas
- * inside `row`. Nothing calls `keyOf` yet.
+ * inside `row`. If rows move during validation, `mountFields` uses `keyOf`
+ * to match issues to their current rows.
  *
  * ```ts
  * const member = { id: field(""), email: field("", validate(required)), role: field(validate(knownRole)) };
