@@ -3,7 +3,17 @@ import { Activity, StrictMode, Suspense, use, useEffect, useSyncExternalStore } 
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
-import { type ConfigOption, configOption, define, type HeadlessForm, type StateHandle, useFieldState, useForm } from "./index.js";
+import { latestEngine } from "../../core/src/define/fixtures/latest-engine.js";
+import {
+  type ConfigOption,
+  configOption,
+  define,
+  type HeadlessForm,
+  type StateHandle,
+  useFieldState,
+  useForm,
+  withEngine,
+} from "./index.js";
 import { type Commits, settle, useCommits } from "./test/helpers.js";
 
 // `useForm` with the standalone `define`, all through the package's entry.
@@ -104,6 +114,31 @@ it("mounts a definition with a custom option", async () => {
   render(<Page />);
   type("Grace");
   expect(await act(() => form?.submit())).toMatchObject({ status: "succeeded", result: 5 });
+});
+
+it("submits through an engine given with withEngine", async () => {
+  const started = vi.fn<() => void>();
+  const latest = withEngine(latestEngine(started))((props: { readonly id: number; readonly name: string }) => ({
+    defaultValues: { name: props.name },
+    onSubmit: (values, { signal }) =>
+      new Promise<string>((done) => {
+        saves.push({ text: values.name, signal, done });
+      }),
+  }));
+  const { unmount } = render(<Contact definition={latest} name="Ada" />);
+  await submit();
+  type("Grace");
+  await submit();
+  expect(saves.map(({ text, signal }) => [text, signal.aborted])).toEqual([["Ada", true], ["Grace", false]]);
+  saves[1]?.done("saved");
+  await act(settle);
+  expect(status()).toBe("saved");
+  await submit();
+  const form = mounted();
+  unmount();
+  expect(saves[2]?.signal.aborted).toBe(true);
+  expect(await form.submit()).toMatchObject({ status: "cancelled" });
+  expect(started).toHaveBeenCalledTimes(3);
 });
 
 it("cancels the pending submission on unmount and refuses later ones", async () => {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { latestEngine } from "./define/fixtures/latest-engine.js";
 import { mountForm } from "./define/headless.js";
-import { configOption, debounced, define, each, field, pipe, withFields, withRows, type ConfigOption, type PlatformAbortSignal } from "./index.js";
+import { configOption, debounced, define, each, field, pipe, withEngine, withFields, withRows, type ConfigOption, type PlatformAbortSignal } from "./index.js";
+import * as root from "./index.js";
 import { createSubmissionEngine } from "./submission/engine.js";
 
 interface Summary extends ConfigOption {
@@ -138,5 +140,50 @@ describe("pipe", () => {
     expect(calls).toEqual(["", "taken", "free"]);
     // A list of checks can be empty.
     expect(pipe(...([] as (typeof required)[]))("", ctx)).toBeUndefined();
+  });
+});
+
+describe("withEngine", () => {
+  const members = each({ id: field(""), name: field("") }, { keyOf: ({ id }) => id });
+
+  it("defines and mounts a form with only an engine", async () => {
+    let attempts = 0;
+    const contact = withEngine(latestEngine(() => (attempts += 1)))((props: { name: string }) => ({
+      defaultValues: { name: props.name },
+      onSubmit: async (values) => `saved ${values.name}`,
+    }));
+    const instance = contact["~mount"]?.({ name: "Ada" });
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const form = instance?.form as { submit: () => Promise<unknown> } | undefined;
+    expect(await form?.submit()).toMatchObject({ status: "succeeded", result: "saved Ada" });
+    expect(attempts).toBe(1);
+  });
+
+  it("starts a pipe with an option, fields and rows", async () => {
+    let attempts = 0;
+    const own = withEngine(latestEngine(() => (attempts += 1)));
+    const team = pipe(own, withSummary, withFields, withRows)({
+      fields: { members },
+      defaultValues: { members: [{ id: "a", name: "Ada" }] },
+      onSubmit: async (values) => values.members.map(({ name }) => name).join(),
+      summary: (values) => String(values.members.length),
+    });
+    const { form } = team["~mount"]();
+    // `DefinitionInstance` leaves the rest of the form to the adapters' types.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const { submit } = form as unknown as { submit: () => Promise<unknown> };
+    const first = submit();
+    const rows = form.rows("members");
+    const [ada] = rows.get().rows;
+    if (!ada) throw new Error("No row.");
+    rows.field(ada, "name").setValue("Grace");
+    expect(await submit()).toMatchObject({ status: "succeeded", result: "Grace" });
+    expect(await first).toMatchObject({ status: "cancelled" });
+    expect(attempts).toBe(2);
+  });
+
+  it("is the only way to another engine, so no define function lacks one", () => {
+    expect(root).not.toHaveProperty("defineForm");
+    expect(withEngine(latestEngine(() => {})).optionNames).toEqual([]);
   });
 });

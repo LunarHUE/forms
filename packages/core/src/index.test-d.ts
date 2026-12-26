@@ -7,6 +7,7 @@ import {
   field,
   fieldValidators,
   pipe,
+  withEngine,
   withFields,
   withRows,
   type ConfigOption,
@@ -17,14 +18,18 @@ import {
   type FieldsDefine,
   type InputOf,
   type OutputOf,
+  type PlatformAbortSignal,
   type PropsOf,
   type ResultOf,
   type KeyedRows,
   type Row,
   type RowsDefine,
+  type Settlement,
+  type SubmissionEngine,
+  type SubmissionHooks,
+  type SubmissionSnapshot,
   type RowFieldHandle,
 } from "./index.js";
-import type { SubmissionEngine } from "./submission/engine.js";
 
 interface Audit extends ConfigOption {
   readonly audit: (result: this["~form"]["result"], props: this["~form"]["props"]) => void;
@@ -299,5 +304,58 @@ describe("pipe", () => {
     fieldValidators<{ name: string }>({ name: pipe((value) => (value.trim() ? undefined : { message: "Required" }), required) });
     // @ts-expect-error both checks get the same value
     pipe(required, (value: number) => (value ? undefined : { message: "Zero" }));
+  });
+});
+
+const attempt = async <V, O, I, E, R, P>(
+  hooks: SubmissionHooks<V, O, I, E, R, P>,
+  intent: I,
+  signal: PlatformAbortSignal,
+): Promise<Settlement<I, R>> => {
+  const snapshot = await hooks.prepare(signal, intent);
+  if (!snapshot) return { status: "invalid", reason: "validation", intent };
+  expectTypeOf(snapshot).toEqualTypeOf<SubmissionSnapshot<V, O>>();
+  const result = await hooks.execute(snapshot.output, { input: snapshot.input, intent, signal, reject: () => undefined });
+  return { status: "succeeded", intent, result };
+};
+const signalOf = (): PlatformAbortSignal => {
+  throw new Error("Only types are tested here.");
+};
+const ownEngine: SubmissionEngine = (hooks) => ({
+  submit: (intent) => attempt(hooks, intent, signalOf()),
+  cancel: () => undefined,
+});
+
+describe("withEngine", () => {
+  it("returns a define function with the type of define", () => {
+    expectTypeOf(withEngine(ownEngine)).toEqualTypeOf<Define>();
+    const contact = withEngine(ownEngine)((props: { name: string }) => ({
+      defaultValues: { name: props.name },
+      onSubmit: async (values) => values.name.length,
+    }));
+    expectTypeOf<PropsOf<typeof contact>>().toEqualTypeOf<{ name: string }>();
+    expectTypeOf<ResultOf<typeof contact>>().toEqualTypeOf<number>();
+  });
+
+  it("composes as define does, by pipe or by nested calls", () => {
+    expectTypeOf(pipe(withEngine(ownEngine), withFields)).toEqualTypeOf(pipe(define, withFields));
+    expectTypeOf(withFields(withAudit(withEngine(ownEngine)))).toEqualTypeOf(withFields(withAudit(define)));
+    expectTypeOf(pipe(withEngine(ownEngine), withAudit, withFields, withRows)).toEqualTypeOf(pipe(define, withAudit, withFields, withRows));
+  });
+
+  it("refuses what isn't an engine, and isn't a step", () => {
+    // @ts-expect-error an engine returns submit and cancel
+    withEngine(() => ({ cancel: () => undefined }));
+    // @ts-expect-error submit settles, with one of the outcomes
+    withEngine(() => ({ submit: async () => "sent", cancel: () => undefined }));
+    // @ts-expect-error the engine is required
+    withEngine();
+    // @ts-expect-error the engine itself isn't a step
+    pipe(define, ownEngine);
+    // @ts-expect-error it starts a pipe, and doesn't replace another define function's engine
+    pipe(define, withEngine(ownEngine));
+    // @ts-expect-error it takes a config, not a define function
+    withEngine(ownEngine)(define);
+    expectTypeOf<ReturnType<ReturnType<SubmissionEngine>["submit"]>>().toEqualTypeOf<Promise<Settlement<unknown, unknown>>>();
   });
 });

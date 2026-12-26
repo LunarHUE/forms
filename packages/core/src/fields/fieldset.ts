@@ -1,6 +1,6 @@
 import { hasOwn, isPlainObject, own } from "../internal/equality.js";
 import type { DefaultFactory } from "./default-factory.js";
-import type { DefaultField, Field, FieldInput, FieldOutput } from "./field.js";
+import { isField, type DefaultField, type Field, type FieldInput, type FieldOutput } from "./field.js";
 
 /**
  * Reusable fields by name, nested to any depth. It is a plain object, so forms
@@ -68,8 +68,6 @@ export type DefaultsArgs<T> = [MissingDefault<T>] extends [never]
   ? [defaults?: FieldsetDefaults<T>]
   : [defaults: FieldsetDefaults<T>];
 
-const isField = (node: object): node is Field<unknown> => own(node, "~field") === true;
-
 function resolve(fieldset: unknown, defaults: unknown, path: readonly string[]): object {
   const name = path.length > 0 ? `"${path.join(".")}"` : "The fieldset";
   if (!isPlainObject(fieldset)) throw new Error(`${name} must be a field or a plain object of fields.`);
@@ -80,7 +78,7 @@ function resolve(fieldset: unknown, defaults: unknown, path: readonly string[]):
       const at = [...path, key];
       const supplied = hasOwn(defaults, key);
       const value = own(defaults, key);
-      if (!isPlainObject(node) || !isField(node)) return [key, resolve(node, supplied ? value : {}, at)];
+      if (!isField(node)) return [key, resolve(node, supplied ? value : {}, at)];
       if (supplied) return [key, value];
       const createDefault = own(node, "createDefault");
       if (typeof createDefault === "function") return [key, createDefault()];

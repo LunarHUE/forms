@@ -1,4 +1,4 @@
-import { installFeatures, type FeaturePlan, type OnCleanup } from "../features/plan.js";
+import { installPlan, type FeaturePlan, type OnCleanup } from "../features/plan.js";
 import type { Settlement, SubmissionEngine, SubmissionHooks } from "../submission/engine.js";
 import type { ResolveArgs, ResolvedDefinition } from "./definition.js";
 
@@ -136,28 +136,24 @@ export function mount<
     if (disposed) return;
     // Set first, because cancelling notifies listeners and one of them may submit.
     disposed = true;
-    let failed = false;
-    let error: unknown;
+    const errors: unknown[] = [];
     const attempt = (fn: () => void) => {
       try {
         fn();
       } catch (caught) {
-        if (!failed) {
-          failed = true;
-          error = caught;
-        }
+        errors.push(caught);
       }
     };
     // Before the cleanups, so features still work when the cancellation is published.
     attempt(() => engine.cancel());
     for (let cleanup = cleanups?.pop(); cleanup; cleanup = cleanups?.pop()) attempt(cleanup);
-    if (failed) throw error;
+    if (errors.length > 0) throw errors[0];
   };
 
   try {
     const made = options.createForm(store, submission);
     const plan = typeof options.features === "function" ? options.features(made, onCleanup) : options.features;
-    return { form: installFeatures(plan, made, onCleanup), submission, dispose };
+    return { form: installPlan(plan, made, onCleanup), submission, dispose };
   } catch (error) {
     // An earlier setup may have started a submission or registered a cleanup.
     try {

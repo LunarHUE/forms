@@ -1,6 +1,7 @@
 import { beforeEach, expect, it } from "vitest";
 import { Show } from "solid-js";
-import { configOption, createFieldState, createForm, define, type ConfigOption, type SolidHeadlessForm, type StateHandle } from "../index.js";
+import { latestEngine } from "../../../core/src/define/fixtures/latest-engine.js";
+import { configOption, createFieldState, createForm, define, withEngine, type ConfigOption, type SolidHeadlessForm, type StateHandle } from "../index.js";
 import { App, saves, type ContactForm } from "./define-app.js";
 import { get, getAs, mount, settle, typeText } from "./dom.js";
 import { createSignal } from "#solid";
@@ -60,6 +61,30 @@ it("mounts a definition with a custom option", async () => {
   });
   form?.field("name").setValue("Grace");
   expect(await form?.submit()).toMatchObject({ status: "succeeded", result: 5 });
+});
+
+it("submits through an engine given with withEngine", async () => {
+  let attempts = 0;
+  const latest = withEngine(latestEngine(() => (attempts += 1)))({
+    defaultValues: { name: "Ada" },
+    onSubmit: async (values) => values.name,
+  });
+  let form: SolidHeadlessForm<{ name: string }, string> | undefined;
+  const { dispose } = mount(() => {
+    form = createForm(latest);
+    return null;
+  });
+  const first = form?.submit();
+  form?.field("name").setValue("Grace");
+  expect(await form?.submit()).toMatchObject({ status: "succeeded", result: "Grace" });
+  expect(await first).toMatchObject({ status: "cancelled" });
+  await settle();
+  expect(form?.status()).toMatchObject({ status: "succeeded" });
+  const pending = form?.submit();
+  dispose();
+  expect(await pending).toMatchObject({ status: "cancelled" });
+  expect(await form?.submit()).toMatchObject({ status: "cancelled" });
+  expect(attempts).toBe(3);
 });
 
 it("cancels the pending submission with its owner and refuses later ones", async () => {

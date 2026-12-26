@@ -1,6 +1,7 @@
 export { attach } from "./attach.js";
 export { define } from "./define/define.js";
 export { configOption } from "./define/extension.js";
+export { withEngine } from "./define/with-engine.js";
 export { withFields } from "./define/with-fields.js";
 export { withRows } from "./define/with-rows.js";
 export { each } from "./fields/each.js";
@@ -45,7 +46,7 @@ export type { FieldsetInput } from "./fields/fieldset.js";
 export type { HeadlessForm, SubmitStatus } from "./define/headless.js";
 export type { FieldHandles, FieldState, StateHandle } from "./internal/field-handle.js";
 export type { FormStateSnapshot } from "./internal/form-state.js";
-export type { Settlement } from "./submission/engine.js";
+export type { Settlement, Snapshot as SubmissionSnapshot, SubmissionEngine, SubmissionHooks } from "./submission/engine.js";
 export type {
   AttachedPart,
   BaselineAt,

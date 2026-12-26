@@ -41,10 +41,13 @@ import {
   ${textRef},
   ${rowsHook},
   pipe,
+  withEngine,
   withFields,
   withRows,
   type ConfigOption,
   type FieldApi,
+  type SubmissionEngine,
+  type SubmissionHooks,
   type refuse as fromMain,
 } from "@lunarhue/forms-${adapter}";
 import { history, refuse, ruled, rules } from "@lunarhue/forms-${adapter}/plugins";
@@ -97,6 +100,20 @@ export const defineSame = pipe(define);
 export const defineLabelled = pipe(define, summary);
 export const definePiped = pipe(define, summary, withFields);
 export const definePipedRows = pipe(definePiped, withRows);
+// The first engine has its own signature and the second is typed by the name.
+export const ownEngine = <V, O, I, E, R, P>(hooks: SubmissionHooks<V, O, I, E, R, P>) => ({
+  submit: async (intent: I) => {
+    const snapshot = await hooks.prepare(new AbortController().signal, intent);
+    return snapshot ? { status: "cancelled" as const, intent } : { status: "invalid" as const, reason: "validation" as const, intent };
+  },
+  cancel: () => {},
+});
+export const namedEngine: SubmissionEngine = (hooks) => ownEngine(hooks);
+export const defineOwn = withEngine(ownEngine);
+export const defineNamed = pipe(withEngine(namedEngine), withFields);
+export const defineOwnRows = pipe(defineOwn, summary, withFields, withRows);
+export const own = defineOwn({ defaultValues: { name: "" }, onSubmit: async (values) => values.name.length });
+export const useOwn = () => ${hook}(own);
 export const crew = definePipedRows({ fields: { members }, summary: (values) => String(values.members.length) });
 export const useCrew = () => ${hook}(crew).rows("members");
 export const useTeam = () => ${hook}(team);

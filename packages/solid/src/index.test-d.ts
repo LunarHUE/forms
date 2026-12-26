@@ -11,6 +11,7 @@ import {
   each,
   field,
   pipe,
+  withEngine,
   withFields,
   withRows,
   type ConfigOption,
@@ -23,6 +24,7 @@ import {
   type KeyedRows,
   type Row,
   type RowFieldState,
+  type SubmissionEngine,
 } from "./index.js";
 
 interface Label extends ConfigOption {
@@ -276,4 +278,23 @@ it("mounts a definition composed with pipe", () => {
   expectTypeOf(mounted).toBeFunction();
   // @ts-expect-error withRows needs withFields first
   pipe(define, withRows);
+});
+
+const idle: SubmissionEngine = () => ({
+  submit: async (intent) => ({ status: "cancelled", intent }),
+  cancel: () => undefined,
+});
+
+it("mounts a definition with another engine", () => {
+  const contact = pipe(withEngine(idle), withFields)((props: { name: string }) => ({
+    fields: { name: field("") },
+    defaultValues: { name: props.name },
+    onSubmit: async (values) => values.name.length,
+  }));
+  const useMounted = () => {
+    expectTypeOf(createForm(contact, { name: "Ada" })).toEqualTypeOf<SolidHeadlessForm<{ name: string }, number>>();
+    // @ts-expect-error props are required
+    createForm(contact);
+  };
+  expectTypeOf(useMounted).toBeFunction();
 });

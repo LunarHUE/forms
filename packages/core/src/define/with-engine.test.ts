@@ -2,8 +2,8 @@ import { expect, it } from "vitest";
 import { field } from "../fields/field.js";
 import { createSubmissionEngine, type SubmissionEngine } from "../submission/engine.js";
 import { latestWins } from "../submission/latest-wins.js";
-import { define } from "./define.js";
-import { type AnyDefinition, defineForm, type Definition } from "./definition.js";
+import { define, type Define } from "./define.js";
+import type { Definition } from "./definition.js";
 import { configOption, type ConfigOption } from "./extension.js";
 import type { HeadlessForm } from "./headless.js";
 import { pipe } from "./pipe.js";
@@ -36,7 +36,7 @@ function mount<V, Result>(definition: Definition<V, V, undefined, Result>) {
 
 it("mounts with the given engine", async () => {
   const sent: string[] = [];
-  const search = withEngine(latestWins(createSubmissionEngine))(defineForm)({
+  const search = withEngine(latestWins(createSubmissionEngine))({
     defaultValues: { text: "a" },
     onSubmit: async (values) => {
       sent.push(values.text);
@@ -56,32 +56,27 @@ it("mounts with the given engine", async () => {
 });
 
 const log: string[] = [];
-const withLogged = withEngine(logged(log, "custom"));
 const withLabel = configOption<Label>("label");
 
 it.each([
-  ["first", pipe(defineForm, withLogged, withFields, withLabel)],
-  ["between", pipe(defineForm, withFields, withLogged, withLabel)],
-  ["last", pipe(defineForm, withFields, withLabel, withLogged)],
-])("combines with fields and a custom option, as the %s step", async (_, defineContact) => {
+  ["before", (own: Define) => pipe(own, withLabel, withFields)],
+  ["after", (own: Define) => pipe(own, withFields, withLabel)],
+])("starts a pipe with a custom option %s fields", async (_, compose) => {
   log.length = 0;
-  expect(defineContact.optionNames).toEqual(["fields", "label"]);
+  const defineContact = compose(withEngine(logged(log, "custom")));
   const contact = defineContact({ fields: { name: field("Ada") }, onSubmit: (values) => values.name, label: (values) => values.name });
   expect(contact.resolve().label({ name: "Grace" })).toBe("Grace");
   expect(await mount(contact).form.submit()).toMatchObject({ status: "succeeded", result: "Ada" });
   expect(log).toEqual(["custom"]);
 });
 
-it("replaces an earlier engine, also the default one", async () => {
+it("keeps the engines of two define functions apart", async () => {
   const seen: string[] = [];
   const config = { defaultValues: { name: "Ada" } };
-  await mount(withEngine(logged(seen, "outer"))(withEngine(logged(seen, "inner"))(defineForm))(config)).form.submit();
-  await mount(withEngine(logged(seen, "over default"))(define)(config)).form.submit();
-  expect(seen).toEqual(["outer", "over default"]);
-});
-
-it("leaves the define function it is given as it was", () => {
-  withLogged(defineForm);
-  const plain: AnyDefinition = defineForm({ defaultValues: { name: "" } });
-  expect("~mount" in plain).toBe(false);
+  const first = withEngine(logged(seen, "first"));
+  const second = withEngine(logged(seen, "second"));
+  await mount(first(config)).form.submit();
+  await mount(second(config)).form.submit();
+  await mount(define(config)).form.submit();
+  expect(seen).toEqual(["first", "second"]);
 });

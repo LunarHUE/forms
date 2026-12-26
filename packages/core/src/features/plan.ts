@@ -72,23 +72,19 @@ export function addFeature<Form extends object, Features extends object>(
   });
 }
 
-const refuseCleanup: OnCleanup = () => {
-  throw new Error("This form can't run feature cleanups, because nothing disposes it.");
-};
-
 /**
  * Runs each feature's setup for `form`, in order, and puts what it returns at
  * `form[name]`. Call it once for each new form instance. Every name is checked
  * before the first setup runs. If a setup throws, the features before it stay
  * on `form`, so discard that instance.
  *
- * A caller that disposes the form passes `onCleanup` and runs what it collects,
- * also when this throws. Without it, a setup that registers a cleanup throws.
+ * The caller disposes the form and runs what `onCleanup` collects, also when
+ * this throws.
  */
-export function installFeatures<Form extends object, Features extends object>(
+export function installPlan<Form extends object, Features extends object>(
   plan: FeaturePlan<Form, Features>,
   form: Form,
-  onCleanup: OnCleanup = refuseCleanup,
+  onCleanup: OnCleanup,
 ): Form & Features {
   for (const { name } of plan.features) {
     if (name in form) throw new Error(`Feature "${name}" would replace a member of the form.`);
@@ -101,3 +97,18 @@ export function installFeatures<Form extends object, Features extends object>(
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   return form as Form & Features;
 }
+
+const refuseCleanup: OnCleanup = () => {
+  throw new Error("This form can't run feature cleanups, because nothing disposes it.");
+};
+
+/**
+ * `installPlan` for a form that may have nothing to dispose it. Without
+ * `onCleanup`, a setup that registers a cleanup throws. `mount` always has one
+ * and calls `installPlan`, so a bundled form doesn't have this error.
+ */
+export const installFeatures = <Form extends object, Features extends object>(
+  plan: FeaturePlan<Form, Features>,
+  form: Form,
+  onCleanup: OnCleanup = refuseCleanup,
+): Form & Features => installPlan(plan, form, onCleanup);

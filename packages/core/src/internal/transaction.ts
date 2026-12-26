@@ -62,8 +62,7 @@ export function createTransactionState<S, A = undefined>(initial: S): Transactio
   const commit = () => {
     if (depth > 0 || Object.is(state, committed)) return;
     committed = state;
-    let failed = false;
-    let error: unknown;
+    const errors: unknown[] = [];
     // A Set skips entries deleted during the loop. One added during the loop
     // starts from the committed state, so the check below skips it.
     for (const subscription of subscriptions) {
@@ -74,13 +73,10 @@ export function createTransactionState<S, A = undefined>(initial: S): Transactio
       try {
         subscription.listener(state, previous);
       } catch (caught) {
-        if (!failed) {
-          failed = true;
-          error = caught;
-        }
+        errors.push(caught);
       }
     }
-    if (failed) throw error;
+    if (errors.length > 0) throw errors[0];
   };
 
   return {
