@@ -35,6 +35,8 @@ export interface JournalTransaction<S extends AnySnapshot = AnySnapshot, P exten
   readonly after: S;
   /** Every key that differs between the two, one patch each. Never empty. */
   readonly patches: readonly P[];
+  /** What `runAs` was given, when its writes alone made the whole transaction. Compare it with `===`. */
+  readonly origin?: object | undefined;
 }
 
 /**
@@ -71,15 +73,54 @@ export interface Journal<S extends AnySnapshot = AnySnapshot, P extends AnyPatch
   subscribe(this: void, listener: (transaction: JournalTransaction<S, P>) => void): () => void;
 }
 
+/**
+ * A journal whose transactions can say who made them. It is apart from
+ * `Journal`, so that a feature that only listens takes one without it too.
+ *
+ * ```ts
+ * const history = feature({
+ *   name: "history",
+ *   requires: ["journal"],
+ *   setup({ form, onCleanup }: FeatureContext<{ journal: OriginJournal }>) {
+ *     const own = {};
+ *     onCleanup(form.journal.subscribe(({ origin, patches }) => {
+ *       if (origin !== own) record(patches);
+ *     }));
+ *     return { undo: () => form.journal.runAs(own, replay) };
+ *   },
+ * });
+ * ```
+ */
+export interface OriginJournal<S extends AnySnapshot = AnySnapshot, P extends AnyPatch = AnyPatch> extends Journal<S, P> {
+  /**
+   * Runs `fn` as the form's `run` does, and gives the transaction it makes
+   * this `origin`. Use an object only you have, so nobody else's matches it.
+   *
+   * It marks what `fn` wrote, not the time it ran. A write by a subscriber has
+   * its own transaction, without this origin, and a throw leaves no mark. When
+   * something else also wrote in the transaction, such as an outer `run`, it
+   * has no origin. Around another `runAs`, the outer origin counts.
+   */
+  runAs<T>(this: void, origin: object, fn: () => T): T;
+}
+
 /** What the journal needs of a form. `FormState` and `HeadlessForm` have it. */
 export interface JournalSource {
-  /** Only its type is used. In an open `run` it has writes that may roll back. */
+  /** In an open `run` it has writes that may roll back. */
   get(this: void): AnySnapshot;
+  /** As in `FormState`. If the outermost `run` adds nothing to an inner one, it commits the same state object. */
+  run<T>(this: void, fn: () => T): T;
   /** `previous` is the last committed state this listener knows, also on its first call. */
   subscribe(this: void, listener: (state: AnySnapshot, previous: AnySnapshot) => void): () => void;
 }
 
-type JournalOf<Form extends JournalSource> = Journal<ReturnType<Form["get"]>, JournalPatch<ReturnType<Form["get"]>>>;
+type JournalOf<Form extends JournalSource> = OriginJournal<ReturnType<Form["get"]>, JournalPatch<ReturnType<Form["get"]>>>;
+
+/** Says that `origin` alone made the state it is kept for out of `before`. */
+interface Mark {
+  readonly origin: object;
+  readonly before: AnySnapshot;
+}
 
 interface Subscriber {
   readonly listener: (transaction: JournalTransaction) => void;
@@ -102,14 +143,20 @@ function diff(before: AnySnapshot, after: AnySnapshot): AnyPatch[] {
   return patches;
 }
 
-function createJournal(source: JournalSource): { readonly journal: Journal; readonly stop: () => void } {
+function createJournal(source: JournalSource): { readonly journal: OriginJournal; readonly stop: () => void } {
   const subscribers = new Set<Subscriber>();
   const queue: { readonly transaction: JournalTransaction; readonly to: readonly Subscriber[] }[] = [];
+  // By the state object, which every write makes anew. So a rollback needs no
+  // cleanup, and a later write can't find the mark of an equal state.
+  let marks = new WeakMap<AnySnapshot, Mark>();
   let last: AnySnapshot | undefined;
   let delivering = false;
   let stopped = false;
 
   const unsubscribe = source.subscribe((after, previous) => {
+    const mark = marks.get(after);
+    // The next `runAs` starts from a committed state, which must not continue this one.
+    marks = new WeakMap();
     if (subscribers.size === 0) {
       last = after;
       return;
@@ -119,8 +166,10 @@ function createJournal(source: JournalSource): { readonly journal: Journal; read
     const patches = diff(last, after);
     // `last` stays, so the next transaction still starts where this subscriber left off.
     if (patches.length === 0) return;
+    // Without the check, a write before `runAs` in the same `run` would get its origin.
+    const origin = mark && diff(last, mark.before).length === 0 ? mark.origin : undefined;
     // Whoever subscribes during the delivery has already seen this state.
-    queue.push({ transaction: { before: last, after, patches }, to: [...subscribers] });
+    queue.push({ transaction: { before: last, after, patches, origin }, to: [...subscribers] });
     last = after;
     if (delivering) return;
     delivering = true;
@@ -150,6 +199,20 @@ function createJournal(source: JournalSource): { readonly journal: Journal; read
         subscribers.add(subscriber);
         return () => void subscribers.delete(subscriber);
       },
+      runAs: (origin, fn) =>
+        source.run(() => {
+          const before = source.get();
+          // A `run` of its own, so that `after` is what the outer one commits.
+          const result = source.run(fn);
+          const after = source.get();
+          // Once stopped, no commit would drop the marks.
+          if (after !== before && !stopped) {
+            const mark = marks.get(before);
+            // Two in a row with one origin count as one.
+            marks.set(after, { origin, before: mark?.origin === origin ? mark.before : before });
+          }
+          return result;
+        }),
     },
     stop() {
       stopped = true;
@@ -164,7 +227,8 @@ function createJournal(source: JournalSource): { readonly journal: Journal; read
  * changed. All of them share it, so a commit is compared once however many
  * listen, and not at all when nobody does. It keeps no transactions itself.
  *
- * Any feature named `journal` with a fitting `subscribe` can replace it.
+ * Any feature named `journal` with a fitting `subscribe` can replace it. One
+ * without `runAs` serves only the features that don't need it.
  *
  * It reads the form's own `subscribe`. When a listener that was there first
  * writes on a commit, the journal sees both as one transaction. Disposing the

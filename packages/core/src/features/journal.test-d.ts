@@ -3,7 +3,7 @@ import type { HeadlessForm } from "../define/headless.js";
 import { pipe } from "../define/pipe.js";
 import type { FormStateSnapshot } from "../internal/form-state.js";
 import { feature, type FeatureContext } from "./feature.js";
-import { type Journal, journal } from "./journal.js";
+import { type Journal, journal, type OriginJournal } from "./journal.js";
 import { featurePlan, installFeatures } from "./plan.js";
 
 interface Values {
@@ -39,6 +39,22 @@ describe("journal types", () => {
   it("fits a consumer written for any form", () => {
     expectTypeOf<ReturnType<typeof install>["history"]>().toEqualTypeOf<{ stop: () => void }>();
     expectTypeOf<ReturnType<typeof install>["journal"]>().toExtend<Journal>();
+  });
+
+  it("lets a consumer that marks its writes require runAs, and others not", () => {
+    const undo = feature({
+      name: "undo",
+      requires: ["journal"],
+      setup: ({ form }: FeatureContext<{ readonly journal: OriginJournal }>) => () => form.journal.runAs({}, () => 1),
+    });
+    const listenOnly = feature({ name: "journal", setup: (): Journal => ({ subscribe: () => () => {} }) });
+    const installed = (form: Form) => installFeatures(pipe(base, journal(), undo()), form);
+    expectTypeOf<ReturnType<typeof installed>["undo"]>().toEqualTypeOf<() => number>();
+    pipe(base, listenOnly(), history());
+    // @ts-expect-error This journal has no runAs.
+    pipe(base, listenOnly(), undo());
+    // @ts-expect-error An origin is an object, so that no other feature has an equal one.
+    void ((form: Form) => installed(form).journal.runAs("history", () => {}));
   });
 
   it("must come first, once, on a form with state", () => {
