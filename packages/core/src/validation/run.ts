@@ -1,9 +1,9 @@
 import type { FormError, RawThrownError } from "../errors.js";
 import type { FormState } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
-import { checkFields, type CheckFailure, type FieldInputs, type FieldReads, type FieldRecord } from "./check.js";
+import { checkFields, type CheckFailure, type FieldInputs, type FieldReads, type SyncFieldRecord } from "./check.js";
 
-export interface ValidateFieldsOptions<S extends FieldRecord> {
+export interface ValidateFieldsOptions<S extends SyncFieldRecord> {
   /** The fields to check. Checks all of `fields` without it, and none for an empty list. */
   readonly keys?: readonly (keyof S & string)[] | undefined;
   /** Makes the error for a value a check threw. A form's `mapError` fits. The default uses the raw `message`. */
@@ -22,7 +22,7 @@ export interface ValidateFieldsOptions<S extends FieldRecord> {
  *
  * A function apart from the form, so a form without checks doesn't ship it.
  */
-export function validateFields<V extends FieldInputs<S> & FieldReads<S[keyof S]>, S extends FieldRecord>(
+export function validateFields<V extends FieldInputs<S> & FieldReads<S[keyof S]>, S extends SyncFieldRecord>(
   form: Pick<FormState<V>, "get" | "run" | "update">,
   fields: S,
   { keys, mapError = ({ message }) => ({ message }) }: ValidateFieldsOptions<S> = {},

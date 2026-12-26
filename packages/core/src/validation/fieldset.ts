@@ -6,7 +6,8 @@ import { parseField, type SchemaField } from "../fields/schema.js";
 import { own } from "../internal/equality.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { DeepReadonly, PlatformAbortSignal } from "../value.js";
-import { checkField, type FieldReads } from "./check.js";
+import { checkField, type CheckFailure, type FieldReads } from "./check.js";
+import type { AsyncField, StartedChecks } from "./validate-async.js";
 
 /** Where something went wrong, from the root of the fieldset. A schema may report symbols, which `Path` leaves out. */
 export type FieldsetPath = readonly PropertyKey[];
@@ -37,7 +38,7 @@ export type FieldsetResult<Output> =
   | { readonly status: "cancelled" };
 
 export interface ValidateFieldsetOptions {
-  /** Once it aborts, no other field starts and the result is `cancelled`. */
+  /** Once it aborts, no other field starts and the result is `cancelled`. Checks from `validateAsync` get it. */
   readonly signal?: PlatformAbortSignal | undefined;
   /** Never set here. `ValidateScopeOptions` has the scope, whose output is another type. */
   readonly keys?: undefined;
@@ -107,6 +108,7 @@ interface Entry {
 const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
 const isField = (node: Field<unknown> | Fieldset): node is Field<unknown> => own(node, "~field") === true;
 const isEachField = (field: Field<unknown>): field is EachField => own(field, "~each") === true;
+const isAsyncField = (field: Field<unknown>): field is Field<unknown> & AsyncField => own(field, "~async") !== undefined;
 
 /** Looks for the schema itself, since a step may add other metadata named `schema`. A schema can be a function. */
 const isSchemaField = (field: Field<unknown>): field is SchemaField => {
@@ -138,9 +140,9 @@ const holds = (conditions: readonly FieldCondition[] = [], value: unknown, sibli
  * A condition that throws is a failure, and nothing else of its field runs.
  *
  * Fields start in the order they are declared, without waiting for the
- * asynchronous schemas before them. Issues and failures come in that order
- * too, whichever schema settles first. The result is a promise only when a
- * schema returned one, so check before awaiting it.
+ * asynchronous checks and schemas before them. Issues and failures come in
+ * that order too, whichever settles first. The result is a promise only when a
+ * check from `validateAsync` or a schema returned one, so look before awaiting it.
  *
  * The output has new objects for the fieldset and the ones nested in it, and
  * new arrays for the `each` fields. A schema field holds its schema's output
@@ -153,9 +155,10 @@ const holds = (conditions: readonly FieldCondition[] = [], value: unknown, sibli
  * issues as when everything is validated.
  *
  * It writes nothing, and what a check or schema throws is in the result.
- * Aborting doesn't interrupt a running schema, so the promise waits for it and
- * then says `cancelled`. An abort can still land just before the caller
- * resumes, so look at the signal again before writing the result to a form.
+ * Aborting doesn't interrupt a schema or a check that ignores the signal, so
+ * the promise waits for it and then says `cancelled`. An abort can still land
+ * just before the caller resumes, so look at the signal again before writing
+ * the result to a form.
  *
  * ```ts
  * const order = { note: field(""), item: { count: schemaField(countSchema, "1") } };
@@ -189,11 +192,22 @@ export function validateFieldset<T extends Fieldset>(
   };
 
   const start = (field: Field<unknown>, value: unknown, siblings: object, path: FieldsetPath, checks: boolean): Entry => {
-    const entry = add(value);
-    for (const failure of checks ? checkField(field, value, siblings) : []) {
-      if (failure.source === "thrown") entry.failures.push({ path, cause: failure.cause });
-      else entry.issues.push({ source: "returned", path, error: failure.error });
+    const all: StartedChecks = !checks
+      ? []
+      : isAsyncField(field)
+        ? field["~async"].start(field, value, siblings, signal)
+        : checkField(field, value, siblings);
+    for (const started of all) {
+      // An entry of its own keeps its place, whenever it settles.
+      const { issues, failures } = add(undefined);
+      const record = (failure: CheckFailure) => {
+        if (failure.source === "thrown") failures.push({ path, cause: failure.cause });
+        else issues.push({ source: "returned", path, error: failure.error });
+      };
+      if ("then" in started) pending.push(started.then((found) => { found.forEach(record); }));
+      else record(started);
     }
+    const entry = add(value);
     // A check may have aborted.
     if (!isSchemaField(field) || aborted()) return entry;
 
