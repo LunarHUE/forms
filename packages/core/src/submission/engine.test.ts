@@ -123,6 +123,8 @@ it("allows a new attempt inside the completion notification", async () => {
   expect(await next).toEqual({ status: "succeeded", intent: 2, result: 2 });
 });
 
+declare function setTimeout(run: () => void, ms: number): unknown;
+
 // Vitest fails the run on an unhandled rejection. Node reports one after microtasks drain, so wait a turn.
 const nextTurn = () => new Promise<void>((done) => setTimeout(done, 0));
 
