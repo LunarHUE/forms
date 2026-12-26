@@ -97,17 +97,23 @@ const changesBetween = (from: object, to: object): Step =>
  * to or from a value the draft replaced now has the draft's there. The rows of
  * that value are gone, so a replay across it makes new ones.
  */
-function ontoRestored(steps: readonly Step[], restored: Step): readonly Step[] {
+function ontoRestored(steps: readonly Step[], done: number, restored: Step): Place {
   const found = new Map(restored.map((change) => [change.key, change]));
-  if (!steps.some((step) => step.some(({ key }) => found.has(key)))) return steps;
-  return steps.map((step) =>
-    step.map((change) => {
+  if (!steps.some((step) => step.some(({ key }) => found.has(key)))) return { steps, done };
+  const kept: Step[] = [];
+  let count = 0;
+  for (const [index, step] of steps.entries()) {
+    const next = step.map((change) => {
       const draft = found.get(change.key);
       if (!draft) return change;
       const put = (value: unknown) => (Object.is(value, draft.before) ? draft.after : value);
       return { key: change.key, before: put(change.before), after: put(change.after), undo: [], redo: [] };
-    }),
-  );
+    }).filter(({ before, after }) => !Object.is(before, after));
+    if (!next.length) continue;
+    kept.push(next);
+    if (index < done) count++;
+  }
+  return { steps: kept, done: count };
 }
 
 const indexesIn = (rows: readonly Row[], other: readonly Row[]): Indexes => {
@@ -278,7 +284,8 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
     const step = last.values === before.values ? patches.filter(({ member }) => member === "values") : changesBetween(last.values, after.values);
     if (origin === restoreOrigin) {
       last = after;
-      settle(ontoRestored(steps, step), done);
+      const restored = ontoRestored(steps, done, step);
+      settle(restored.steps, restored.done);
       return;
     }
     advance(step, after, origin === own);

@@ -58,6 +58,28 @@ afterEach(() => {
 });
 
 describe("history of a form with a restored draft", () => {
+  it("drops a redo that would only repeat the restored value", () => {
+    const { form, undo, redo, status } = setup();
+    form.field("phone").setValue("1");
+    undo();
+    form.connection.connect();
+    expect(status.get()).toEqual({ canUndo: false, canRedo: false });
+    expect(redo()).toBe(false);
+  });
+
+  it("keeps the undo position when the draft makes earlier steps redundant", () => {
+    const { form, undo, redo, values, status } = setup();
+    form.field("phone").setValue("1");
+    form.field("phone").setValue("");
+    form.field("note").setValue("keep");
+    form.connection.connect();
+    expect(undo()).toBe(true);
+    expect(values()).toEqual(restored);
+    expect(status.get()).toEqual({ canUndo: false, canRedo: true });
+    expect(redo()).toBe(true);
+    expect(values()).toEqual({ ...restored, note: "keep" });
+  });
+
   it.each(["history", "persist"] as const)("has no step for the draft, with %s first", (first) => {
     const { form, undo, status, values } = setup({ first });
     const flags = vi.fn<() => void>();
