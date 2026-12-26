@@ -3,7 +3,7 @@ import { each } from "../fields/each.js";
 import { field } from "../fields/field.js";
 import type { FieldsetInput } from "../fields/fieldset.js";
 import type { FormState } from "../internal/form-state.js";
-import { placeRowErrors, type PathError, type RowErrorPlacement, type SubmittedRowErrors } from "./place-rows.js";
+import { keepRowErrors, placeRowErrors, type PathError, type RowErrorPlacement, type SubmittedRowErrors } from "./place-rows.js";
 
 const fields = { title: field(""), members: each({ id: field(""), email: field("") }, { keyOf: (row) => row.id }) };
 type Values = FieldsetInput<typeof fields>;
@@ -45,4 +45,13 @@ it("has the current path only for a changed field", () => {
     if (entry.reason === "changed") expectTypeOf(entry.path).toEqualTypeOf<readonly (string | number)[]>();
     else expectTypeOf(entry).not.toHaveProperty("path");
   }
+});
+
+it("gives keepRowErrors's state the type of the one it wraps", () => {
+  const nested = new WeakSet<object>();
+  const state = {} as FormState<Values>;
+  expectTypeOf(keepRowErrors(state, fields, nested)).toEqualTypeOf<FormState<Values>>();
+  expectTypeOf(placeRowErrors(form, fields, input, {}, nested)).toEqualTypeOf<RowErrorPlacement<ApiError>>();
+  // @ts-expect-error The errors have to be told apart by identity.
+  keepRowErrors(state, fields, ["members.0.email"]);
 });

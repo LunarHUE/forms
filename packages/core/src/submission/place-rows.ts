@@ -4,7 +4,7 @@ import type { Field } from "../fields/field.js";
 import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
 import { hasOwn, own } from "../internal/equality.js";
 import { findRow } from "../internal/find-row.js";
-import type { FormKey, FormState } from "../internal/form-state.js";
+import { listAt, type FormKey, type FormState } from "../internal/form-state.js";
 import type { DeepReadonly } from "../value.js";
 import { placeErrors, type SubmittedErrors } from "./place.js";
 
@@ -54,13 +54,13 @@ const listOf = <E>(errors: Many<E>): readonly E[] => (isList(errors) ? errors : 
 /** The value at `key`, or undefined when an edit left no object to read it from. */
 const read = (value: unknown, key: string): unknown => (typeof value === "object" && value !== null ? own(value, key) : undefined);
 
-/** Finds the field that `name` had in `input` in the current `values`. */
-function locate(fields: Fieldset, input: unknown, values: unknown, name: string): Target {
+/** Finds the field that was at `from` in `input` in the current `values`. */
+function locate(fields: Fieldset, input: unknown, values: unknown, from: readonly string[]): Target {
   const path: (string | number)[] = [];
   let node: Field<unknown> | Fieldset = fields;
   let submitted = input;
   let current = values;
-  for (const segment of name.split(".")) {
+  for (const segment of from) {
     if (!isField(node)) {
       const child: Field<unknown> | Fieldset | undefined = hasOwn(node, segment) ? node[segment] : undefined;
       if (!child) return "unknown";
@@ -101,8 +101,9 @@ function locate(fields: Fieldset, input: unknown, values: unknown, name: string)
  * The form keeps errors by top-level field. A nested error goes on the one it
  * is in, as a copy with its current `path`. All of them land in one commit and
  * replace the user errors of each top-level field that gets any. An edit
- * anywhere in that field clears them again. Top-level names go through
- * `placeErrors` and get no `path`.
+ * anywhere in that field clears them again, unless the form's state went
+ * through `keepRowErrors`. Top-level names go through `placeErrors` and get no
+ * `path`.
  *
  * A function apart from `placeErrors`, so a form without rows doesn't ship it.
  *
@@ -120,6 +121,8 @@ export function placeRowErrors<F extends Fieldset, E extends PathError = PathErr
   fields: F,
   input: NoInfer<FieldsetInput<F>> | DeepReadonly<NoInfer<FieldsetInput<F>>>,
   errors: SubmittedRowErrors<NoInfer<FieldsetInput<F>>, NoInfer<E>>,
+  /** Gets each nested error put on the form, for `keepRowErrors`. */
+  nested?: WeakSet<object>,
 ): RowErrorPlacement<E>;
 // The signature above ties the names to the fields. In here they are the strings the server sent.
 export function placeRowErrors<E extends PathError>(
@@ -127,6 +130,7 @@ export function placeRowErrors<E extends PathError>(
   fields: Fieldset,
   input: Readonly<Record<string, unknown>>,
   errors: Readonly<Record<string, Many<E> | undefined>>,
+  nested?: WeakSet<object>,
 ): RowErrorPlacement<E> {
   return form.run(() => {
     const { values } = form.get();
@@ -144,7 +148,7 @@ export function placeRowErrors<E extends PathError>(
       if (entry === undefined || !isNested(name)) continue;
       const list = listOf(entry);
       if (list.length === 0) continue;
-      const target = locate(fields, input, values, name);
+      const target = locate(fields, input, values, name.split("."));
       if (typeof target === "string") unapplied.push({ name, reason: target, errors: list });
       else if (target.changed) unapplied.push({ name, reason: "changed", path: target.path, errors: list });
       else {
@@ -154,11 +158,67 @@ export function placeRowErrors<E extends PathError>(
         let placed = lists.get(key);
         // Later errors are pushed onto this list, so it has to be a copy of the caller's.
         if (!placed) lists.set(key, (placed = top.applied.includes(key) ? [...listOf(errors[key] ?? [])] : []));
-        for (const error of list) placed.push({ ...error, path });
+        for (const error of list) {
+          const copy = { ...error, path };
+          placed.push(copy);
+          nested?.add(copy);
+        }
         applied.push({ name, path });
       }
     }
     for (const [key, list] of lists) form.setErrors(key, list);
     return { applied, unapplied };
   });
+}
+
+/**
+ * Wraps a form's state so that an edit of a top-level field keeps the errors
+ * in `nested` whose own field still holds the same value. `placeRowErrors`
+ * puts them there. An error of a row follows it to its new index, found as in
+ * `placeRowErrors`. One whose field changed goes away, and so does one whose
+ * row was removed or can't be told from another.
+ *
+ * A write that isn't an edit also keeps the errors of changed values, as it
+ * does for all user errors. The other user errors stay as they were without
+ * this. If the state tracks rows, wrap what that returns.
+ */
+export function keepRowErrors<V>(state: FormState<V>, fields: Fieldset, nested: WeakSet<object>): FormState<V>;
+// In here the keys are plain strings, as in `placeRowErrors`.
+export function keepRowErrors(state: FormState<Record<string, unknown>, PathError>, fields: Fieldset, nested: WeakSet<object>): typeof state {
+  const userErrors = (key: string): readonly PathError[] => {
+    const { errors, issues } = state.get();
+    // The record holds only lists of this state's errors.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    return listAt(errors, key).slice(listAt(issues, key).length) as readonly PathError[];
+  };
+  return {
+    ...state,
+    setValue(key, value, options) {
+      const { values: before } = state.get();
+      const errors = userErrors(key);
+      if (Object.is(own(before, key), value) || !errors.some((error) => nested.has(error))) {
+        state.setValue(key, value, options);
+        return;
+      }
+      const edited = options?.edited !== false;
+      state.run(() => {
+        // `fieldRows` would move these too. Not before an edit, because its rows
+        // expect their own write to be the next one.
+        if (!edited) state.setErrors(key, errors.filter((error) => !nested.has(error)));
+        state.setValue(key, value, options);
+        const { values } = state.get();
+        const kept = errors.flatMap((error): readonly PathError[] => {
+          const { path = [] } = error;
+          if (!nested.has(error)) return [];
+          const target = locate(fields, before, values, path.map(String));
+          if (typeof target === "string" || (edited && target.changed)) return [];
+          if (target.path.every((segment, index) => segment === path[index])) return [error];
+          const moved = { ...error, path: target.path };
+          nested.add(moved);
+          return [moved];
+        });
+        state.setErrors(key, [...userErrors(key), ...kept]);
+      });
+    },
+  };
 }
