@@ -125,8 +125,8 @@ const reserved: Readonly<Record<ReservedName, true>> = { defaultValues: true, on
  * interface Summary extends ConfigOption {
  *   readonly summary?: (values: this["~form"]["input"]) => string;
  * }
- * const define = pipe(defineForm, configOption<Summary>("summary"));
- * const form = define({ defaultValues: { name: "" }, summary: (values) => values.name });
+ * const defineSummary = configOption<Summary>("summary")(define);
+ * const form = defineSummary({ defaultValues: { name: "" }, summary: (values) => values.name });
  * ```
  */
 export function configOption<Added extends ConfigOption = never>(name: OptionName<Added> & string): OptionStep<Added> {

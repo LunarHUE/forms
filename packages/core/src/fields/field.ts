@@ -83,9 +83,9 @@ const isField = (value: unknown): value is Field<unknown> =>
  * ```ts
  * const limit = (max: number) => <F extends Field<string>>(field: F) => ({ ...field, maxLength: max });
  *
- * const email = field("", validate(required));
- * const workEmail = field(email, validate(companyDomain), limit(40));
- * const extension = field(validate((value: string) => required(value)));
+ * const email = field("");
+ * const workEmail = field(email, limit(40));
+ * const extension = field(limit(4));
  * ```
  */
 export function field<T>(first: T & CheckFirst<T>): Start<T>;

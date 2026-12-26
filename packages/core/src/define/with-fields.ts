@@ -82,9 +82,9 @@ const fieldsOption = /* @__PURE__ */ configOption<FieldsOption>("fields");
  * from a static config too. The defaults themselves aren't cloned.
  *
  * ```ts
- * const define = pipe(defineForm, withFields);
- * const contact = define(({ city }: { city: string }) => ({
- *   fields: { email: field("", validate(required)), address },
+ * const defineFields = withFields(define);
+ * const contact = defineFields(({ city }: { city: string }) => ({
+ *   fields: { email: field(""), address },
  *   defaultValues: { address: { city } },
  *   onSubmit: (values) => save(values.email, values.address.city),
  * }));
