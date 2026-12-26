@@ -34,13 +34,13 @@ interface MountDefinition<Input, Output, Props, Result, Resolved> {
   readonly resolve: (...args: ResolveArgs<Props>) => Resolved & ResolvedDefinition<Input, Output, Props, Result>;
 }
 
-export interface MountOptions<
+/** What `mountInstance` takes. */
+export interface InstanceOptions<
   Input,
   Output,
   Props,
   Result,
   Form extends object,
-  Features extends object,
   Store,
   Intent,
   Errors,
@@ -48,11 +48,6 @@ export interface MountOptions<
   Resolved extends ResolvedDefinition<Input, Output, Props, Result> = ResolvedDefinition<Input, Output, Props, Result>,
 > {
   readonly definition: MountDefinition<Input, Output, Props, Result, Resolved>;
-  /**
-   * A function makes the plan for each new form, so that features can be given
-   * that form. What it registers with `onCleanup` runs after their cleanups.
-   */
-  readonly features: FeaturePlan<Form, Features> | ((form: Form, onCleanup: OnCleanup) => FeaturePlan<Form, Features>);
   /** Required, so this module never imports an engine the caller didn't pick. */
   readonly engine: SubmissionEngine;
   /**
@@ -66,6 +61,28 @@ export interface MountOptions<
     readonly store: Store;
     readonly hooks: MountHooks<Input, Output, Awaited<Result>, Intent, Errors, Placed>;
   };
+  /** Makes the whole form. What it registers with `onCleanup` runs when the instance is disposed, last registered first. */
+  readonly createForm: (store: Store, submission: Submission<Intent, Awaited<Result>>, onCleanup: OnCleanup) => Form;
+}
+
+export interface MountOptions<
+  Input,
+  Output,
+  Props,
+  Result,
+  Form extends object,
+  Features extends object,
+  Store,
+  Intent,
+  Errors,
+  Placed,
+  Resolved extends ResolvedDefinition<Input, Output, Props, Result> = ResolvedDefinition<Input, Output, Props, Result>,
+> extends Omit<InstanceOptions<Input, Output, Props, Result, Form, Store, Intent, Errors, Placed, Resolved>, "createForm"> {
+  /**
+   * A function makes the plan for each new form, so that features can be given
+   * that form. What it registers with `onCleanup` runs after their cleanups.
+   */
+  readonly features: FeaturePlan<Form, Features> | ((form: Form, onCleanup: OnCleanup) => FeaturePlan<Form, Features>);
   /** Makes the form the plan was started for. Return a new object each time, since features are installed on it. */
   readonly createForm: (store: Store, submission: Submission<Intent, Awaited<Result>>) => NoInfer<Form>;
 }
@@ -102,9 +119,40 @@ export function mount<
   Placed,
   Resolved extends ResolvedDefinition<Input, Output, Props, Result> = ResolvedDefinition<Input, Output, Props, Result>,
 >(
-  options: MountOptions<Input, Output, Props, Result, Form, Features, Store, Intent, Errors, Placed, Resolved>,
+  { features, createForm, ...options }: MountOptions<Input, Output, Props, Result, Form, Features, Store, Intent, Errors, Placed, Resolved>,
   ...props: ResolveArgs<Props>
 ): Mounted<Form & Features, Intent, Awaited<Result>> {
+  return mountInstance(
+    {
+      ...options,
+      createForm(store: Store, submission, onCleanup) {
+        const made = createForm(store, submission);
+        return installPlan(typeof features === "function" ? features(made, onCleanup) : features, made, onCleanup);
+      },
+    },
+    ...props,
+  );
+}
+
+/**
+ * `mount` without features, for a form that can't have any. It is apart so
+ * that such a form doesn't ship the code that installs them.
+ */
+export function mountInstance<
+  Input,
+  Output,
+  Props,
+  Result,
+  Form extends object,
+  Store,
+  Intent,
+  Errors,
+  Placed,
+  Resolved extends ResolvedDefinition<Input, Output, Props, Result> = ResolvedDefinition<Input, Output, Props, Result>,
+>(
+  options: InstanceOptions<Input, Output, Props, Result, Form, Store, Intent, Errors, Placed, Resolved>,
+  ...props: ResolveArgs<Props>
+): Mounted<Form, Intent, Awaited<Result>> {
   type Settled = Awaited<Result>;
   const resolved = options.definition.resolve(...props);
   const { store, hooks } = options.createStore(resolved);
@@ -151,9 +199,7 @@ export function mount<
   };
 
   try {
-    const made = options.createForm(store, submission);
-    const plan = typeof options.features === "function" ? options.features(made, onCleanup) : options.features;
-    return { form: installPlan(plan, made, onCleanup), submission, dispose };
+    return { form: options.createForm(store, submission, onCleanup), submission, dispose };
   } catch (error) {
     // An earlier setup may have started a submission or registered a cleanup.
     try {

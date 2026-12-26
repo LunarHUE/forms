@@ -355,19 +355,17 @@ for (const selected of [undefined, "original", "replacement"]) {
 }
 
 // A definition from the public `define` knows how to mount, so it keeps the 0.3 form and its engine.
+// It has no features or submission steps, so it has neither their code nor `features/plan`.
 const mounting = [
   "define/define",
   "define/definition",
   "define/headless",
   "define/mount",
   "define/with-engine",
-  "features/plan",
   "internal/equality",
   "internal/field-handle",
   "internal/form-state",
   "internal/memo",
-  "internal/reset-hooks",
-  "internal/save-hooks",
   "internal/transaction",
   "internal/write",
   "submission/engine",
