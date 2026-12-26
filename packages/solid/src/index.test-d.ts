@@ -10,6 +10,7 @@ import {
   define,
   each,
   field,
+  pipe,
   withFields,
   withRows,
   type ConfigOption,
@@ -253,4 +254,26 @@ it("types the rows of a definition made with withRows", () => {
     expectTypeOf(createForm(define({ defaultValues: { name: "" } }))).not.toHaveProperty("rows");
   };
   expectTypeOf(mounted).toBeFunction();
+});
+
+it("mounts a definition composed with pipe", () => {
+  const members = each({ id: field(""), age: field(36) }, { keyOf: ({ id }) => id });
+  const team = pipe(define, configOption<Label>("label"), withFields, withRows)((props: { title: string }) => ({
+    fields: { title: field(""), members },
+    defaultValues: { title: props.title },
+    label: (values) => values.title,
+    onSubmit: async (values) => values.members.length,
+  }));
+  const mounted = () => {
+    const form = createForm(team, { title: "Lab" });
+    expectTypeOf(form).toExtend<SolidHeadlessForm<{ title: string; members: { id: string; age: number }[] }, number>>();
+    expectTypeOf(form.rows("members")).toEqualTypeOf<KeyedRows<{ id: string; age: number }>>();
+    // @ts-expect-error title has no rows
+    form.rows("title");
+    // @ts-expect-error the title is required
+    createForm(team);
+  };
+  expectTypeOf(mounted).toBeFunction();
+  // @ts-expect-error withRows needs withFields first
+  pipe(define, withRows);
 });

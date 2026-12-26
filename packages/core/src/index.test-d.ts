@@ -5,11 +5,16 @@ import {
   define,
   each,
   field,
+  fieldValidators,
+  pipe,
   withFields,
   withRows,
   type ConfigOption,
+  type Define,
   type DefinedForm,
+  type ExtendedDefine,
   type Field,
+  type FieldsDefine,
   type InputOf,
   type OutputOf,
   type PropsOf,
@@ -32,6 +37,8 @@ interface Contact {
 declare const engine: SubmissionEngine;
 
 const withAudit = configOption<Audit>("audit");
+const same = <D>(step: D): D => step;
+const required = (value: string) => (value ? undefined : { message: "Required" });
 const limit = (max: number) => <F extends Field<string>>(target: F) => ({ ...target, maxLength: max });
 
 describe("define", () => {
@@ -199,5 +206,98 @@ describe("withRows", () => {
     // @ts-expect-error another option can't follow it
     withAudit(withRows(withFields(define)));
     expectTypeOf(defineRows).toExtend<RowsDefine<Audit>>();
+  });
+});
+
+describe("pipe", () => {
+  interface Label extends ConfigOption {
+    readonly label: (values: this["~form"]["input"]) => string;
+  }
+  const withLabel = configOption<Label>("label");
+  const members = each({ id: field(""), age: field(36) }, { keyOf: ({ id }) => id });
+
+  it("gives the type the nested calls give", () => {
+    expectTypeOf(pipe(define)).toEqualTypeOf<Define>();
+    expectTypeOf(pipe(define, withAudit)).toEqualTypeOf<ExtendedDefine<ConfigOption & Audit>>();
+    expectTypeOf(pipe(define, withFields)).toEqualTypeOf(withFields(define));
+    expectTypeOf(pipe(define, withFields)).toExtend<FieldsDefine<ConfigOption>>();
+    expectTypeOf(pipe(define, withLabel, withFields, withAudit)).toEqualTypeOf(withAudit(withFields(withLabel(define))));
+    expectTypeOf(pipe(define, withAudit, withFields, withRows)).toEqualTypeOf(withRows(withFields(withAudit(define))));
+    expectTypeOf(pipe(pipe(define, withAudit), withFields)).toEqualTypeOf(pipe(define, withAudit, withFields));
+    expectTypeOf(pipe(define, (base) => withFields(base))).toEqualTypeOf(withFields(define));
+  });
+
+  it("infers props, fields, rows, options and the result of a composed form", () => {
+    const team = pipe(define, withLabel, withAudit, withFields, withRows)((props: { title: string }) => ({
+      fields: { title: field(""), members },
+      defaultValues: { title: props.title },
+      label: (values) => {
+        expectTypeOf(values.members).toEqualTypeOf<{ id: string; age: number }[]>();
+        return values.title;
+      },
+      onSubmit: async (values, ctx) => {
+        expectTypeOf(ctx.props).toEqualTypeOf<{ title: string }>();
+        return values.members.length;
+      },
+      audit: (result, given) => {
+        expectTypeOf(result).toEqualTypeOf<number>();
+        expectTypeOf(given).toEqualTypeOf<{ title: string }>();
+      },
+    }));
+    expectTypeOf<InputOf<typeof team>>().toEqualTypeOf<{ title: string; members: { id: string; age: number }[] }>();
+    expectTypeOf<PropsOf<typeof team>>().toEqualTypeOf<{ title: string }>();
+    expectTypeOf<ResultOf<typeof team>>().toEqualTypeOf<number>();
+    // @ts-expect-error props are required
+    team.resolve();
+  });
+
+  it("checks the config of a composed form", () => {
+    const defineTeam = pipe(define, withLabel, withFields, withRows);
+    expectTypeOf(defineTeam).toExtend<RowsDefine<Label>>();
+    // @ts-expect-error label is required
+    defineTeam({ fields: { members } });
+    // @ts-expect-error label returns a string
+    defineTeam({ fields: { members }, label: () => 1 });
+    // @ts-expect-error a field, not a value
+    defineTeam({ fields: { name: "" }, label: () => "" });
+    // @ts-expect-error nothing added audit
+    defineTeam({ fields: { members }, label: () => "", audit: () => undefined });
+    // @ts-expect-error withFields isn't in this one
+    pipe(define, withLabel)({ fields: { members }, label: () => "" });
+  });
+
+  it("refuses steps in the wrong order, repeated steps and other functions", () => {
+    expectTypeOf(pipe(define, withFields, withRows)).not.toHaveProperty("optionNames");
+    // @ts-expect-error withRows needs withFields first
+    pipe(define, withRows);
+    // @ts-expect-error withRows comes last
+    pipe(define, withFields, withRows, withAudit);
+    // @ts-expect-error audit is already defined
+    pipe(define, withAudit, withFields, withAudit);
+    // @ts-expect-error fields is already defined
+    pipe(define, withFields, withFields);
+    // @ts-expect-error define comes first
+    pipe(withFields, define);
+    // @ts-expect-error a validator isn't a step
+    pipe(define, required);
+    // @ts-expect-error define isn't a validator
+    pipe(required, define);
+    // @ts-expect-error a config isn't a step
+    pipe(define, { defaultValues: { name: "" } });
+    // @ts-expect-error nothing can follow withRows, not even in a second pipe
+    pipe(pipe(define, withFields, withRows), withAudit);
+  });
+
+  it("keeps a step that returns any define function apart from a validator", () => {
+    expectTypeOf(pipe(define, same, withFields)).toEqualTypeOf(withFields(define));
+  });
+
+  it("still infers validators, from the first check or from where they go", () => {
+    const chained = pipe(required, (value) => (value.length > 1 ? undefined : { message: "Short", code: 1 }));
+    expectTypeOf(chained).parameter(0).toEqualTypeOf<string>();
+    expectTypeOf(chained).returns.extract<{ code: number }>().toEqualTypeOf<{ message: string; code: number }>();
+    fieldValidators<{ name: string }>({ name: pipe((value) => (value.trim() ? undefined : { message: "Required" }), required) });
+    // @ts-expect-error both checks get the same value
+    pipe(required, (value: number) => (value ? undefined : { message: "Zero" }));
   });
 });

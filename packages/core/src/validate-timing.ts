@@ -1,3 +1,4 @@
+import type { NamedDefine } from "./define/extension.js";
 import type { StandardSchemaV1 } from "./standard-schema.js";
 import { isPlainObject } from "./store/tree.js";
 import { isSchema, isThenable, stepSlot, type StepHook, type Tags } from "./store/validate/inputs.js";
@@ -101,11 +102,19 @@ type Ctx = { readonly signal: PlatformAbortSignal; readonly [stepSlot]?: StepHoo
 /** Direct `pipe()` functions mapped to their flattened checks, so nested pipes share one step index space. */
 const pipedSteps = new WeakMap<object, readonly AnyCheck[]>();
 
+/** Refuses a define function as the first check, so an error in its steps is reported as theirs. */
+interface NotDefine {
+  readonly optionNames?: never;
+}
+
 /** A check in a `pipe` with function checks: a validator, a schema, or either wrapped. */
 type Step<V, C, R> = ((value: V, ctx: C) => R | Promise<R>) | StandardSchemaV1<V, unknown> | WrappedSchema<V>;
 
 /** The validator a `pipe` with function checks returns. `R` is what its checks return. */
 type Piped<V, C, R> = (value: V, ctx: C) => R | undefined | Promise<R | undefined>;
+
+/** A step in a `pipe` that starts with a define function. */
+type DefineStep<A, B> = (define: A) => B;
 
 /**
  * True when a check's result holds an error. A field validator returns errors
@@ -147,25 +156,120 @@ const failed = (result: unknown, schema?: boolean): boolean => {
 export function pipe<S extends readonly (StandardSchemaV1 | WrappedSchema)[]>(...schemas: S): WrappedSchema<SchemaInput<S[number]>>;
 // One overload per length, so each check's result type is inferred on its own
 // and checks that return different shapes don't conflict.
-export function pipe<V, C extends Ctx, A>(a: Step<V, C, A>): Piped<V, C, A>;
-export function pipe<V, C extends Ctx, A, B>(a: Step<V, C, A>, b: Step<V, C, B>): Piped<V, C, A | B>;
-export function pipe<V, C extends Ctx, A, B, D>(a: Step<V, C, A>, b: Step<V, C, B>, d: Step<V, C, D>): Piped<V, C, A | B | D>;
+export function pipe<V, C extends Ctx, A>(a: Step<V, C, A> & NotDefine): Piped<V, C, A>;
+export function pipe<V, C extends Ctx, A, B>(a: Step<V, C, A> & NotDefine, b: Step<V, C, B>): Piped<V, C, A | B>;
+export function pipe<V, C extends Ctx, A, B, D>(a: Step<V, C, A> & NotDefine, b: Step<V, C, B>, d: Step<V, C, D>): Piped<V, C, A | B | D>;
 export function pipe<V, C extends Ctx, A, B, D, F>(
-  a: Step<V, C, A>,
+  a: Step<V, C, A> & NotDefine,
   b: Step<V, C, B>,
   d: Step<V, C, D>,
   f: Step<V, C, F>,
 ): Piped<V, C, A | B | D | F>;
 export function pipe<V, C extends Ctx, A, B, D, F, G>(
-  a: Step<V, C, A>,
+  a: Step<V, C, A> & NotDefine,
   b: Step<V, C, B>,
   d: Step<V, C, D>,
   f: Step<V, C, F>,
   g: Step<V, C, G>,
 ): Piped<V, C, A | B | D | F | G>;
 // Past five checks, every check's result type must fit one `R`.
-export function pipe<V, C extends Ctx, R>(...steps: readonly Step<V, C, R>[]): Piped<V, C, R>;
+export function pipe<V, C extends Ctx, R>(...steps: readonly (Step<V, C, R> & NotDefine)[]): Piped<V, C, R>;
+/**
+ * Applies definition steps from left to right, starting with `define`:
+ *
+ * ```ts
+ * const defineTeam = pipe(define, withAudit, withFields, withRows);
+ * ```
+ *
+ * is `withRows(withFields(withAudit(define)))`. Each step runs once, here,
+ * and gets what the one before it returned. The result starts another `pipe`
+ * as long as it has `optionNames`, so not after `withRows`.
+ */
+// Contextual overloads let TypeScript instantiate a generic step against the
+// previous result. They come after the validator ones, so an error in a step is the one reported.
+export function pipe<D extends NamedDefine>(define: D): D;
+export function pipe<D extends NamedDefine, S1>(define: D, s1: DefineStep<D, S1>): S1;
+export function pipe<D extends NamedDefine, S1, S2>(define: D, s1: DefineStep<D, S1>, s2: DefineStep<S1, S2>): S2;
+export function pipe<D extends NamedDefine, S1, S2, S3>(
+  define: D,
+  s1: DefineStep<D, S1>,
+  s2: DefineStep<S1, S2>,
+  s3: DefineStep<S2, S3>,
+): S3;
+export function pipe<D extends NamedDefine, S1, S2, S3, S4>(
+  define: D,
+  s1: DefineStep<D, S1>,
+  s2: DefineStep<S1, S2>,
+  s3: DefineStep<S2, S3>,
+  s4: DefineStep<S3, S4>,
+): S4;
+export function pipe<D extends NamedDefine, S1, S2, S3, S4, S5>(
+  define: D,
+  s1: DefineStep<D, S1>,
+  s2: DefineStep<S1, S2>,
+  s3: DefineStep<S2, S3>,
+  s4: DefineStep<S3, S4>,
+  s5: DefineStep<S4, S5>,
+): S5;
+export function pipe<D extends NamedDefine, S1, S2, S3, S4, S5, S6>(
+  define: D,
+  s1: DefineStep<D, S1>,
+  s2: DefineStep<S1, S2>,
+  s3: DefineStep<S2, S3>,
+  s4: DefineStep<S3, S4>,
+  s5: DefineStep<S4, S5>,
+  s6: DefineStep<S5, S6>,
+): S6;
+export function pipe<D extends NamedDefine, S1, S2, S3, S4, S5, S6, S7>(
+  define: D,
+  s1: DefineStep<D, S1>,
+  s2: DefineStep<S1, S2>,
+  s3: DefineStep<S2, S3>,
+  s4: DefineStep<S3, S4>,
+  s5: DefineStep<S4, S5>,
+  s6: DefineStep<S5, S6>,
+  s7: DefineStep<S6, S7>,
+): S7;
+export function pipe<D extends NamedDefine, S1, S2, S3, S4, S5, S6, S7, S8>(
+  define: D,
+  s1: DefineStep<D, S1>,
+  s2: DefineStep<S1, S2>,
+  s3: DefineStep<S2, S3>,
+  s4: DefineStep<S3, S4>,
+  s5: DefineStep<S4, S5>,
+  s6: DefineStep<S5, S6>,
+  s7: DefineStep<S6, S7>,
+  s8: DefineStep<S7, S8>,
+): S8;
+export function pipe<D extends NamedDefine, S1, S2, S3, S4, S5, S6, S7, S8, S9>(
+  define: D,
+  s1: DefineStep<D, S1>,
+  s2: DefineStep<S1, S2>,
+  s3: DefineStep<S2, S3>,
+  s4: DefineStep<S3, S4>,
+  s5: DefineStep<S4, S5>,
+  s6: DefineStep<S5, S6>,
+  s7: DefineStep<S6, S7>,
+  s8: DefineStep<S7, S8>,
+  s9: DefineStep<S8, S9>,
+): S9;
+export function pipe<D extends NamedDefine, S1, S2, S3, S4, S5, S6, S7, S8, S9, S10>(
+  define: D,
+  s1: DefineStep<D, S1>,
+  s2: DefineStep<S1, S2>,
+  s3: DefineStep<S2, S3>,
+  s4: DefineStep<S3, S4>,
+  s5: DefineStep<S4, S5>,
+  s6: DefineStep<S5, S6>,
+  s7: DefineStep<S6, S7>,
+  s8: DefineStep<S7, S8>,
+  s9: DefineStep<S8, S9>,
+  s10: DefineStep<S9, S10>,
+): S10;
 export function pipe(...steps: object[]): unknown {
+  // Only a define function has `optionNames`, and the overloads took its steps.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  if ((steps[0] as Partial<NamedDefine> | undefined)?.optionNames) return (steps as DefineStep<unknown, object>[]).reduce((define, step) => step(define) as never);
   const checks = steps.flatMap((step) => pipedSteps.get(step) ?? [checkOf(step)]);
   const run = Object.assign(
     (value: unknown, ctx: Ctx) => {

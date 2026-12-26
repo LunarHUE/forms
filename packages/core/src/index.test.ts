@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { mountForm } from "./define/headless.js";
-import { configOption, define, field, pipe, withFields, type ConfigOption } from "./index.js";
+import { configOption, debounced, define, each, field, pipe, withFields, withRows, type ConfigOption, type PlatformAbortSignal } from "./index.js";
 import { createSubmissionEngine } from "./submission/engine.js";
-import { pipe as validatorPipe } from "./validate-timing.js";
 
 interface Summary extends ConfigOption {
   readonly summary: (values: this["~form"]["input"], props: this["~form"]["props"]) => string;
 }
+
+declare const AbortController: new () => { readonly signal: PlatformAbortSignal };
 
 const engine = createSubmissionEngine;
 const withSummary = configOption<Summary>("summary");
@@ -76,6 +77,66 @@ describe("custom definitions", () => {
   });
 });
 
-it("still exports the pipe that chains validators", () => {
-  expect(pipe).toBe(validatorPipe);
+describe("pipe", () => {
+  const members = each({ id: field(""), name: field("") }, { keyOf: ({ id }) => id });
+
+  it("composes define with a custom option, fields and rows, and mounts the result", async () => {
+    const team = pipe(define, withSummary, withFields, withRows)(({ title }: { title: string }) => ({
+      fields: { title: field(""), members },
+      defaultValues: { title, members: [{ id: "a", name: "Ada" }] },
+      onSubmit: (values) => values.members.map(({ name }) => name).join(),
+      summary: (values, props) => `${props.title}: ${values.members.length}`,
+    }));
+    const { summary, defaultValues } = team.resolve({ title: "Lab" });
+    expect(summary(defaultValues, { title: "Team" })).toBe("Team: 1");
+
+    const { form } = team["~mount"]({ title: "Lab" });
+    const rows = form.rows("members");
+    const [ada] = rows.get().rows;
+    if (!ada) throw new Error("No row.");
+    rows.field(ada, "name").setValue("Grace");
+    // `DefinitionInstance` leaves the rest of the form to the adapters' types.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const { submit } = form as unknown as { submit: () => Promise<unknown> };
+    expect(await submit()).toMatchObject({ status: "succeeded", result: "Grace" });
+  });
+
+  it("runs each step once from left to right, and starts again from a prefix", () => {
+    const calls: string[] = [];
+    const logged = (name: string) => <D>(step: D): D => {
+      calls.push(name);
+      return step;
+    };
+    const prefix = pipe(define, logged("a"), withFields, logged("b"));
+    const labelled = pipe(prefix, withSummary, logged("c"));
+    expect(calls).toEqual(["a", "b", "c"]);
+    expect(prefix.optionNames).toEqual(["fields"]);
+    expect(labelled.optionNames).toEqual(["fields", "summary"]);
+    expect(pipe(define)).toBe(define);
+    expect(define.optionNames).toEqual([]);
+    prefix({ fields: { name: field("Ada") } }).resolve();
+    expect(calls).toEqual(["a", "b", "c"]);
+  });
+
+  it("refuses an option that an earlier step added", () => {
+    // @ts-expect-error summary is already defined
+    expect(() => pipe(define, withSummary, withFields, withSummary)).toThrow('Option "summary" is already defined.');
+  });
+
+  it("still chains validators, and calls them only when the result runs", async () => {
+    const calls: string[] = [];
+    const required = (value: string) => {
+      calls.push(value);
+      return value ? undefined : { message: "Required" };
+    };
+    const ctx = { signal: new AbortController().signal };
+    const check = pipe(required, debounced(async (value: string) => (value === "taken" ? { message: "Taken" } : undefined), 0));
+    expect(calls).toEqual([]);
+    expect(check("", ctx)).toEqual({ message: "Required" });
+    expect(await check("taken", ctx)).toEqual({ message: "Taken" });
+    expect(await check("free", ctx)).toBeUndefined();
+    expect(calls).toEqual(["", "taken", "free"]);
+    // A list of checks can be empty.
+    expect(pipe(...([] as (typeof required)[]))("", ctx)).toBeUndefined();
+  });
 });

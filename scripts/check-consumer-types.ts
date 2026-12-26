@@ -40,6 +40,7 @@ import {
   ${fieldHook},
   ${textRef},
   ${rowsHook},
+  pipe,
   withFields,
   withRows,
   type ConfigOption,
@@ -92,6 +93,12 @@ export const useNameRef = () => ${textRef}(${hook}(profile).field("name"));
 export const members = each({ id: field(""), name: field("") }, { keyOf: ({ id }) => id });
 export const defineRows = withRows(defineContact);
 export const team = defineRows({ fields: { members }, summary: (values) => String(values.members.length) });
+export const defineSame = pipe(define);
+export const defineLabelled = pipe(define, summary);
+export const definePiped = pipe(define, summary, withFields);
+export const definePipedRows = pipe(definePiped, withRows);
+export const crew = definePipedRows({ fields: { members }, summary: (values) => String(values.members.length) });
+export const useCrew = () => ${hook}(crew).rows("members");
 export const useTeam = () => ${hook}(team);
 export const useMembers = () => useTeam().rows("members");
 export const useMemberRows = () => ${rowsHook}(useMembers());
