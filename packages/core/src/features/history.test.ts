@@ -1103,6 +1103,141 @@ describe("a reset", () => {
   });
 });
 
+describe("a new baseline without a reset", () => {
+  /** `rebase` moves the baseline as a feature of that name would. `early` is a listener ahead of the journal's. */
+  function setupRebase() {
+    const early = vi.fn<() => void>();
+    let rebase: ((baseline: Values, values?: Values) => void) | undefined;
+    const { form } = mountForm({
+      definition,
+      engine,
+      wrapState: (state) => {
+        rebase = (baseline, values = baseline) => { state.update({ baseline, values }); };
+        return state;
+      },
+      features: (plan, made) => {
+        made.subscribe(early);
+        return pipe(plan, journal(), history(made));
+      },
+    });
+    if (!rebase) throw new Error("no state");
+    return { form, early, rebase, ...form.history, name: form.field("name"), age: form.field("age") };
+  }
+  const fresh: Values = { ...defaultValues, age: 7 };
+
+  it.each([["and new values", fresh], ["alone", { ...defaultValues, name: "A" }]])("%s ends the steps", (_what, values) => {
+    const { form, rebase, undo, redo, status, name } = setupRebase();
+    name.setValue("A");
+    name.setValue("Ada");
+    undo();
+    expect(status.get()).toEqual(flags(true, true));
+    rebase(fresh, values);
+    expect(status.get()).toEqual(flags(false, false));
+    expect([undo(), redo()]).toEqual([false, false]);
+    name.setValue("Next");
+    expect([undo(), undo()]).toEqual([true, false]);
+    expect(form.get().values).toEqual(values);
+  });
+
+  it("keeps the steps when it rolls back", () => {
+    const { form, rebase, undo, redo, name } = setupRebase();
+    name.setValue("A");
+    name.setValue("Ada");
+    undo();
+    expect(() => {
+      form.run(() => {
+        rebase(fresh);
+        throw new Error("no rebase");
+      });
+    }).toThrow("no rebase");
+    expect([redo(), undo(), undo(), undo()]).toEqual([true, true, true, false]);
+  });
+
+  it("ends the steps after a reset too, and in answer to one", () => {
+    const { form, early, rebase, undo, status, name, age } = setupRebase();
+    name.setValue("Ada");
+    form.reset();
+    name.setValue("Next");
+    rebase(fresh);
+    expect([status.get(), undo()]).toEqual([flags(false, false), false]);
+    name.setValue("Ada");
+    early.mockImplementationOnce(() => {
+      age.setValue(1);
+      rebase({ ...fresh, age: 8 });
+    });
+    form.reset();
+    expect(form.get().values.age).toBe(8);
+    expect([status.get(), undo()]).toEqual([flags(false, false), false]);
+    age.setValue(9);
+    expect([undo(), undo()]).toEqual([true, false]);
+    expect(form.get().values.age).toBe(8);
+  });
+});
+
+describe("a wide form", () => {
+  const width = 500;
+  interface Wide {
+    readonly f0: number;
+    readonly f3: number;
+  }
+  const wideValues: Wide = { ...Object.fromEntries(Array.from({ length: width }, (_, index) => [`f${index}`, 0])), f0: 0, f3: 0 };
+  const wide = defineForm({ defaultValues: wideValues, onSubmit: () => {} });
+
+  /** How often `act` lists the keys of an object as wide as the form, which every comparison of its values does. */
+  function scans(act: () => void): number {
+    const keys = vi.spyOn(Object, "keys");
+    try {
+      act();
+      return keys.mock.results.filter(({ value }) => Array.isArray(value) && value.length >= width).length;
+    } finally {
+      keys.mockRestore();
+    }
+  }
+
+  /** The same form with a journal that somebody listens to, but without history. */
+  function mountPlain() {
+    const { form } = mountForm({ definition: wide, engine, features: (plan) => pipe(plan, journal()) });
+    form.journal.subscribe(() => {});
+    return form;
+  }
+
+  const mountWide = () => mountForm({ definition: wide, engine, features: (plan, made) => pipe(plan, journal(), history(made)) }).form;
+
+  it("is compared by the journal alone, on edits, replays and other changes", () => {
+    const [form, plain] = [mountWide(), mountPlain()];
+    const [ours, theirs] = [form.field("f3"), plain.field("f3")];
+    const edits = scans(() => { theirs.setValue(1); });
+    expect(edits).toBeGreaterThan(0);
+    expect(scans(() => { ours.setValue(1); })).toBe(edits);
+    expect(scans(() => { ours.setTouched(); })).toBe(scans(() => { theirs.setTouched(); }));
+    expect(scans(() => { ours.setErrors({ message: "Taken" }); })).toBe(scans(() => { theirs.setErrors({ message: "Taken" }); }));
+    const replays = scans(() => { plain.journal.runAs({}, () => { theirs.setValue(0); }); });
+    expect(scans(() => { form.history.undo(); })).toBe(replays);
+    expect(ours.get().value).toBe(0);
+    expect(form.history.status.get()).toEqual(flags(false, true));
+    expect(scans(() => { form.history.redo(); })).toBe(replays);
+    expect(ours.get().value).toBe(1);
+    expect(form.history.status.get()).toEqual(flags(true, false));
+  });
+
+  it("is compared by the journal alone on a reset, and again after it", () => {
+    const [form, plain] = [mountWide(), mountPlain()];
+    const [first, other] = [form.field("f0"), plain.field("f0")];
+    const edits = scans(() => { first.setValue(1); });
+    other.setValue(1);
+    // The first one changes a value and the second nothing.
+    expect(scans(() => { form.reset(); })).toBe(scans(() => { plain.reset(); }));
+    expect(scans(() => { form.reset(); })).toBe(scans(() => { plain.reset(); }));
+    expect(scans(() => { first.setValue(2); })).toBe(edits);
+    // This reset changes nothing, so the journal doesn't report it.
+    first.setValue(0);
+    form.reset();
+    expect(scans(() => { first.setValue(3); })).toBe(edits);
+    expect([form.history.undo(), form.history.undo()]).toEqual([true, false]);
+    expect(first.get().value).toBe(0);
+  });
+});
+
 describe("another journal", () => {
   /** Tells its listeners of each commit's values. It has one `runAs` at a time and no reentrancy. */
   const other = feature({
@@ -1163,7 +1298,7 @@ describe("another journal", () => {
   });
 
   it("is required", () => {
-    const step = history({ get: () => ({ values: {} }), beforeWrite: () => () => {}, field: () => ({ setValue: () => {} }) });
+    const step = history({ get: () => ({ values: {}, baseline: {} }), beforeWrite: () => () => {}, field: () => ({ setValue: () => {} }) });
     const add = (): unknown => Reflect.apply(step, undefined, [featurePlan({})]);
     expect(add).toThrow('Feature "history" requires "journal". Add "journal" before it.');
   });
