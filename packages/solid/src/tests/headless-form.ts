@@ -1,4 +1,4 @@
-import { batch, createSignal } from "#solid";
+import { batch, createSignal, isHydrating, isServer } from "#solid";
 import * as solid from "solid-js";
 import { getOwner, onCleanup, type Accessor } from "solid-js";
 import { webSubmit, type SubmitTarget, type WebSubmit, type WebSubmitOptions } from "../../../bind/src/web.js";
@@ -27,6 +27,7 @@ import type { ArrayRows } from "../../../core/src/fields/array-rows.js";
 import type { Fieldset, FieldsetInput } from "../../../core/src/fields/fieldset.js";
 import type { RowList } from "../../../core/src/fields/rows.js";
 import type { FieldState, StateHandle } from "../../../core/src/internal/field-handle.js";
+import { keepFocus } from "../items.js";
 
 // The least a Solid adapter needs on the 0.3 headless form. It lives with the
 // tests and imports core's and bind's source by path, since neither exports its part yet.
@@ -59,6 +60,59 @@ export function createRowsSource<T, E>(handle: StateHandle<T[], E>, rows: Pick<A
     get: () => ({ ...handle.get(), rows: rows.get().rows }),
     subscribe: handle.subscribe,
   });
+}
+
+/**
+ * The rows of `state`, for `<For each={rows()}>`. Without moveBefore, as on
+ * Solid 1 or in an older browser, `For` blurs a focused element whose row it
+ * moves. This focuses it again, as `Items` does.
+ */
+export function createRowList(state: Accessor<Pick<RowsState<unknown, unknown>, "rows">>): Accessor<RowList<unknown>["rows"]> {
+  return () => {
+    if (!isServer) keepFocus();
+    return state().rows;
+  };
+}
+
+/** What a text input needs of the value it edits. */
+interface TextSource {
+  /** The form's current text, not a signal's. Undefined once its row is gone. */
+  readonly get: () => string | undefined;
+  /** Saves what the user typed, as the input's own handler does. */
+  readonly edit: (text: string) => void;
+}
+
+/**
+ * A ref for a text input that may hold text from before hydration. Solid
+ * doesn't write `value` while it hydrates, so the input would show text that
+ * the form doesn't have. Once hydration is over, that text is saved as an edit
+ * if the form still has what the server rendered. If the form has changed
+ * since, the input shows the form's text. Create it in the component that
+ * renders the input.
+ */
+export function createTextRef({ get, edit }: TextSource): (element: HTMLInputElement) => void {
+  if (isServer || !isHydrating()) return () => {};
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+  });
+  return (element) => {
+    // `defaultValue` is the attribute, which typing doesn't change.
+    const { value: typed, defaultValue: served, selectionStart, selectionEnd, selectionDirection } = element;
+    // An edit now would change what the rest of the page hydrates with.
+    queueMicrotask(() => {
+      const current = get();
+      if (disposed || current === undefined) return;
+      const keep = typed !== served && current === served;
+      const text = keep ? typed : current;
+      if (element.value !== text) {
+        element.value = text;
+        // A write since then replaced the typed text. Email and number inputs have no selection.
+        if (keep && selectionStart !== null) element.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+      }
+      if (keep) edit(typed);
+    });
+  };
 }
 
 /** The headless form, with its status as an accessor. */

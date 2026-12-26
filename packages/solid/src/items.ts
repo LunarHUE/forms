@@ -71,7 +71,7 @@ const ForEach: (props: {
  * Solid 2 in a browser without moveBefore. The row leaves the document for a
  * moment, and a focused element in it loses focus.
  */
-function keepFocus(): void {
+export function keepFocus(): void {
   const focused = document.activeElement;
   if (focused instanceof HTMLElement && focused !== document.body)
     queueMicrotask(() => {

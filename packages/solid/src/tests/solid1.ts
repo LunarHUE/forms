@@ -15,11 +15,15 @@ export { render, renderToString } from "solid-js/web";
 
 /**
  * Solid's `hydrate`, as on a fresh page. Solid 1.9 marks hydration done on
- * the first delegated event and keeps that for the module's life, so a later
- * test's `hydrate` would render new nodes instead of adopting the markup.
+ * the first delegated event, in its module and in the page's `_$HY`. Then
+ * `hydrate` renders new nodes instead of adopting the markup. A fresh page has
+ * no delegated handler yet, but here an earlier test's is still on the
+ * document, and it also marks the page when a test types before hydration.
  */
 export const hydrate: typeof solidHydrate = (code, element, options) => {
   Object.assign(sharedConfig, { done: false });
+  const page: unknown = Reflect.get(globalThis, "_$HY");
+  if (typeof page === "object" && page !== null) Object.assign(page, { done: false });
   return solidHydrate(code, element, options);
 };
 
