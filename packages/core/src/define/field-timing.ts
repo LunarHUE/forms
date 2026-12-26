@@ -1,6 +1,6 @@
 import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
 import type { StateHandle } from "../internal/field-handle.js";
-import type { CheckMark, FormKey, FormState } from "../internal/form-state.js";
+import type { FormKey, FormState } from "../internal/form-state.js";
 import type { CheckSiblings } from "../validation/fieldset.js";
 import { createFieldsetTiming, type FieldsetTiming, type FieldsetTimingOptions } from "../validation/fieldset-timing.js";
 import { markChecked } from "../validation/timing.js";
@@ -102,7 +102,8 @@ export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource 
         };
       },
       startSubmit() {
-        const marks = new Map<string, CheckMark>();
+        // A copy, since a listener may submit before the delays that its blur ends are over.
+        const marks = new Map(state.aside.current);
         for (const key of Object.keys(fields)) {
           const latest = state.aside.current?.get(key);
           // The mark of a submit that wrote nothing is still there, over the check that it found.

@@ -48,7 +48,7 @@ export function debounceAsync(ms: number): <F extends AsyncField>(field: F) => F
         waits.add(end);
         onAbort(signal, end);
       });
-      return [wait.then(async () => (signal?.aborted ? [] : (await Promise.all(run())).flat()))];
+      return [wait.then(async () => (signal?.aborted ? [] : (await Promise.all(run().map((found) => Promise.resolve(found)))).flat()))];
     };
     return { ...target, "~async": { checks, start: delayed } };
   };

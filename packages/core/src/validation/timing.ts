@@ -51,7 +51,7 @@ export interface ValidationTiming<V, S extends SyncFieldRecord> extends TimedWri
 export type TimedForm<V> = Pick<FormState<V>, "get" | "run" | "update" | "setValue" | "setTouched" | "reset" | "aside">;
 
 /** Records the first check of `keys`, each with the mark of its latest check. Copies, so that a rollback has the old record. */
-export function markChecked({ aside }: Pick<TimedForm<never>, "aside">, keys: readonly string[], mark?: CheckMark): void {
+export function markChecked({ aside }: Pick<TimedForm<never>, "aside">, keys: readonly (string | CheckMark)[], mark?: CheckMark): void {
   const next = new Map(aside.current);
   for (const key of keys) next.set(key, mark);
   aside.current = next;

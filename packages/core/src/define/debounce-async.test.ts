@@ -300,6 +300,78 @@ describe("cancelled delays", () => {
     expect(checked.mock.calls).toEqual([["ab"]]);
   });
 
+  it.each(["outer", "nested"])("keep their deadline when a blur is taken back by the %s run", async (which) => {
+    const { form, name, asked } = mount();
+    name.setValue("a");
+    await vi.advanceTimersByTimeAsync(200);
+    const blurAndThrow = () => {
+      expect(() => form.run(() => {
+        form.run(() => { name.handleBlur(); });
+        undo();
+      })).toThrow("undo");
+    };
+    if (which === "outer") blurAndThrow();
+    else form.run(() => {
+      blurAndThrow();
+      form.field("plain").setValue("p");
+    });
+    expect(name.get().touched).toBe(false);
+    await vi.advanceTimersByTimeAsync(99);
+    expect(asked()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(asked()).toEqual(["a"]);
+  });
+
+  it("end once the outermost run with a blur commits, whatever a run inside took back", async () => {
+    const { form, name, asked } = mount();
+    name.setValue("a");
+    form.run(() => {
+      form.run(() => { name.handleBlur(); });
+      expect(() => form.run(() => {
+        name.setValue("b");
+        undo();
+      })).toThrow("undo");
+      expect(vi.getTimerCount()).toBe(2);
+    });
+    expect(vi.getTimerCount()).toBe(0);
+    await settle();
+    expect(asked()).toEqual(["a"]);
+  });
+
+  it("start again for an edit after the blur in the same run", async () => {
+    const { form, name, asked } = mount();
+    name.setValue("a");
+    form.run(() => {
+      name.handleBlur();
+      name.setValue("b");
+    });
+    await vi.advanceTimersByTimeAsync(299);
+    expect(asked()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(asked()).toEqual(["b"]);
+  });
+
+  it("end for a blur whose listener submits, for when that submit throws", async () => {
+    const { form, name, asked, request } = mount();
+    name.setValue("a");
+    const submits: ReturnType<typeof form.submit>[] = [];
+    const stop = form.subscribe(() => {
+      stop();
+      submits.push(form.submit());
+    });
+    name.handleBlur();
+    expect(vi.getTimerCount()).toBe(0);
+    await settle();
+    expect(asked()).toEqual(["a", "", "", "", "a"]);
+    request(0).fail(new Error("offline"));
+    for (const index of [1, 2, 3]) request(index).answer();
+    expect(await Promise.all(submits)).toMatchObject([{ status: "failed" }]);
+    request(4).answer("Taken");
+    await settle();
+    expect(form.get().issues).toEqual({ name: [at("Taken", "name")] });
+  });
+
   it("leave one timer for the edits of a run that commits", async () => {
     const { form, name, asked } = mount();
     form.run(() => {

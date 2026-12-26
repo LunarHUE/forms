@@ -3,7 +3,7 @@ import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
 import { schemaField } from "../fields/schema.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
-import { checkField } from "./check.js";
+import { checkField, type CheckFailure } from "./check.js";
 import { submitWhen } from "./conditions.js";
 import { debounceAsync } from "./debounce-async.js";
 import { validateFieldset, type FieldsetResult } from "./fieldset.js";
@@ -27,6 +27,7 @@ it("keeps the field's type, before and after other steps", () => {
 });
 
 it("takes only a field that has an asynchronous check", () => {
+  expectTypeOf(debounceAsync).parameters.toEqualTypeOf<[ms: number]>();
   // @ts-expect-error There is nothing to delay.
   field("", debounceAsync(300));
   // @ts-expect-error A synchronous check never waits.
@@ -38,6 +39,7 @@ it("takes only a field that has an asynchronous check", () => {
 });
 
 it("stays refused where checks can't wait", () => {
+  expectTypeOf(checkField(field(""), "")).toEqualTypeOf<readonly CheckFailure[]>();
   // @ts-expect-error `checkField` would skip the asynchronous check.
   checkField(field("", validateAsync(free), debounceAsync(300)), "");
 });
