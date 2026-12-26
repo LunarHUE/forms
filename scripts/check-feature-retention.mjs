@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { build } from "vite";
 
-const input = join(import.meta.dir, "feature-consumer.js");
 for (const selected of ["original", "replacement"]) {
   // Both candidates exist in the same module. A runtime reference from
   // timeline to either factory must fail one of the two builds.
@@ -22,6 +21,27 @@ for (const selected of ["original", "replacement"]) {
     const plan = pipe(featurePlan({}), ${selected}(), timeline());
     export const mount = () => installFeatures(plan, {});
   `;
+  const { code } = await bundle("feature", source);
+  for (const candidate of ["original", "replacement"]) {
+    assert.equal(code.includes(`${candidate}Provider`), candidate === selected, `${selected} build, ${candidate} provider`);
+  }
+}
+
+for (const selected of ["createSubmissionEngine", "custom"]) {
+  const { code, modules } = await bundle("engine", `
+    import { mount } from "../packages/core/dist/esm/define/mount.js";
+    import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
+
+    const custom = hooks => globalThis.customEngine(hooks);
+    export const start = options => mount({ ...options, engine: ${selected} });
+  `);
+  const hasDefault = modules.some(id => id.endsWith("/submission/engine.js"));
+  assert.equal(hasDefault, selected === "createSubmissionEngine", `${selected} build, default engine`);
+  assert.equal(code.includes("customEngine"), selected === "custom", `${selected} build, custom engine`);
+}
+
+async function bundle(name, source) {
+  const input = join(import.meta.dir, `${name}-consumer.js`);
   const result = await build({
     configFile: false,
     logLevel: "silent",
@@ -33,7 +53,6 @@ for (const selected of ["original", "replacement"]) {
     build: { write: false, minify: true, rolldownOptions: { input, preserveEntrySignatures: "strict" } },
   });
   const code = result.output.filter((file) => file.type === "chunk").map((chunk) => chunk.code).join("\n");
-  for (const candidate of ["original", "replacement"]) {
-    assert.equal(code.includes(`${candidate}Provider`), candidate === selected, `${selected} build, ${candidate} provider`);
-  }
+  const modules = result.output.flatMap(file => file.type === "chunk" ? Object.keys(file.modules) : []);
+  return { code, modules };
 }
