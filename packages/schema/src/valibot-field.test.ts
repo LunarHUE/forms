@@ -206,10 +206,10 @@ describe("limits", () => {
   });
 
   it("gets undefined from the adapter where the schema has no default", () => {
-    const { defaultValue } = valibot().schema;
+    const adapter = valibot().schema;
     // `valibotField` asks for a default for each of these. An unknown input would also take undefined.
     for (const schema of [v.number(), roles, v.date(), v.lazy(() => v.string()), v.nonOptional(v.optional(v.string())), v.unknown()])
-      expect(defaultValue(schema)).toBeUndefined();
-    expect(defaultValue(v.object({ name: v.string(), count: v.number() }))).toStrictEqual({ name: "", count: undefined });
+      expect(adapter.defaultValue(schema)).toBeUndefined();
+    expect(adapter.defaultValue(v.object({ name: v.string(), count: v.number() }))).toStrictEqual({ name: "", count: undefined });
   });
 });
