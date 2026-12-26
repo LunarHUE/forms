@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { PlatformAbortSignal } from "../value.js";
 import { defineForm } from "./definition.js";
 import { configOption, type ConfigOption } from "./extension.js";
 import { pipe } from "./pipe.js";
@@ -26,7 +27,8 @@ it("resolves two options beside the base config", async () => {
   }));
   const { defaultValues, onSubmit, props, ...options } = form.resolve({ id: "7" });
   expect(options.summary?.(defaultValues)).toBe("Name: 7");
-  const result = await onSubmit?.(defaultValues, { input: defaultValues, props });
+  const signal: PlatformAbortSignal = { aborted: false, reason: undefined, throwIfAborted() {} };
+  const result = await onSubmit?.(defaultValues, { input: defaultValues, props, signal });
   expect(result).toEqual({ saved: "7:7" });
   expect(result && options.audit.log(result)).toBe("7:7");
 });

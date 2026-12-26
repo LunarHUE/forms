@@ -4,7 +4,10 @@ import type { ResolveArgs, ResolvedDefinition } from "./definition.js";
 
 /** Starts and cancels one instance's submissions. */
 export interface Submission<Intent, Result> {
-  /** Settles as cancelled, without running anything, once the instance is disposed. */
+  /**
+   * Settles as cancelled, without running anything, once the instance is
+   * disposed. While an attempt is pending, the engine decides what this does.
+   */
   readonly submit: (intent: Intent) => Promise<Settlement<Intent, Result>>;
   readonly cancel: () => void;
 }
@@ -102,7 +105,7 @@ export function mount<
   const engine = options.engine<Input, Output, Intent, Errors, Settled, Placed>({
     ...hooks,
     execute: (output, context) => {
-      const base = { input: context.input, props: resolved.props };
+      const base = { input: context.input, props: resolved.props, signal: context.signal };
       // A wrapper, because an engine's `reject` may need its `this`.
       const ctx = hooks.place ? { ...base, intent: context.intent, reject: (errors?: Errors) => context.reject(errors) } : base;
       // The engine awaits this. Without an onSubmit, `Result` is undefined.

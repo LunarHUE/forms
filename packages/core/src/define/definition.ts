@@ -1,3 +1,5 @@
+import type { PlatformAbortSignal } from "../value.js";
+
 /**
  * The arguments `resolve` takes. Props can be left out exactly when the config
  * callback accepts undefined. A form without props takes none.
@@ -16,6 +18,27 @@ export interface SubmitContext<Input, Props> {
   readonly input: Input;
   /** The props this instance was resolved with, or undefined when it got none. */
   readonly props: Props;
+  /**
+   * This attempt's own signal, from the form's engine. With
+   * `createSubmissionEngine` it aborts when a reset or disposing the form
+   * cancels the attempt, and never once `onSubmit`'s result has settled it.
+   *
+   * Cancelling doesn't stop `onSubmit`. Pass the signal to what can stop, such
+   * as `fetch`, and call `signal.throwIfAborted()` before each further step:
+   *
+   * ```ts
+   * onSubmit: async (values, { signal }) => {
+   *   const url = await upload(values.photo, { signal });
+   *   signal.throwIfAborted();
+   *   await fetch("/profile", { method: "POST", body: JSON.stringify({ url }), signal });
+   * }
+   * ```
+   *
+   * The submission settles as `cancelled` whether or not `onSubmit` reads the
+   * signal, and what it returns or throws after that is ignored. A server may
+   * still have handled a request that was aborted.
+   */
+  readonly signal: PlatformAbortSignal;
 }
 
 /** What a form is made from. A step can give `onSubmit` a larger `Context`. */

@@ -254,7 +254,7 @@ describe("composition", () => {
     const onSubmit = vi.fn<() => number>(() => 1);
     const { form } = mountForm({ definition: defineForm({ defaultValues: { title: "" }, onSubmit }), engine });
     expect(await click(form.submit)).toEqual({ status: "succeeded", intent: undefined, result: 1 });
-    expect(onSubmit.mock.calls).toEqual([[{ title: "" }, { input: { title: "" }, props: undefined }]]);
+    expect(onSubmit.mock.calls).toEqual([[{ title: "" }, { input: { title: "" }, props: undefined, signal: expect.objectContaining({ aborted: false }) }]]);
   });
 
   it("keeps earlier options and fields", async () => {

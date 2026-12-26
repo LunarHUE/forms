@@ -23,6 +23,14 @@ const contact = defineForm(({ name }: { readonly name: string }) => ({
   defaultValues: { name, age: 1 },
   onSubmit: (values) => Promise.resolve(values.age),
 }));
+// `fetch` takes the signal as it is where the DOM's types are loaded.
+const saved = defineForm({
+  defaultValues: { name: "" },
+  onSubmit: async (values, { signal }) => {
+    const response = await fetch("/contact", { method: "POST", body: values.name, signal });
+    return response.status;
+  },
+});
 const plain = defineForm({ defaultValues: { name: "" } });
 
 const define = pipe(defineForm, withFields, withOutput);
@@ -59,6 +67,12 @@ function Contact() {
   form.field("age").setValue("2");
   // @ts-expect-error A text field needs a string field.
   return <TextField handle={form.field("age")} />;
+}
+
+function Saved() {
+  const form = useHeadlessForm({ definition: saved, engine });
+  expectTypeOf(useSubmitStatus(form)).toEqualTypeOf<SubmitStatus<number>>();
+  return null;
 }
 
 function Plain() {
@@ -128,6 +142,7 @@ function CheckedTeam() {
 
 test("components keep a definition's types and props", () => {
   expectTypeOf(Contact).toBeFunction();
+  expectTypeOf(Saved).toBeFunction();
   expectTypeOf(Plain).toBeFunction();
   expectTypeOf(Team).toBeFunction();
   expectTypeOf(Signup).toBeFunction();
