@@ -207,18 +207,100 @@ const fixtures = [
     deepEquality: true,
     check: checkLatestWins,
   },
+  {
+    // The composition of packages/core/src/features/fixtures/machine-editor.ts, which its tests cover.
+    name: "Machine editor",
+    over: "Fieldset form, the same with row errors",
+    source: `
+      import { defineForm } from "../packages/core/dist/esm/define/definition.js";
+      import { fieldRows } from "../packages/core/dist/esm/define/field-rows.js";
+      import { fieldTiming } from "../packages/core/dist/esm/define/field-timing.js";
+      import { withRowErrors } from "../packages/core/dist/esm/define/output-submission.js";
+      import { withSubmission } from "../packages/core/dist/esm/define/with-submission.js";
+      import { pipe } from "../packages/core/dist/esm/define/pipe.js";
+      import { withFields } from "../packages/core/dist/esm/define/with-fields.js";
+      import { mountFields, withOutput } from "../packages/core/dist/esm/define/with-output.js";
+      import { autosave } from "../packages/core/dist/esm/features/autosave.js";
+      import { baselineOnSubmit } from "../packages/core/dist/esm/features/baseline-on-submit.js";
+      import { connection } from "../packages/core/dist/esm/features/connection.js";
+      import { history } from "../packages/core/dist/esm/features/history.js";
+      import { journal } from "../packages/core/dist/esm/features/journal.js";
+      import { rebase } from "../packages/core/dist/esm/features/rebase.js";
+      import { each } from "../packages/core/dist/esm/fields/each.js";
+      import { field, validate } from "../packages/core/dist/esm/fields/field.js";
+      import { schemaField } from "../packages/core/dist/esm/fields/schema.js";
+      import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
+      import { latestWins } from "../packages/core/dist/esm/submission/latest-wins.js";
+      import { quietSaves } from "../packages/core/dist/esm/submission/quiet-saves.js";
+      const gigabytes = { "~standard": { version: 1, vendor: "machine-editor", validate: (value) => (Number(value) > 0 ? { value: Number(value) } : { issues: [{ message: "Enter a size" }] }) } };
+      const required = validate((value) => (value.trim() ? undefined : { message: "Required" }));
+      const fields = {
+        name: field("", required),
+        network: { hostname: field("", required), address: field("") },
+        disks: each({ id: field(""), label: field("", required), size: schemaField(gigabytes, "") }, { keyOf: ({ id }) => id }),
+      };
+      const step = pipe(defineForm, withFields, withOutput, withSubmission(), withRowErrors);
+      const definition = step(({ machine }) => ({
+        fields,
+        defaultValues: machine,
+        onSubmit: async (values, { props, intent, reject, signal }) => {
+          const errors = await props.save(values, { ...intent, signal });
+          if (errors) reject(errors);
+        },
+      }));
+      export const mount = (props) => mountFields({
+        definition,
+        engine: quietSaves(latestWins(createSubmissionEngine), ({ auto }) => auto),
+        rows: fieldRows(),
+        timing: fieldTiming(),
+        features: (plan, form, update) => pipe(plan, journal(), connection(), history(form), rebase(form, update), baselineOnSubmit(form, update), autosave(form, () => form.submit({ auto: true }), 0)),
+      }, props);
+    `,
+    modules: [
+      ...fieldsetModules,
+      "define/field-rows.js",
+      "define/field-timing.js",
+      "define/output-submission.js",
+      "define/with-submission.js",
+      "features/autosave.js",
+      "features/baseline-on-submit.js",
+      "features/connection.js",
+      "features/feature.js",
+      "features/history.js",
+      "features/journal.js",
+      "features/rebase-plan.js",
+      "features/rebase.js",
+      "fields/array-rows.js",
+      "fields/baseline-rows.js",
+      "fields/rows.js",
+      "internal/restore-origin.js",
+      "submission/arguments.js",
+      "submission/latest-wins.js",
+      "submission/place-rows.js",
+      "submission/place.js",
+      "submission/quiet-saves.js",
+      "submission/rejected.js",
+      "submission/watch.js",
+      "validation/dependencies.js",
+      "validation/fieldset-timing.js",
+      "validation/timing.js",
+    ],
+    features: true,
+    deepEquality: true,
+    check: checkMachineEditor,
+  },
 ];
 
 const rows = [];
-for (const { name, over, source, modules, deepEquality, check } of fixtures) {
+for (const { name, over, source, modules, features = false, deepEquality, check } of fixtures) {
   const bundle = await bundleOf(source);
   // The whole list, so a feature, a 0.2 store or another engine can't slip in.
   assert.deepEqual(bundle.modules, modules.toSorted(), `${name}: retained modules`);
   // `equalValues` shares its module with helpers the state always needs, so
   // look for its Date comparison.
   assert.equal(bundle.code.includes(".getTime("), deepEquality, `${name}: equalValues`);
-  // `addFeature` shares its module with the plan. Nothing here adds a feature.
-  assert.ok(!bundle.code.includes("is already in this form"), `${name}: addFeature`);
+  // `addFeature` shares its module with the plan. Only the machine editor adds features.
+  assert.equal(bundle.code.includes("is already in this form"), features, `${name}: addFeature`);
   // Base64, because Bun 1.4.2 doesn't run a long percent-encoded data URL.
   await check(await import(`data:text/javascript;base64,${Buffer.from(bundle.code).toString("base64")}`));
   const brotli = brotliCompressSync(bundle.code).length;
@@ -243,8 +325,12 @@ whole-state subscriptions. The headless form adds definitions with props,
 lazy field handles, field subscriptions, submission and disposal. One fixture
 adds a field declaration whose check blocks an invalid submit, another adds
 withSubmission and another latestWins. The fieldset forms use mountFields with an array of rows, whose
-checks run on submit. They add withSubmission, then withRowErrors.
-Not included: row operations, blur validation, schemas, any feature and any framework or DOM code. These sizes are
+checks run on submit. They add withSubmission, then withRowErrors. The machine
+editor also has row operations, timed checks, a schema field written by hand,
+latestWins, quietSaves and the journal, connection, history, rebase,
+baselineOnSubmit and autosave features. Only that one has any of those, except
+latestWins.
+Not included: persist, bind, a schema library and any framework or DOM code. These sizes are
 not comparable with a complete 0.2 form or a native one.`);
 
 async function bundleOf(source) {
@@ -483,4 +569,61 @@ async function checkLatestWins({ define }) {
   assert.equal((await first).status, "cancelled");
   assert.deepEqual(await second, { status: "succeeded", intent: undefined, result: "Grace" });
   assert.equal(form.status.get().result, "Grace");
+}
+
+function disk(id, size) {
+  return { id, label: id, size };
+}
+
+async function checkMachineEditor({ mount }) {
+  const machine = { name: "web-1", network: { hostname: "web-1.local", address: "" }, disks: [disk("a", "10"), disk("b", "20")] };
+  const requests = [];
+  const { form, dispose } = mount({
+    machine,
+    save: (values, { auto, signal }) => new Promise((answer) => { requests.push({ values, auto, signal, answer }); }),
+  });
+  form.connection.connect();
+  const disks = form.rows("disks");
+  const [a, b] = disks.get().rows;
+
+  // An autosave, with an edit and a server copy that arrive during it.
+  disks.set(a, disk("a", "15"));
+  const flushed = form.autosave.flush();
+  await Promise.resolve();
+  assert.deepEqual(requests[0].values.disks, [disk("a", 15), disk("b", 20)]);
+  assert.equal(requests[0].auto, true);
+  assert.equal(form.history.undo(), true);
+  assert.equal(form.history.redo(), true);
+  const theirs = { ...machine, disks: [disk("a", "10"), disk("b", "25")] };
+  assert.deepEqual(form.rebase(theirs, ({ dirty }) => (dirty ? "keep" : "take")), { taken: [["disks", b.id, "size"]], kept: [["disks", a.id, "size"]] });
+  assert.deepEqual(form.get().values.disks, [disk("a", "15"), disk("b", "25")]);
+  assert.equal(form.history.undo(), false);
+  requests[0].answer();
+  assert.equal(await flushed, true);
+  assert.equal(form.autosave.unsaved(), true);
+  assert.equal(form.status.get().status, "idle");
+
+  // A visible submission with a refusal that follows its row, then one that succeeds.
+  const refused = form.submit({ auto: false });
+  await Promise.resolve();
+  disks.move(b, 0);
+  requests.at(-1).answer({ "disks.1.size": { message: "Too large" } });
+  assert.equal((await refused).status, "rejected");
+  assert.deepEqual(form.get().errors.disks, [{ message: "Too large", path: ["disks", 0, "size"] }]);
+  disks.set(b, disk("b", "none"));
+  assert.deepEqual(form.get().errors.disks, [{ message: "Enter a size", path: ["disks", 0, "size"] }]);
+  disks.set(b, disk("b", "5"));
+  const saved = form.submit({ auto: false });
+  await Promise.resolve();
+  requests.at(-1).answer();
+  assert.equal((await saved).status, "succeeded");
+  assert.deepEqual(form.get().dirty, {});
+  assert.equal(form.autosave.unsaved(), false);
+
+  disks.remove(a);
+  const last = form.autosave.flush();
+  await Promise.resolve();
+  dispose();
+  assert.equal(await last, false);
+  assert.equal(requests.at(-1).signal.aborted, true);
 }
