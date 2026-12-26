@@ -11,7 +11,10 @@ export interface Submission<Intent, Result> {
 
 type EngineHooks<Input, Output, Result, Intent, Errors, Placed> = SubmissionHooks<Input, Output, Intent, Errors, Result, Placed>;
 
-/** The engine's hooks except `execute`, which is the definition's `onSubmit`. */
+/**
+ * The engine's hooks except `execute`, which is the definition's `onSubmit`.
+ * With `place`, `onSubmit`'s context also has the attempt's `intent` and `reject`.
+ */
 export interface MountHooks<Input, Output, Result, Intent, Errors, Placed>
   extends Omit<EngineHooks<Input, Output, Result, Intent, Errors, Placed>, "execute" | "prepare"> {
   /** Validates the input and makes the output. Not a method, so its intent is checked strictly. */
@@ -98,10 +101,14 @@ export function mount<
   const { store, hooks } = options.createStore(resolved);
   const engine = options.engine<Input, Output, Intent, Errors, Settled, Placed>({
     ...hooks,
-    execute: (output, { input }) =>
+    execute: (output, context) => {
+      const base = { input: context.input, props: resolved.props };
+      // A wrapper, because an engine's `reject` may need its `this`.
+      const ctx = hooks.place ? { ...base, intent: context.intent, reject: (errors?: Errors) => context.reject(errors) } : base;
       // The engine awaits this. Without an onSubmit, `Result` is undefined.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      resolved.onSubmit?.(output, { input, props: resolved.props }) as Settled | Promise<Settled>,
+      return resolved.onSubmit?.(output, ctx) as Settled | Promise<Settled>;
+    },
   });
 
   let disposed = false;

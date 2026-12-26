@@ -74,10 +74,28 @@ const fixtures = [
     deepEquality: true,
     check: checkRule,
   },
+  {
+    name: "Headless form, submit arguments and placed errors",
+    over: "Headless form",
+    source: `
+      import { defineForm } from "../packages/core/dist/esm/define/definition.js";
+      import { mountForm } from "../packages/core/dist/esm/define/headless.js";
+      import { withSubmission } from "../packages/core/dist/esm/define/with-submission.js";
+      import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
+      const step = withSubmission();
+      export const define = (config) => {
+        const definition = step(defineForm)(config);
+        return (...props) => mountForm({ definition, engine: createSubmissionEngine }, ...props);
+      };
+    `,
+    modules: [...formModules, "define/extension.js", "define/with-submission.js", "submission/arguments.js", "submission/place.js"],
+    deepEquality: true,
+    check: checkSubmission,
+  },
 ];
 
 const rows = [];
-for (const { name, source, modules, deepEquality, check } of fixtures) {
+for (const { name, over, source, modules, deepEquality, check } of fixtures) {
   const bundle = await bundleOf(source);
   // The whole list, so a feature, a 0.2 store or another engine can't slip in.
   assert.deepEqual(bundle.modules, modules.toSorted(), `${name}: retained modules`);
@@ -88,7 +106,10 @@ for (const { name, source, modules, deepEquality, check } of fixtures) {
   assert.ok(!bundle.code.includes("is already in this form"), `${name}: addFeature`);
   // Base64, because Bun 1.4.2 doesn't run a long percent-encoded data URL.
   await check(await import(`data:text/javascript;base64,${Buffer.from(bundle.code).toString("base64")}`));
-  rows.push({ name, modules, minified: Buffer.byteLength(bundle.code), brotli: brotliCompressSync(bundle.code).length });
+  const brotli = brotliCompressSync(bundle.code).length;
+  // What it adds to the fixture it builds on, or to the one before it.
+  const base = over ? rows.find((row) => row.name === over) : rows.at(-1);
+  rows.push({ name, modules, minified: Buffer.byteLength(bundle.code), brotli, added: base && brotli - base.brotli });
 }
 
 const bytes = (size) => `${size.toLocaleString("en-US")} B`;
@@ -96,16 +117,17 @@ console.log(`Headless 0.3 sizes from built core, Vite ${version}. Nothing is ext
 
 | Fixture | Minified | Brotli | Added brotli |
 | --- | ---: | ---: | ---: |
-${rows.map(({ name, minified, brotli }, index) =>
-  `| ${name} | ${bytes(minified)} | ${bytes(brotli)} | ${index === 0 ? "" : bytes(brotli - rows[index - 1].brotli)} |`).join("\n")}
+${rows.map(({ name, minified, brotli, added }) =>
+  `| ${name} | ${bytes(minified)} | ${bytes(brotli)} | ${added === undefined ? "" : bytes(added)} |`).join("\n")}
 
 Retained modules
 ${rows.map(({ name, modules }) => `- ${name}: ${modules.join(", ")}`).join("\n")}
 
 Included: top-level fields, dirty, touched, errors, reset, transactions and
 whole-state subscriptions. The headless form adds definitions with props,
-lazy field handles, field subscriptions, submission and disposal. The last one
-adds a field declaration whose check blocks an invalid submit.
+lazy field handles, field subscriptions, submission and disposal. One fixture
+adds a field declaration whose check blocks an invalid submit. The last one adds
+withSubmission to the headless form.
 Not included: nested paths, arrays, async or blur validation, schemas, any feature and any framework or DOM code. These sizes are
 not comparable with a complete 0.2 form or a native one.`);
 
@@ -256,4 +278,23 @@ async function checkRule({ define }) {
   assert.equal((await form.submit()).status, "succeeded");
   assert.deepEqual(name.get().errors, []);
   assert.deepEqual(saves, ["Ada"]);
+}
+
+async function checkSubmission({ define }) {
+  const seen = [];
+  const mountForm = define(({ action }) => ({
+    defaultValues: { name: "Ada" },
+    submitDefaults: { action, notify: false },
+    onSubmit: (_values, { intent, reject }) => {
+      seen.push(intent, reject({ name: { message: "Taken" }, slug: { message: "Taken" } }));
+    },
+  }));
+  const { form } = mountForm({ action: "draft" });
+  const intent = { action: "draft", notify: true };
+  assert.deepEqual(await form.submit({ notify: true }), { status: "rejected", intent });
+  assert.deepEqual(seen, [intent, {
+    applied: ["name"],
+    unapplied: [{ name: "slug", reason: "unknown", errors: [{ message: "Taken" }] }],
+  }]);
+  assert.deepEqual(form.field("name").get().errors, [{ message: "Taken" }]);
 }

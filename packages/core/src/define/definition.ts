@@ -18,17 +18,17 @@ export interface SubmitContext<Input, Props> {
   readonly props: Props;
 }
 
-/** What a form is made from. */
-export interface DefinitionConfig<Input, Output, Props, Result> {
+/** What a form is made from. A step can give `onSubmit` a larger `Context`. */
+export interface DefinitionConfig<Input, Output, Props, Result, Context = SubmitContext<Input, Props>> {
   /** The starting values. The form's input type is inferred from them. */
   readonly defaultValues: Input;
   /** Handles a submit. The form's result type is what this returns, awaited. */
-  readonly onSubmit?: (values: Output, ctx: SubmitContext<Input, Props>) => Result;
+  readonly onSubmit?: (values: Output, ctx: Context) => Result;
 }
 
 /** One instance's config, with the props it came from. */
-export interface ResolvedDefinition<Input, Output, Props, Result>
-  extends DefinitionConfig<Input, Output, Props, Result> {
+export interface ResolvedDefinition<Input, Output, Props, Result, Context = SubmitContext<Input, Props>>
+  extends DefinitionConfig<Input, Output, Props, Result, Context> {
   readonly props: Props;
 }
 

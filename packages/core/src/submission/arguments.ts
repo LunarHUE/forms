@@ -1,7 +1,7 @@
 type Intersection<T> = (T extends unknown ? (value: T) => void : never) extends (value: infer All) => void ? All : never;
 
 /** Is never for a union of object types, whose members a partial override could mix. */
-type SingleShape<Args> = [Args] extends [Intersection<Args>] ? unknown : never;
+export type SingleShape<Args> = [Args] extends [Intersection<Args>] ? unknown : never;
 
 /**
  * Makes the function that turns one submit call's arguments into the engine's

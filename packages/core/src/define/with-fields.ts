@@ -1,5 +1,5 @@
 import { fieldsetDefaults, type DefaultsArgs, type Fieldset, type FieldsetInput } from "../fields/fieldset.js";
-import type { DefinitionConfig, defineForm } from "./definition.js";
+import type { DefinitionConfig, defineForm, SubmitContext } from "./definition.js";
 import {
   configOption,
   type AnyDefine,
@@ -21,9 +21,16 @@ type FieldsDefaults<F extends Fieldset> = [] extends DefaultsArgs<F>
   : { readonly defaultValues: DefaultsArgs<F>[0] };
 
 /** A config whose input type comes from `fields`, not from `defaultValues`. */
-export type FieldsConfig<Options extends ConfigOption, F extends Fieldset, Props, Result, Output = FieldsetInput<F>> = {
+export type FieldsConfig<
+  Options extends ConfigOption,
+  F extends Fieldset,
+  Props,
+  Result,
+  Output = FieldsetInput<F>,
+  Context = SubmitContext<FieldsetInput<F>, Props>,
+> = {
   readonly fields: F;
-} & Pick<DefinitionConfig<FieldsetInput<F>, Output, Props, Result>, "onSubmit"> &
+} & Pick<DefinitionConfig<FieldsetInput<F>, Output, Props, Result, Context>, "onSubmit"> &
   FieldsDefaults<NoInfer<F>> &
   OptionsFor<Options, FieldsetInput<F>, Output, Props, Result>;
 
