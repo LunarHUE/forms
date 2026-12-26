@@ -37,7 +37,7 @@ export interface FormStateSnapshot<V, E = FormError> {
  * writes one commit that a throw rolls back whole. A write, or an outermost
  * `run`, that leaves the contents as they were wakes nobody.
  */
-export interface FormState<V, E = FormError> extends Pick<TransactionState<FormStateSnapshot<V, E>>, "get" | "run" | "subscribe"> {
+export interface FormState<V, E = FormError> extends Pick<TransactionState<FormStateSnapshot<V, E>>, "get" | "run" | "subscribe" | "beforeWrite"> {
   /**
    * Replaces one field's value. A user edit, the default, also clears the
    * field's user errors. Does nothing when the value is the same by `Object.is`.
@@ -118,6 +118,7 @@ export function createFormState<V extends object, E = FormError>(
     update,
     get: state.get,
     subscribe: state.subscribe,
+    beforeWrite: state.beforeWrite,
     run: <T>(fn: () => T): T =>
       state.run(() => {
         const before = state.get();
