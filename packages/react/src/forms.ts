@@ -517,7 +517,8 @@ export const useForm: {
    * form's values stay.
    */
   <V extends object, Props, Result>(
-    definition: DefinedForm<V, V, Props, Result>,
+    // `Result` comes only from `resolve`, as above. `unknown` keeps the check of the other types in `~types`.
+    definition: DefinedForm<V, V, Props, unknown> & Pick<DefinedForm<V, V, Props, Result>, "resolve">,
     ...props: ResolveArgs<NoInfer<Props>>
   ): HeadlessForm<V, Awaited<Result>>;
   // Last, so that `ReturnType<typeof useForm>` and the like still read this one.

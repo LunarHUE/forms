@@ -12,6 +12,7 @@ import {
   withFields,
   withRows,
   type ConfigOption,
+  type DefinedForm,
   type FieldState,
   type HeadlessForm,
   type InputOf,
@@ -24,6 +25,10 @@ import {
 
 interface Label extends ConfigOption {
   readonly label: (values: this["~form"]["input"]) => string;
+}
+
+interface Audit extends ConfigOption {
+  readonly audit: (result: this["~form"]["result"]) => void;
 }
 
 it("infers definitions through the adapter's entry", () => {
@@ -93,6 +98,82 @@ it("mounts custom definitions, with optional props or none", () => {
     useForm(plain, { id: 1 });
     // @ts-expect-error a form's values are an object
     useForm(define({ defaultValues: "" }));
+  };
+  expectTypeOf(useMounted).toBeFunction();
+});
+
+it("mounts a fields definition with an async onSubmit", () => {
+  const contact = withFields(define)({
+    fields: { name: field(""), age: field(36) },
+    onSubmit: async (values) => values.name.length,
+  });
+  const invite = withFields(define)((props: { name: string }) => ({
+    fields: { name: field(""), age: field(36) },
+    defaultValues: { name: props.name },
+    onSubmit: async (values, ctx) => ({ id: values.age, from: ctx.props.name }),
+  }));
+  const either = withFields(define)({
+    fields: { name: field("") },
+    onSubmit: (values) => (values.name ? Promise.resolve(1) : "none"),
+  });
+  const useMounted = () => {
+    const form = useForm(contact);
+    expectTypeOf(form).toEqualTypeOf<HeadlessForm<{ name: string; age: number }, number>>();
+    expectTypeOf(form).not.toHaveProperty("rows");
+    form.field("age").setValue(37);
+    // @ts-expect-error age is a number
+    form.field("age").setValue("37");
+    // @ts-expect-error there is no such field
+    form.field("email");
+    // @ts-expect-error this form takes no props
+    useForm(contact, { name: "Ada" });
+    expectTypeOf(useForm(invite, { name: "Ada" })).toEqualTypeOf<
+      HeadlessForm<{ name: string; age: number }, { id: number; from: string }>
+    >();
+    // @ts-expect-error props are required
+    useForm(invite);
+    // @ts-expect-error name is a string
+    useForm(invite, { name: 1 });
+    // @ts-expect-error there is no such prop
+    useForm(invite, { name: "Ada", id: 1 });
+    expectTypeOf(useForm(either)).toEqualTypeOf<HeadlessForm<{ name: string }, number | "none">>();
+  };
+  expectTypeOf(useMounted).toBeFunction();
+});
+
+it("refuses a definition whose output isn't its input", () => {
+  const widened: DefinedForm<{ name: string }, { name?: string }, undefined, Promise<number>> = {
+    resolve: () => ({ defaultValues: { name: "" }, props: undefined }),
+  };
+  const useMounted = () => {
+    // @ts-expect-error the output's name is optional
+    useForm(widened);
+  };
+  expectTypeOf(useMounted).toBeFunction();
+});
+
+it("mounts custom options with an async onSubmit", () => {
+  const defineAudited = configOption<Audit>("audit")(configOption<Label>("label")(define));
+  const plain = defineAudited({
+    defaultValues: { name: "" },
+    onSubmit: async (values) => values.name.length,
+    label: (values) => values.name,
+    audit: (result) => expectTypeOf(result).toEqualTypeOf<number>(),
+  });
+  const fields = withFields(defineAudited)((props: { id: number } | undefined) => ({
+    fields: { name: field("") },
+    label: (values) => values.name,
+    onSubmit: async () => props?.id,
+    audit: (result) => expectTypeOf(result).toEqualTypeOf<number | undefined>(),
+  }));
+  const useMounted = () => {
+    expectTypeOf(useForm(plain)).toEqualTypeOf<HeadlessForm<{ name: string }, number>>();
+    expectTypeOf(useForm(fields)).toEqualTypeOf<HeadlessForm<{ name: string }, number | undefined>>();
+    useForm(fields, { id: 1 });
+    // @ts-expect-error id is a number
+    useForm(fields, { id: "1" });
+    // @ts-expect-error a form's values are an object
+    useForm(configOption<Label>("label")(define)({ defaultValues: "", label: () => "", onSubmit: async () => 1 }));
   };
   expectTypeOf(useMounted).toBeFunction();
 });
