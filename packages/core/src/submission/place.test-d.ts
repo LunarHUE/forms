@@ -51,13 +51,13 @@ it("types `reject` through the engine", () => {
     publish() {},
     prepare: (_signal, _intent: undefined) => ({ input, output: input.tags.length }),
     place: (submitted: Values, errors: SubmittedErrors<Values, ApiError>) => placeErrors(form, submitted, errors),
-    execute(count, { reject }) {
+    execute(count, context) {
       expectTypeOf(count).toEqualTypeOf<number>();
-      expectTypeOf(reject({ email: { code: 409 } })).toEqualTypeOf<ErrorPlacement<Values, ApiError> | undefined>();
+      expectTypeOf(context.reject({ email: { code: 409 } })).toEqualTypeOf<ErrorPlacement<Values, ApiError> | undefined>();
       // @ts-expect-error The form has no such field.
-      reject({ emial: { code: 409 } });
+      context.reject({ emial: { code: 409 } });
       return "saved";
     },
   });
-  expectTypeOf(engine.submit).returns.resolves.toEqualTypeOf<Settlement<undefined, string>>();
+  expectTypeOf<typeof engine.submit>().returns.resolves.toEqualTypeOf<Settlement<undefined, string>>();
 });

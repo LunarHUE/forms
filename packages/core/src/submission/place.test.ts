@@ -29,16 +29,18 @@ function make() {
       const { values } = form.get();
       return { input: values, output: Number(values.age) };
     },
-    execute: (output, { reject }) => new Promise((respond) => void requests.push({ output, reject, respond })),
+    execute: (output, context) => new Promise((respond) => {
+      requests.push({ output, reject: (errors) => context.reject(errors), respond });
+    }),
     place: (input, errors) => placeErrors(form, input, errors),
   });
   return {
     form,
     statuses,
     commits,
-    submit: engine.submit,
+    submit: (intent: string) => engine.submit(intent),
     // What a mounted form does on dispose.
-    dispose: engine.cancel,
+    dispose: () => engine.cancel(),
     // In the order of a mounted form's reset, so listeners run after both.
     reset: () =>
       form.run(() => {
@@ -46,7 +48,7 @@ function make() {
         engine.cancel();
       }),
     /** Submits and waits for the handler to be called. */
-    async start(intent = "save") {
+    async start(this: void, intent = "save") {
       const promise = engine.submit(intent);
       await Promise.resolve();
       const request = requests[requests.length - 1];
