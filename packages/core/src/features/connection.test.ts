@@ -51,7 +51,7 @@ const history = feature({
 });
 
 /** A feature with one resource, which logs `+name` and `-name`. */
-const logged = <const Name extends string>(name: Name, log: string[]) => (plan: FeaturePlan<Form, { readonly connection: Connection }>) =>
+const logged = (name: string, log: string[]) => (plan: FeaturePlan<Form, { readonly connection: Connection }>) =>
   pipe(plan, feature({
     name: "resource",
     requires: ["connection"],
