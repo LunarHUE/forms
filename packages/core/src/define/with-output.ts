@@ -8,6 +8,7 @@ import { validateFieldset, type CheckSiblings, type FieldsetIssue, type Fieldset
 import type { DefinitionTypes, ResolveArgs, ResolvedDefinition } from "./definition.js";
 import type { ConfigOption, OptionsFor } from "./extension.js";
 import { mountForm, type MountedForm, type ValidateContext } from "./headless.js";
+import type { FieldRowsSource, RowsForm } from "./field-rows.js";
 import type { FieldsConfig, FieldsDefine, FieldsOption } from "./with-fields.js";
 
 /** An error of a form from `mountFields`. */
@@ -76,6 +77,16 @@ export function withOutput<Options extends ConfigOption>(define: FieldsDefine<Op
 export interface MountFieldsOptions<F extends Fieldset, Props, Result> {
   readonly definition: Pick<OutputDefinition<ConfigOption, F, Props, Result>, "resolve">;
   readonly engine: SubmissionEngine;
+  /**
+   * Pass `fieldRows()` to give the form `rows`, which tracks each top-level
+   * `each` field. Has no default, so a form without it doesn't ship that code.
+   */
+  readonly rows?: FieldRowsSource | undefined;
+}
+
+/** `mountFields` options for a form with `rows`. */
+export interface MountFieldRowsOptions<F extends Fieldset, Props, Result> extends MountFieldsOptions<F, Props, Result> {
+  readonly rows: FieldRowsSource;
 }
 
 const toError = (found: FieldsetIssue): FieldsetError =>
@@ -180,19 +191,32 @@ function checkOutput<F extends Fieldset>(
  *
  * A check or schema that throws settles it as `failed` with what it threw, the
  * first one in declaration order. The form then keeps the issues it had.
+ *
+ * With `rows: fieldRows()` the form also has `rows`, for its `each` fields.
  */
 export function mountFields<F extends Fieldset, Props, Result>(
-  { definition, engine }: MountFieldsOptions<F, Props, Result>,
+  options: MountFieldRowsOptions<F, Props, Result>,
+  ...props: ResolveArgs<Props>
+): RowsForm<F, Result>;
+export function mountFields<F extends Fieldset, Props, Result>(
+  options: MountFieldsOptions<F, Props, Result>,
+  ...props: ResolveArgs<Props>
+): MountedForm<FieldsetInput<F>, Result, FieldsetError>;
+export function mountFields<F extends Fieldset, Props, Result>(
+  { definition, engine, rows }: MountFieldsOptions<F, Props, Result>,
   ...props: ResolveArgs<Props>
 ): MountedForm<FieldsetInput<F>, Result, FieldsetError> {
   // Resolved here and not by `mountForm`, because the checks need this instance's fields.
   const resolved = definition.resolve(...props);
-  return mountForm(
+  const connection = rows?.<F>(resolved.fields);
+  const mounted: MountedForm<FieldsetInput<F>, Result, FieldsetError> = mountForm(
     {
       definition: { resolve: () => resolved },
       engine,
       validate: (form, context) => checkOutput(form, resolved.fields, context),
+      wrapState: connection?.wrapState,
     },
     ...props,
   );
+  return connection ? connection.extend(mounted) : mounted;
 }
