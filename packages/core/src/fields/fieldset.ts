@@ -68,20 +68,19 @@ export type DefaultsArgs<T> = [MissingDefault<T>] extends [never]
   ? [defaults?: FieldsetDefaults<T>]
   : [defaults: FieldsetDefaults<T>];
 
-const isRecord = (value: unknown): value is object => typeof value === "object" && value !== null && isPlainObject(value);
 const isField = (node: object): node is Field<unknown> => own(node, "~field") === true;
 
 function resolve(fieldset: unknown, defaults: unknown, path: readonly string[]): object {
   const name = path.length > 0 ? `"${path.join(".")}"` : "The fieldset";
-  if (!isRecord(fieldset)) throw new Error(`${name} must be a field or a plain object of fields.`);
-  if (!isRecord(defaults)) throw new Error(`${name} needs a plain object of defaults.`);
+  if (!isPlainObject(fieldset)) throw new Error(`${name} must be a field or a plain object of fields.`);
+  if (!isPlainObject(defaults)) throw new Error(`${name} needs a plain object of defaults.`);
   // `fromEntries` defines each key, so a field named `__proto__` can't change the prototype.
   return Object.fromEntries(
     Object.entries(fieldset).map(([key, node]) => {
       const at = [...path, key];
       const supplied = hasOwn(defaults, key);
       const value = own(defaults, key);
-      if (!isRecord(node) || !isField(node)) return [key, resolve(node, supplied ? value : {}, at)];
+      if (!isPlainObject(node) || !isField(node)) return [key, resolve(node, supplied ? value : {}, at)];
       if (supplied) return [key, value];
       const createDefault = own(node, "createDefault");
       if (typeof createDefault === "function") return [key, createDefault()];

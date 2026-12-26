@@ -58,8 +58,6 @@ function copyOf(container: object): object {
   return copy;
 }
 
-const isObject = (value: unknown): value is object => typeof value === "object" && value !== null && isPlainObject(value);
-
 /**
  * Plans how to move a form's baseline to `incoming` without losing edits. It
  * asks `resolve` once for each place where the current value differs from the
@@ -92,9 +90,9 @@ export function planRebase<V>(input: RebaseInput<V>, resolve: (conflict: RebaseC
       return copy ?? container;
     };
 
-    if (isObject(value) && isObject(incoming)) {
+    if (isPlainObject(value) && isPlainObject(incoming)) {
       const keys = Object.keys({ ...value, ...incoming });
-      return visitChildren(value, isObject(baseline) ? baseline : {}, incoming, keys.map((key) => [key, key]));
+      return visitChildren(value, isPlainObject(baseline) ? baseline : {}, incoming, keys.map((key) => [key, key]));
     }
     if (Array.isArray(value) && Array.isArray(incoming) && Array.isArray(baseline)) {
       const rows = rowsAt?.(path);
