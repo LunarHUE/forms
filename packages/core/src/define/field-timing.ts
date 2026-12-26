@@ -1,6 +1,6 @@
 import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
 import type { StateHandle } from "../internal/field-handle.js";
-import type { FormKey, FormState } from "../internal/form-state.js";
+import type { CheckMark, FormKey, FormState } from "../internal/form-state.js";
 import type { CheckSiblings } from "../validation/fieldset.js";
 import { createFieldsetTiming, type FieldsetTiming, type FieldsetTimingOptions } from "../validation/fieldset-timing.js";
 import { markChecked } from "../validation/timing.js";
@@ -60,6 +60,9 @@ export type FieldTimingSource = <F extends Fieldset>(fields: F) => FieldTimingCo
  * A submit runs each check once itself. If a field is checked again while the
  * submit validates, the newer check decides its errors. Until that one
  * settles, the field shows the submit's errors that the edit didn't make stale.
+ * A check that was pending when the submit started still writes until the
+ * submit does. If the submit is cancelled or a check in it throws, it writes
+ * nothing, and the pending check goes on.
  *
  * What a check throws goes to `onFailure` after an edit or blur, and into the
  * settlement after a submit. `onFailure` is shared by every form mounted with
@@ -99,13 +102,18 @@ export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource 
         };
       },
       startSubmit() {
-        const mark = {};
-        markChecked(state, Object.keys(fields), mark);
+        const marks = new Map<string, CheckMark>();
+        for (const key of Object.keys(fields)) {
+          const latest = state.aside.current?.get(key);
+          // The mark of a submit that wrote nothing is still there, over the check that it found.
+          marks.set(key, { older: latest?.older ?? latest });
+        }
+        state.aside.current = marks;
         return () => {
           // A field without a mark had a newer check that settled, or a reset.
           const keys = Object.keys(fields).filter((key) => state.aside.current?.get(key));
           // A newer check that is still pending keeps its own mark, and writes last.
-          markChecked(state, keys.filter((key) => state.aside.current?.get(key) === mark));
+          markChecked(state, keys.filter((key) => state.aside.current?.get(key) === marks.get(key)));
           return keys;
         };
       },
