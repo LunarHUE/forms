@@ -4,11 +4,13 @@ import { field, validate } from "../fields/field.js";
 import type { Row } from "../fields/rows.js";
 import { schemaField } from "../fields/schema.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
+import { createSubmissionEngine, type SubmissionEngine } from "../submission/engine.js";
 import type { FieldsetTimingOptions } from "../validation/fieldset-timing.js";
 import { type AsyncCheckContext, validateAsync } from "../validation/validate-async.js";
 import { define } from "./define.js";
 import { fieldTiming } from "./field-timing.js";
 import type { HeadlessForm } from "./headless.js";
+import { withEngine } from "./with-engine.js";
 import { withFields } from "./with-fields.js";
 import { withRows } from "./with-rows.js";
 import { withTimedValidation } from "./with-validation.js";
@@ -18,6 +20,18 @@ interface Call {
   readonly value: string;
   readonly signal: AsyncCheckContext["signal"];
   readonly answer: (message?: string) => void;
+}
+
+/** An asynchronous check, and its calls for the test to answer. */
+function server() {
+  const calls: Call[] = [];
+  const ask = validateAsync(
+    (value: string, { signal }) =>
+      new Promise<{ message: string } | undefined>((resolve) => {
+        calls.push({ value, signal, answer: (message) => { resolve(message ? { message } : undefined); } });
+      }),
+  );
+  return { calls, ask };
 }
 
 const required = validate((value: string) => (value ? undefined : { message: "Required" }));
@@ -40,13 +54,7 @@ function at(rows: { get(this: void): { readonly rows: readonly Row[] } }, index:
 }
 
 function mount(options?: FieldsetTimingOptions, tasks = [task("a", "A", note("n1", "ok")), task("b", "B")]) {
-  const calls: Call[] = [];
-  const ask = validateAsync(
-    (value: string, { signal }) =>
-      new Promise<{ message: string } | undefined>((resolve) => {
-        calls.push({ value, signal, answer: (message) => { resolve(message ? { message } : undefined); } });
-      }),
-  );
+  const { calls, ask } = server();
   const fields = {
     title: field("", required),
     code: field("", ask),
@@ -69,6 +77,21 @@ function mount(options?: FieldsetTimingOptions, tasks = [task("a", "A", note("n1
     await vi.advanceTimersByTimeAsync(0);
   };
   return { instance, form, calls, settle, onSubmit };
+}
+
+/** A definition of rows whose text is checked asynchronously. */
+function slowTeam(engine: SubmissionEngine = createSubmissionEngine) {
+  const { calls, ask } = server();
+  const team = withTimedValidation(fieldTiming({ on: "input" }))(withRows(withFields(withEngine(engine))))({
+    fields: { slow: each({ id: field(""), text: field("", ask) }, byId) },
+    defaultValues: { slow: [note("x", ""), note("y", "")] },
+  });
+  /** Refuses every text that isn't empty. */
+  const refuse = async () => {
+    for (const { value, answer } of calls) answer(value && "Taken");
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  return { calls, team, refuse };
 }
 
 const messages = (handle: { get(this: void): { readonly errors: readonly { readonly message: string }[] } }) => handle.get().errors.map(({ message }) => message);
@@ -336,5 +359,67 @@ describe("a disconnect of a form with a timing", () => {
     expect(type(short, "")).toEqual(["Over 1"]);
     short.connect();
     expect(type(short, "a")).toEqual([]);
+  });
+
+  it("keeps the rows, pending checks and dispose of two forms of one definition apart", async () => {
+    const { calls, team, refuse } = slowTeam();
+    const [first, second] = [team["~mount"](), team["~mount"]()];
+    const [a, b] = [first.form.rows("slow"), second.form.rows("slow")];
+    const [ax, bx] = [at(a, 0), at(b, 0)];
+    const pending = () => [first, second].map(({ form }) => form.field("slow").pending.get());
+    // Only the second form's row moves.
+    b.move(bx, 1);
+    a.field(ax, "text").setValue("a");
+    b.field(bx, "text").setValue("b");
+    expect(pending()).toEqual([true, true]);
+    first.disconnect();
+    expect([pending(), live(calls)]).toEqual([[false, true], ["", "b"]]);
+    await refuse();
+    expect(a.field(ax, "text").get().errors).toEqual([]);
+    expect(b.field(bx, "text").get().errors).toEqual([{ message: "Taken", path: ["slow", 1, "text"] }]);
+    first.connect();
+    second.dispose();
+    a.field(ax, "text").setValue("aa");
+    b.field(bx, "text").setValue("bb");
+    expect(pending()).toEqual([true, false]);
+    await refuse();
+    expect(a.field(ax, "text").get().errors).toEqual([{ message: "Taken", path: ["slow", 0, "text"] }]);
+  });
+
+  it("connects each form to its own checks when the engine makes another form of the definition", async () => {
+    let nested: (() => void) | undefined;
+    const { team, refuse } = slowTeam((hooks) => {
+      const make = nested;
+      nested = undefined;
+      make?.();
+      return createSubmissionEngine(hooks);
+    });
+    const made: ReturnType<(typeof team)["~mount"]>[] = [];
+    nested = () => {
+      made.push(team["~mount"]());
+      // This makes checks that no form has.
+      team.resolve();
+    };
+    const outer = team["~mount"]();
+    const [inner] = made;
+    if (!inner) throw new Error("The engine made no form.");
+    const [a, b] = [outer.form.rows("slow"), inner.form.rows("slow")];
+    const [ax, bx] = [at(a, 0), at(b, 0)];
+    const pending = () => [outer, inner].map(({ form }) => form.field("slow").pending.get());
+    b.move(bx, 1);
+    a.field(ax, "text").setValue("a");
+    b.field(bx, "text").setValue("b");
+    await refuse();
+    expect(a.field(ax, "text").get().errors).toEqual([{ message: "Taken", path: ["slow", 0, "text"] }]);
+    expect(b.field(bx, "text").get().errors).toEqual([{ message: "Taken", path: ["slow", 1, "text"] }]);
+
+    a.field(ax, "text").setValue("aa");
+    b.field(bx, "text").setValue("bb");
+    outer.disconnect();
+    expect(pending()).toEqual([false, true]);
+    outer.connect();
+    a.field(ax, "text").setValue("aaa");
+    inner.dispose();
+    expect(pending()).toEqual([true, false]);
   });
 });

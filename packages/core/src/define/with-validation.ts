@@ -40,9 +40,8 @@ export type TimedDefine<Options extends ConfigOption> = <F extends Fieldset, Pro
 type Values = Record<string, unknown>;
 type RowsOf = (this: void, key: string) => TrackedRows | undefined;
 
-/** The checks of one form. */
+/** What a mounted form connects to its checks. */
 interface FormValidation {
-  readonly hooks: ValidationHooks<Values>["~validation"];
   /** Gives it the form's `rows`, which are made after the form that has the checks. */
   readonly setRows: (rows: RowsOf) => void;
   /** Only with a timing. */
@@ -50,6 +49,9 @@ interface FormValidation {
 }
 
 type FormTiming = Pick<FieldTimingConnection<Fieldset>, "pause">;
+
+/** By the form's `get`, since a definition may make another form while it still makes one. */
+const validations = new WeakMap<object, FormValidation>();
 
 /** The error at a place, with `rest` after the place's own path. */
 function placed(error: FormError, place: Place, now: NonNullable<ReturnType<Place>>, rest: readonly PropertyKey[]): FieldsetError {
@@ -86,7 +88,7 @@ function findPlace(rows: TrackedRows, array: () => Pick<NonNullable<ReturnType<P
 }
 
 /** Checks the fields on every submit and when `timing` says, and keeps the issues on their rows between checks. */
-function validation(fields: Fieldset, timing: FieldTimingSource | undefined): FormValidation {
+function validation(fields: Fieldset, timing: FieldTimingSource | undefined): ValidationHooks<Values>["~validation"] {
   let rowsOf: RowsOf | undefined;
   const placeOnRow = (error: FieldsetError): FieldsetError => {
     const { path = [] } = error;
@@ -125,19 +127,19 @@ function validation(fields: Fieldset, timing: FieldTimingSource | undefined): Fo
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const timed = timing?.(fields as Record<string, Field<unknown>>, placeOnRow);
   return {
-    hooks: {
+    wrapState(state) {
+      validations.set(state.get, { setRows: (rows) => { rowsOf = rows; }, timed });
+      const followed = follow(state);
       // The checks run after the issues moved with their rows.
-      wrapState: timed ? (state) => timed.wrapState(follow(state)) : follow,
-      check: checkWith<Values, Values>((form, context) =>
-        // The values come from `fields`, and the define function's type checked them.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        checkOutput(form as Pick<FormState<FieldsetInput<Fieldset>>, "get" | "run" | "update">, fields, context as never, timed?.startSubmit, placeOnRow),
-      ),
-      // The instance disposes the plain form itself, and `connectTiming` the timing.
-      ...(timed && { finish: (form) => timed.extend({ form, dispose() {} }).form }),
+      return timed ? timed.wrapState(followed) : followed;
     },
-    setRows: (rows) => { rowsOf = rows; },
-    timed,
+    check: checkWith<Values, Values>((form, context) =>
+      // The values come from `fields`, and the define function's type checked them.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      checkOutput(form as Pick<FormState<FieldsetInput<Fieldset>>, "get" | "run" | "update">, fields, context as never, timed?.startSubmit, placeOnRow),
+    ),
+    // The instance disposes the plain form itself, and `connectTiming` the timing.
+    ...(timed && { finish: (form) => timed.extend({ form, dispose() {} }).form }),
   };
 }
 
@@ -219,25 +221,23 @@ function validated<Options extends ConfigOption>(
   return <F extends Fieldset, Props, Result>(
     config: OutputConfig<Options, F, Props, Result> | ((props: Props) => OutputConfig<Options, F, Props, Result>),
   ): ValidatedDefinition<Options, F, Props, Result> => {
-    let made: FormValidation;
     const definition = define<F, Props, Result>((props: Props) => {
       // The steps before this one pass `onSubmit` and the other options on without calling them.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
       const resolved = (typeof config === "function" ? config(props) : config) as unknown as FieldsConfig<Options, F, Props, Result>;
       // `define` copies every config key to the instance, and mounts with this one.
-      made = validation(resolved.fields, timing);
-      return { ...resolved, "~validation": made.hooks };
+      return { ...resolved, "~validation": validation(resolved.fields, timing) };
     });
     const extended = {
       ...definition,
       "~mount": (...props) => {
         const instance = definition["~mount"](...props);
-        // Mounting just resolved the config, so this is the instance's own.
-        const { setRows, timed } = made;
-        // `withRows` made these from its tracked rows.
+        // `withRows` made the form from a headless one and from its tracked rows.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        setRows(instance.form.rows as unknown as RowsOf);
-        return connect(instance, timed);
+        const { get, rows } = instance.form as unknown as { readonly get: object; readonly rows: RowsOf };
+        const made = validations.get(get);
+        made?.setRows(rows);
+        return connect(instance, made?.timed);
       },
     } satisfies RowsDefinition<Options, F, Props, Result>;
     // As above, only the types of `onSubmit` and the options change.
