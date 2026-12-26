@@ -3,8 +3,10 @@ import { mountForm } from "./define/headless.js";
 import {
   configOption,
   define,
+  each,
   field,
   withFields,
+  withRows,
   type ConfigOption,
   type DefinedForm,
   type Field,
@@ -12,6 +14,10 @@ import {
   type OutputOf,
   type PropsOf,
   type ResultOf,
+  type KeyedRows,
+  type Row,
+  type RowsDefine,
+  type RowFieldHandle,
 } from "./index.js";
 import type { SubmissionEngine } from "./submission/engine.js";
 
@@ -153,5 +159,45 @@ describe("configOption", () => {
     withAudit(define)({ defaultValues: { name: "" } });
     // @ts-expect-error audit is a function
     withAudit(define)({ defaultValues: { name: "" }, audit: "yes" });
+  });
+});
+
+describe("withRows", () => {
+  const defineRows = withRows(withFields(withAudit(define)));
+  const members = each({ id: field(""), age: field(36) }, { keyOf: ({ id }) => id });
+
+  it("types the rows by the form's fields and keeps custom options", () => {
+    const team = defineRows((props: { title: string }) => ({
+      fields: { title: field(""), members },
+      defaultValues: { title: props.title },
+      onSubmit: (values) => values.members.length,
+      audit: (result) => expectTypeOf(result).toEqualTypeOf<number>(),
+    }));
+    expectTypeOf<InputOf<typeof team>>().toEqualTypeOf<{ title: string; members: { id: string; age: number }[] }>();
+    expectTypeOf<ResultOf<typeof team>>().toEqualTypeOf<number>();
+    const useRow = (row: Row) => {
+      const { rows } = team["~mount"]({ title: "Lab" }).form;
+      expectTypeOf(rows("members")).toEqualTypeOf<KeyedRows<{ id: string; age: number }>>();
+      expectTypeOf(rows("members").field(row, "age")).toEqualTypeOf<RowFieldHandle<number>>();
+      // @ts-expect-error title has no rows
+      rows("title");
+      // @ts-expect-error a row has no email
+      rows("members").field(row, "email");
+      // @ts-expect-error age is a number
+      rows("members").field(row, "age").setValue("36");
+      // @ts-expect-error a row needs an age
+      rows("members").insert(0, { id: "a" });
+    };
+    expectTypeOf(useRow).toBeFunction();
+  });
+
+  it("needs a define function with fields, and comes last", () => {
+    // @ts-expect-error define takes no fields
+    withRows(define);
+    // @ts-expect-error fields is required
+    withRows(withFields(define))({ defaultValues: { name: "" } });
+    // @ts-expect-error another option can't follow it
+    withAudit(withRows(withFields(define)));
+    expectTypeOf(defineRows).toExtend<RowsDefine<Audit>>();
   });
 });
