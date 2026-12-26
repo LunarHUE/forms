@@ -36,8 +36,12 @@ export interface FormStateSnapshot<V, E = FormError> {
  * The state of one form. Each write is one commit, and `run` makes several
  * writes one commit that a throw rolls back whole. A write, or an outermost
  * `run`, that leaves the contents as they were wakes nobody.
+ *
+ * `aside` holds the fields that had their first check, for
+ * `createValidationTiming`, which alone adds to it. The form keeps it because
+ * only the form sees every `reset`, which clears it, and every `run`.
  */
-export interface FormState<V, E = FormError> extends Pick<TransactionState<FormStateSnapshot<V, E>>, "get" | "run" | "subscribe" | "beforeWrite"> {
+export interface FormState<V, E = FormError> extends Pick<TransactionState<FormStateSnapshot<V, E>, ReadonlySet<string>>, "get" | "run" | "subscribe" | "beforeWrite" | "aside"> {
   /**
    * Replaces one field's value. A user edit, the default, also clears the
    * field's user errors. Does nothing when the value is the same by `Object.is`.
@@ -107,7 +111,7 @@ export function createFormState<V extends object, E = FormError>(
   initial: V,
   equals: (value: unknown, baseline: unknown) => boolean,
 ): FormState<V, E> {
-  const state = createTransactionState(pristine(initial));
+  const state = createTransactionState<Loose, ReadonlySet<string>>(pristine(initial));
 
   const update = (change: Partial<Loose>) => {
     const old = state.get();
@@ -116,6 +120,7 @@ export function createFormState<V extends object, E = FormError>(
 
   const form = {
     update,
+    aside: state.aside,
     get: state.get,
     subscribe: state.subscribe,
     beforeWrite: state.beforeWrite,
@@ -145,7 +150,11 @@ export function createFormState<V extends object, E = FormError>(
       update({ errors: putList(errors, key, [...listAt(issues, key), ...user]) });
     },
     reset(options?: FormResetOptions<V>) {
-      update(pristine(options?.values ?? (options?.to === "initial" ? initial : state.get().baseline)));
+      // One transaction, so a refused reset keeps both and listeners see both reset.
+      state.run(() => {
+        state.aside.current = undefined;
+        update(pristine(options?.values ?? (options?.to === "initial" ? initial : state.get().baseline)));
+      });
     },
   };
   // The members are keyed by plain strings inside. The interface ties each key to its value type.

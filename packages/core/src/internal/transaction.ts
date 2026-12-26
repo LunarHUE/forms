@@ -5,7 +5,7 @@ interface Subscription<S> {
 }
 
 /** One immutable state value with synchronous transactions. `S` is replaced, never mutated. */
-export interface TransactionState<S> {
+export interface TransactionState<S, A = undefined> {
   /** The current state. Inside a transaction this includes its writes so far. */
   get(this: void): S;
   /** Replaces the state. Commits at once unless a transaction is open. */
@@ -38,15 +38,23 @@ export interface TransactionState<S> {
    * is right again by itself. A hook must not write.
    */
   beforeWrite(this: void, hook: (next: S, current: S) => void): () => void;
+  /**
+   * One value that rolls back with the state but isn't part of it. Setting
+   * `current` commits nothing and tells nobody. When a `run` throws, it goes
+   * back to what it was when that `run` started, even if the state never
+   * changed. Replace the value, never mutate it.
+   */
+  readonly aside: { current?: A | undefined };
 }
 
 /** Makes an independent transactional state. States are compared with `Object.is`. */
-export function createTransactionState<S>(initial: S): TransactionState<S> {
+export function createTransactionState<S, A = undefined>(initial: S): TransactionState<S, A> {
   let state = initial;
   let committed = initial;
   let depth = 0;
   const subscriptions = new Set<Subscription<S>>();
   const hooks = new Set<(next: S, current: S) => void>();
+  const aside: { current?: A | undefined } = {};
 
   const commit = () => {
     if (depth > 0 || Object.is(state, committed)) return;
@@ -73,6 +81,7 @@ export function createTransactionState<S>(initial: S): TransactionState<S> {
   };
 
   return {
+    aside,
     get: () => state,
     set(next) {
       if (!Object.is(next, state)) for (const hook of hooks) hook(next, state);
@@ -81,11 +90,13 @@ export function createTransactionState<S>(initial: S): TransactionState<S> {
     },
     run(fn) {
       const savepoint = state;
+      const { current } = aside;
       depth++;
       try {
         return fn();
       } catch (error) {
         state = savepoint;
+        aside.current = current;
         throw error;
       } finally {
         depth--;

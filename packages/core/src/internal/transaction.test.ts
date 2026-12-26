@@ -364,3 +364,36 @@ describe("hooks before a write", () => {
     expect(last.mock.calls).toEqual([[1, 0]]);
   });
 });
+
+describe("the value aside", () => {
+  it("rolls back to each savepoint although the state never changes, and tells nobody", () => {
+    const { get, run, aside, subscribe } = createTransactionState<string, number>("a");
+    const listener = vi.fn<() => void>();
+    subscribe(listener);
+    aside.current = 1;
+    expect(() => run(() => {
+      aside.current = 2;
+      expect(() => run(() => {
+        aside.current = undefined;
+        throw new Error("inner");
+      })).toThrow("inner");
+      expect(aside.current).toBe(2);
+      throw new Error("outer");
+    })).toThrow("outer");
+    expect(aside.current).toBe(1);
+    run(() => { aside.current = 3; });
+    expect(aside.current).toBe(3);
+    expect(get()).toBe("a");
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("stays with a commit whose listener throws", () => {
+    const { set, run, aside, subscribe } = createTransactionState<number, string>(0);
+    subscribe(fail("listener"));
+    expect(() => run(() => {
+      aside.current = "kept";
+      set(1);
+    })).toThrow("listener");
+    expect(aside.current).toBe("kept");
+  });
+});
