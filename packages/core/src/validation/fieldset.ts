@@ -16,9 +16,10 @@ export type FieldsetPath = readonly PropertyKey[];
 /**
  * A value that a check or a schema refused. A schema issue's `path` ends with
  * the issue's own path as plain keys, and `issue` is as the schema made it.
+ * `from` is the path of the array whose `validateRows` put the error inside it.
  */
 export type FieldsetIssue =
-  | { readonly source: "returned"; readonly path: FieldsetPath; readonly error: FormError }
+  | { readonly source: "returned"; readonly path: FieldsetPath; readonly error: FormError; readonly from?: FieldsetPath }
   | { readonly source: "schema"; readonly path: FieldsetPath; readonly issue: StandardSchemaV1.Issue };
 
 /** A check or schema that threw or rejected, which doesn't say whether the value is valid. */
@@ -222,6 +223,7 @@ export function validateFieldset<T extends Fieldset>(
       const { issues, failures } = add(undefined);
       const record = (failure: CheckFailure) => {
         if (failure.source === "thrown") failures.push({ path, cause: failure.cause });
+        else if (failure.inside) issues.push({ source: "returned", path: [...path, ...failure.inside], error: failure.error, from: path });
         else issues.push({ source: "returned", path, error: failure.error });
       };
       if ("then" in started) pending.push(started.then((found) => { found.forEach(record); }));

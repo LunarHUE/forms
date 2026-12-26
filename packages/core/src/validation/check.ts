@@ -4,9 +4,10 @@ import type { Field, FieldInput } from "../fields/field.js";
 /**
  * What went wrong in one check. `source` tells an error the check returned
  * from a value it threw, which is kept as it was even when it is undefined.
+ * `inside` is where in the field's value an error from `validateRows` goes.
  */
 export type CheckFailure =
-  | { readonly source: "returned"; readonly error: FormError }
+  | { readonly source: "returned"; readonly error: FormError; readonly inside?: readonly PropertyKey[] }
   | { readonly source: "thrown"; readonly cause: unknown };
 
 /** Field declarations by top-level field name. */
@@ -61,7 +62,10 @@ export function checkField<F extends SyncField>(
       const run = check as (value: unknown, values?: unknown) => ReturnType<typeof check>;
       const result = ("~reads" in check ? run(value, values) : run(value)) ?? [];
       // `concat` takes one error or a list of them.
-      for (const error of ([] as readonly FormError[]).concat(result)) failures.push({ source: "returned", error });
+      for (const error of ([] as readonly (FormError & { readonly path?: readonly PropertyKey[] })[]).concat(result)) {
+        // Another check may have a `path` in an error type of its own.
+        failures.push({ source: "returned", error, ...("~rows" in check && { inside: error.path }) });
+      }
     } catch (cause) {
       failures.push({ source: "thrown", cause });
     }
