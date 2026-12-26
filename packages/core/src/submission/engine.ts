@@ -34,6 +34,8 @@ export interface SubmissionHooks<V, O, I, E, R, P> {
    * it is dropped, so a listener that needs its own errors reported must catch them.
    */
   publish(state: { readonly status: "submitting"; readonly intent: I } | Settlement<I, R>): void;
+  /** Gets each settlement that `quietSaves` keeps from `publish`. Other engines don't call it. */
+  quiet?(state: Settlement<I, R>): void;
 }
 
 /** One engine per mounted form. Stores own validation, error placement and notifications. */

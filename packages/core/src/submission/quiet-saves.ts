@@ -17,7 +17,8 @@ import type { EngineInstance, SubmissionEngine, SubmissionHooks } from "./engine
  *
  * The status keeps describing the last visible attempt, so a quiet save that
  * succeeds doesn't clear an earlier `failed`. A quiet save's own failure is
- * only in what its promise resolves to, so check that.
+ * only in what its promise resolves to, so check that. For the same reason its
+ * success clears the errors of earlier quiet rejections but not of visible ones.
  *
  * `engine` still decides what happens when two attempts overlap:
  *
@@ -56,7 +57,10 @@ export const quietSaves =
           const quiet = pending?.quiet;
           // Cleared first, because a listener may submit.
           pending = undefined;
-          if (quiet) return;
+          if (quiet) {
+            hooks.quiet?.(state);
+            return;
+          }
         }
         hooks.publish(state);
       },

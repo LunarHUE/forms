@@ -204,6 +204,7 @@ export function mountForm<V extends object, Output, Props, Result>(
         const created = createFormState(defaultValues, equalValues);
         const state = wrapState?.(created) ?? created;
         const status = createTransactionState<Status>(idle);
+        const publish = (next: Status) => { status.set(next.status === "cancelled" ? idle : next); };
         let depth = 0;
         const refuseInRun = (name: string) => {
           if (depth > 0) throw new Error(`Call ${name}() after run(), not inside it.`);
@@ -242,8 +243,11 @@ export function mountForm<V extends object, Output, Props, Result>(
               // oxlint-disable-next-line typescript/no-unsafe-type-assertion
               return checked === true ? { input, output: input as unknown as Output } : checked;
             },
-            publish: (next: Status) => status.set(next.status === "cancelled" ? idle : next),
-            ...(wiring && { place: (input: V, errors: SubmittedErrors<V>) => wiring.place(state, input, errors) }),
+            publish,
+            ...(wiring && {
+              place: (input: V, errors: SubmittedErrors<V>) => wiring.place(state, input, errors),
+              ...wiring.settling(state, status, publish),
+            }),
           },
         };
       },

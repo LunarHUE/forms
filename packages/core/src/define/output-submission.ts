@@ -2,6 +2,7 @@ import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset
 import type { FormState } from "../internal/form-state.js";
 import type { SubmissionEngineFor } from "../submission/engine.js";
 import { keepRowErrors, placeRowErrors, type RowErrorPlacement, type SubmittedRowErrors } from "../submission/place-rows.js";
+import type { RejectedErrors } from "../submission/rejected.js";
 import type { DefinitionTypes, ResolveArgs, SubmitContext } from "./definition.js";
 import type { ConfigOption } from "./extension.js";
 import type { FieldRowsSource } from "./field-rows.js";
@@ -101,7 +102,7 @@ export interface MountFieldRowsSubmissionOptions<F extends Fieldset, Props, Resu
 type State = Pick<FormState<FieldsetInput<Fieldset>, FieldsetError>, "get" | "run" | "setErrors">;
 
 interface LooseDefinition {
-  readonly resolve: (...props: readonly unknown[]) => { readonly fields: Fieldset; readonly "~submission": object };
+  readonly resolve: (...props: readonly unknown[]) => { readonly fields: Fieldset; readonly "~submission": RejectedErrors };
 }
 
 /**
@@ -115,7 +116,7 @@ interface LooseDefinition {
  * other rows' removal keep it. It goes away with its row, and when `keyOf`
  * can't tell where the row is. Without `keyOf` that is so after any edit of
  * the row. An error with a top-level name is an ordinary user error, which any
- * edit of that field clears.
+ * edit of that field clears. The next successful submit clears both.
  *
  * A step of its own, so a form that only rejects top-level fields doesn't ship
  * the code that finds rows.
@@ -149,8 +150,8 @@ export function withRowErrors<Options extends ConfigOption, Args>(
         // This instance's nested errors, so that edits treat no other user error differently.
         const placed = new WeakSet();
         const place = (form: State, input: FieldsetInput<Fieldset>, errors: SubmittedRowErrors<FieldsetInput<Fieldset>, FieldsetError>) =>
-          placeRowErrors(form, fields, input, errors, placed);
-        const { wrapState }: RowErrorsWiring<Fieldset> = { wrapState: (state) => keepRowErrors(state, fields, placed) };
+          placeRowErrors(wiring.claim(form, placed), fields, input, errors, placed);
+        const { wrapState }: RowErrorsWiring<Fieldset> = { wrapState: (state) => keepRowErrors(state, fields, placed, wiring.moved) };
         return { ...resolved, "~submission": { ...wiring, place, wrapState } };
       },
     };

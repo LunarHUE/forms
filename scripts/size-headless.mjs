@@ -105,7 +105,7 @@ const fixtures = [
         return (...props) => mountForm({ definition, engine: createSubmissionEngine }, ...props);
       };
     `,
-    modules: [...formModules, "define/extension.js", "define/with-submission.js", "submission/arguments.js", "submission/place.js"],
+    modules: [...formModules, "define/extension.js", "define/with-submission.js", "submission/arguments.js", "submission/place.js", "submission/rejected.js"],
     deepEquality: true,
     check: checkSubmission,
   },
@@ -152,7 +152,7 @@ const fixtures = [
         return (...props) => mountFields({ definition, engine: createSubmissionEngine }, ...props);
       };
     `,
-    modules: [...fieldsetModules, "define/with-submission.js", "submission/arguments.js", "submission/place.js"],
+    modules: [...fieldsetModules, "define/with-submission.js", "submission/arguments.js", "submission/place.js", "submission/rejected.js"],
     deepEquality: true,
     check: checkFieldsetSubmission,
   },
@@ -183,6 +183,7 @@ const fixtures = [
       "define/with-submission.js",
       "submission/arguments.js",
       "submission/place.js",
+      "submission/rejected.js",
       "submission/place-rows.js",
     ],
     deepEquality: true,

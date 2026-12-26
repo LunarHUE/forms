@@ -1,8 +1,8 @@
-import type { FormError } from "../errors.js";
 import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
 import type { FormState } from "../internal/form-state.js";
 import { submissionArguments, type SingleShape } from "../submission/arguments.js";
 import { placeErrors, type ErrorPlacement, type SubmittedErrors } from "../submission/place.js";
+import { trackRejected, type RejectedErrors } from "../submission/rejected.js";
 import type { AnyDefinition, Definition, DefinitionConfig, defineForm, ResolveArgs, ResolvedDefinition, SubmitContext } from "./definition.js";
 import { configOption, type AnyDefine, type CheckFree, type ConfigOption, type OptionsFor, type OptionsOf } from "./extension.js";
 import type { OutputSubmissionDefine } from "./output-submission.js";
@@ -17,6 +17,9 @@ export interface SubmissionContext<Input, Props, Intent> extends SubmitContext<I
    * on the fields that still hold what was submitted, and the report says which
    * weren't. Returns undefined without errors, and after the submission has
    * settled or was cancelled. A late call writes nothing.
+   *
+   * The errors that are still there when a later submit succeeds are cleared,
+   * together with the change of status. Errors set in any other way stay.
    */
   readonly reject: (this: void, errors?: SubmittedErrors<Input>) => ErrorPlacement<Input> | undefined;
 }
@@ -28,7 +31,7 @@ export interface SubmissionWiring<
   Call extends readonly unknown[],
   Errors = SubmittedErrors<Input>,
   Placed = ErrorPlacement<Input>,
-> {
+> extends RejectedErrors {
   /** Makes one attempt's intent from what `submit` was called with. */
   readonly intent: (...call: Call) => Intent;
   readonly place: (
@@ -144,6 +147,8 @@ interface LooseConfig extends DefinitionConfig<unknown, unknown, unknown, unknow
   readonly submitDefaults?: object;
 }
 
+type LooseForm = Pick<FormState<Record<string, unknown>>, "get" | "run" | "setErrors">;
+
 function wire(define: unknown, intentOf: (config: LooseConfig) => (args?: object) => unknown): unknown {
   // The steps' types keep the config's, and a base passes on the keys it doesn't know.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
@@ -152,7 +157,9 @@ function wire(define: unknown, intentOf: (config: LooseConfig) => (args?: object
     // Always a callback, so each instance of a static config gets its own copy of the defaults.
     base((props: unknown) => {
       const own = typeof config === "function" ? config(props) : config;
-      return { ...own, "~submission": { intent: intentOf(own), place: placeErrors<Record<string, unknown>, FormError> } };
+      const rejected = trackRejected();
+      const place = (form: LooseForm, input: Record<string, unknown>, errors: SubmittedErrors<Record<string, unknown>>) => placeErrors(rejected.claim(form), input, errors);
+      return { ...own, "~submission": { ...rejected, intent: intentOf(own), place } };
     });
 }
 
