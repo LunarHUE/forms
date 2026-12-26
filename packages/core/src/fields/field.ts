@@ -1,0 +1,134 @@
+import type { FormError } from "../errors.js";
+import type { ValidatorResult } from "../validator.js";
+import type { Widened } from "../value.js";
+
+/** Checks a field's value. The type leaves out promises, so a check can't be async. */
+export type FieldCheck<V> = (value: V) => ValidatorResult<FormError>;
+
+/**
+ * A reusable field declaration. It holds no value, and a step returns a new
+ * one instead of changing it, so any number of forms can share it.
+ */
+export interface Field<Input, Output = unknown> {
+  /** Tells a declaration from a default value. */
+  readonly "~field": true;
+  /** Only a type. `output` is unknown until a default or a schema decides it. */
+  readonly "~types"?: { readonly input: Input; readonly output: Output };
+  /**
+   * What `validate` added, in order. Each one takes `Input` or something wider.
+   * The parameter is `never` so that a field of a narrower type still fits a
+   * step written for a wider one.
+   */
+  readonly checks: readonly FieldCheck<never>[];
+}
+
+/**
+ * A field that declares its own default. A field without one has no
+ * `defaultValue` key, so a default of undefined still counts as a default.
+ */
+export interface DefaultField<Input, Output> extends Field<Input, Output> {
+  /** Not cloned: every use of the field gets the same reference. */
+  readonly defaultValue: Input;
+}
+
+/** The value a field holds while it is edited. */
+export type FieldInput<F extends Field<unknown>> = NonNullable<F["~types"]>["input"];
+
+/** The value a field submits. */
+export type FieldOutput<F extends Field<unknown>> = NonNullable<F["~types"]>["output"];
+
+/** The type a value can't have, so the compiler prints `Message` where a first argument doesn't fit. */
+export interface FieldError<Message extends string> {
+  readonly fieldError: Message;
+}
+
+/** The field the steps start from. The tuples keep a union from being split into one field per member. */
+type Start<First> = unknown extends First
+  ? DefaultField<First, First>
+  : [First] extends [Field<unknown>]
+    ? First
+    : [First] extends [(field: never) => infer Result extends Field<unknown>]
+      ? Result
+      : DefaultField<Widened<First>, Widened<First>>;
+
+/** `unknown` unless `First` can be a function that isn't a step. */
+type CheckFirst<First> = unknown extends First
+  ? unknown
+  : [Extract<First, (...args: never) => unknown>] extends [never]
+    ? unknown
+    : [First] extends [(field: Field<never>) => Field<unknown>]
+      ? unknown
+      : FieldError<"A function must accept a field without a default or metadata.">;
+
+type Step<A, B> = (field: A) => B;
+
+const isField = (value: unknown): value is Field<unknown> =>
+  typeof value === "object" && value !== null && "~field" in value && value["~field"] === true;
+
+/**
+ * Declares a field from its default value, from another field, or from a step
+ * alone. The steps then run once each, left to right. Without a default, the
+ * schema the field extends has to supply it.
+ *
+ * A step is any function that takes a field and returns one, so a project can
+ * write its own. Return a copy, and keep the field's type in `F`.
+ *
+ * ```ts
+ * const limit = (max: number) => <F extends Field<string>>(field: F) => ({ ...field, maxLength: max });
+ *
+ * const email = field("", validate(required));
+ * const workEmail = field(email, validate(companyDomain), limit(40));
+ * const extension = field(validate((value: string) => required(value)));
+ * ```
+ */
+export function field<T>(first: T & CheckFirst<T>): Start<T>;
+export function field<T, A extends Field<unknown>>(first: T & CheckFirst<T>, s1: Step<Start<T>, A>): A;
+export function field<T, A extends Field<unknown>, B extends Field<unknown>>(
+  first: T & CheckFirst<T>,
+  s1: Step<Start<T>, A>,
+  s2: Step<A, B>,
+): B;
+export function field<T, A extends Field<unknown>, B extends Field<unknown>, C extends Field<unknown>>(
+  first: T & CheckFirst<T>,
+  s1: Step<Start<T>, A>,
+  s2: Step<A, B>,
+  s3: Step<B, C>,
+): C;
+export function field<
+  T,
+  A extends Field<unknown>,
+  B extends Field<unknown>,
+  C extends Field<unknown>,
+  D extends Field<unknown>,
+>(first: T & CheckFirst<T>, s1: Step<Start<T>, A>, s2: Step<A, B>, s3: Step<B, C>, s4: Step<C, D>): D;
+export function field(first: unknown, ...steps: Step<never, unknown>[]): unknown {
+  let current: Field<unknown>;
+  if (isField(first)) {
+    current = first;
+  } else if (typeof first === "function") {
+    current = { "~field": true, checks: [] };
+    // The overloads take a function only when it is a step.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    steps = [first as Step<never, unknown>, ...steps];
+  } else {
+    const start: DefaultField<unknown, unknown> = { "~field": true, checks: [], defaultValue: first };
+    current = start;
+  }
+  for (const step of steps) {
+    // The overloads checked that each step takes what the one before it returned.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const next = step(current as never);
+    if (!isField(next)) throw new Error("A field step must return a field.");
+    current = next;
+  }
+  return current;
+}
+
+/**
+ * Makes the step that adds a check after the field's earlier ones. Annotate the
+ * parameter of an inline check, since TypeScript can't infer it from the field.
+ */
+// Generic in `F` so that the step keeps the default and what custom steps added.
+export function validate<V>(check: FieldCheck<V>): <F extends Field<V>>(field: F) => F {
+  return (target) => ({ ...target, checks: [...target.checks, check] });
+}
