@@ -3,7 +3,6 @@ import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset
 import type { FormState } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
 import type { SubmissionEngine } from "../submission/engine.js";
-import type { RejectedErrors } from "../submission/rejected.js";
 import type { MountFieldRowsSubmissionOptions, MountFieldsSubmissionOptions, RowErrorsWiring } from "./output-submission.js";
 import { validateFieldset, type CheckSiblings, type FieldsetPath, type FieldsetResult } from "../validation/fieldset.js";
 import { currentPath, toError } from "../validation/fieldset-issues.js";
@@ -217,12 +216,11 @@ export function mountFields<F extends Fieldset, Props, Result>(
   // `mountForm` finds a submission step's part in it, whatever this type says.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const resolved = definition.resolve(...props) as ResolvedOutput<ConfigOption, F, Props, Result> & {
-    readonly "~submission"?: Partial<RowErrorsWiring<F>> & { readonly moved?: RejectedErrors["moved"] };
+    readonly "~submission"?: Partial<RowErrorsWiring<F>>;
   };
   const tracked = rows?.<F>(resolved.fields);
   const timed = timing?.<F>(resolved.fields);
-  const wiring = resolved["~submission"];
-  const keep = wiring?.wrapState;
+  const keep = resolved["~submission"]?.wrapState;
   // Outside the rows, which clear or move user errors first, and inside the checks.
   const wrapRest = keep && timed ? (state: FormState<FieldsetInput<F>>) => timed.wrapState(keep(state)) : (keep ?? timed?.wrapState);
   const mounted: MountedForm<FieldsetInput<F>, Result, FieldsetError, unknown, unknown[]> = mountForm(
@@ -231,7 +229,7 @@ export function mountFields<F extends Fieldset, Props, Result>(
       engine,
       validate: (form, context) => checkOutput(form, resolved.fields, context, timed?.startSubmit),
       // The checks run after the rows moved the issues, and also on what the rows write.
-      wrapState: tracked ? (state) => tracked.wrapState(state, wrapRest, wiring?.moved) : wrapRest,
+      wrapState: tracked ? (state) => tracked.wrapState(state, wrapRest) : wrapRest,
     },
     ...props,
   );

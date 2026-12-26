@@ -1,3 +1,4 @@
+import type { FormError } from "../errors.js";
 import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
 import type { FormState } from "../internal/form-state.js";
 import { submissionArguments, type SingleShape } from "../submission/arguments.js";
@@ -19,7 +20,8 @@ export interface SubmissionContext<Input, Props, Intent> extends SubmitContext<I
    * settled or was cancelled. A late call writes nothing.
    *
    * The errors that are still there when a later submit succeeds are cleared,
-   * together with the change of status. Errors set in any other way stay.
+   * together with the change of status. A `setErrors` on the field makes all it
+   * writes manual, so those stay, even if they came from `reject`.
    */
   readonly reject: (this: void, errors?: SubmittedErrors<Input>) => ErrorPlacement<Input> | undefined;
 }
@@ -147,8 +149,6 @@ interface LooseConfig extends DefinitionConfig<unknown, unknown, unknown, unknow
   readonly submitDefaults?: object;
 }
 
-type LooseForm = Pick<FormState<Record<string, unknown>>, "get" | "run" | "setErrors">;
-
 function wire(define: unknown, intentOf: (config: LooseConfig) => (args?: object) => unknown): unknown {
   // The steps' types keep the config's, and a base passes on the keys it doesn't know.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
@@ -157,9 +157,7 @@ function wire(define: unknown, intentOf: (config: LooseConfig) => (args?: object
     // Always a callback, so each instance of a static config gets its own copy of the defaults.
     base((props: unknown) => {
       const own = typeof config === "function" ? config(props) : config;
-      const rejected = trackRejected();
-      const place = (form: LooseForm, input: Record<string, unknown>, errors: SubmittedErrors<Record<string, unknown>>) => placeErrors(rejected.claim(form), input, errors);
-      return { ...own, "~submission": { ...rejected, intent: intentOf(own), place } };
+      return { ...own, "~submission": { ...trackRejected(), intent: intentOf(own), place: placeErrors<Record<string, unknown>, FormError> } };
     });
 }
 

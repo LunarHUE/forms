@@ -27,12 +27,10 @@ export interface FieldRowsConnection<F extends Fieldset> {
   /**
    * Throws when two rows of a starting value have the same key. `wrapRest`
    * wraps the result once more, and what the rows write goes through it too.
-   * `onMove` gets each error that is replaced by a copy with its new path.
    */
   readonly wrapState: (
     state: FormState<FieldsetInput<F>>,
     wrapRest?: (state: FormState<FieldsetInput<F>>) => FormState<FieldsetInput<F>>,
-    onMove?: (from: object, to: object) => void,
   ) => FormState<FieldsetInput<F>>;
   readonly extend: <Result, Intent, Call extends readonly unknown[]>(mounted: Mounted<F, Result, Intent, Call>) => RowsForm<F, Result, Intent, Call>;
 }
@@ -74,7 +72,6 @@ function followRows(
   key: string,
   before: readonly Row[],
   after: readonly Row[],
-  onMove?: (from: object, to: object) => void,
 ): void {
   const indexes = new Map(after.map((row, index) => [row, index]));
   const follow = (errors: readonly FieldsetError[]) =>
@@ -85,10 +82,7 @@ function followRows(
       const row = before[from];
       const to = row && indexes.get(row);
       if (to === undefined) return [];
-      if (to === from) return [error];
-      const moved = { ...error, path: [key, to, ...rest] };
-      onMove?.(error, moved);
-      return [moved];
+      return to === from ? [error] : [{ ...error, path: [key, to, ...rest] }];
     });
   const { errors, issues } = form.get();
   const found = errorsAt(issues, key);
@@ -127,7 +121,7 @@ export function fieldRows({ onStale }: FieldRowsOptions = {}): FieldRowsSource {
     const arrays = new Map<string, ArrayRows<AnyRow>>();
     let unsubscribe: (() => void) | undefined;
     return {
-      wrapState(given, wrapRest = (state) => state, onMove) {
+      wrapState(given, wrapRest = (state) => state) {
         // Every key used below is an `each` field's, whose value is an array.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         const state = given as unknown as RowsState;
@@ -153,7 +147,7 @@ export function fieldRows({ onStale }: FieldRowsOptions = {}): FieldRowsSource {
               const current = errorsAt(state.get().issues, key);
               const { from, issues, left } = departures.get(before) ?? { from: before, issues: current, left: current };
               const known = sameEntries(current, left) ? issues : undefined;
-              followRows(state, key, before, after, onMove);
+              followRows(state, key, before, after);
               if (after !== from) departures.set(after, { from, issues: known, left: errorsAt(state.get().issues, key) });
               else if (known) setIssues(state, key, known);
             });

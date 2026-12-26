@@ -181,22 +181,11 @@ export function placeRowErrors<E extends PathError>(
  *
  * A write that isn't an edit also keeps the errors of changed values, as it
  * does for all user errors. The other user errors stay as they were without
- * this. If the state tracks rows, wrap what that returns. `onMove` gets each
- * error that is replaced by a copy with its new path.
+ * this. If the state tracks rows, wrap what that returns.
  */
-export function keepRowErrors<V>(
-  state: FormState<V>,
-  fields: Fieldset,
-  nested: WeakSet<object>,
-  onMove?: (from: object, to: object) => void,
-): FormState<V>;
+export function keepRowErrors<V>(state: FormState<V>, fields: Fieldset, nested: WeakSet<object>): FormState<V>;
 // In here the keys are plain strings, as in `placeRowErrors`.
-export function keepRowErrors(
-  state: FormState<Record<string, unknown>, PathError>,
-  fields: Fieldset,
-  nested: WeakSet<object>,
-  onMove?: (from: object, to: object) => void,
-): typeof state {
+export function keepRowErrors(state: FormState<Record<string, unknown>, PathError>, fields: Fieldset, nested: WeakSet<object>): typeof state {
   const userErrors = (key: string): readonly PathError[] => {
     const { errors, issues } = state.get();
     // The record holds only lists of this state's errors.
@@ -228,7 +217,6 @@ export function keepRowErrors(
           if (target.path.every((segment, index) => segment === path[index])) return [error];
           const moved = { ...error, path: target.path };
           nested.add(moved);
-          onMove?.(error, moved);
           return [moved];
         });
         state.setErrors(key, [...userErrors(key), ...kept]);

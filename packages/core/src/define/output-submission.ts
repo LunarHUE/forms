@@ -2,7 +2,6 @@ import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset
 import type { FormState } from "../internal/form-state.js";
 import type { SubmissionEngineFor } from "../submission/engine.js";
 import { keepRowErrors, placeRowErrors, type RowErrorPlacement, type SubmittedRowErrors } from "../submission/place-rows.js";
-import type { RejectedErrors } from "../submission/rejected.js";
 import type { DefinitionTypes, ResolveArgs, SubmitContext } from "./definition.js";
 import type { ConfigOption } from "./extension.js";
 import type { FieldRowsSource } from "./field-rows.js";
@@ -102,7 +101,7 @@ export interface MountFieldRowsSubmissionOptions<F extends Fieldset, Props, Resu
 type State = Pick<FormState<FieldsetInput<Fieldset>, FieldsetError>, "get" | "run" | "setErrors">;
 
 interface LooseDefinition {
-  readonly resolve: (...props: readonly unknown[]) => { readonly fields: Fieldset; readonly "~submission": RejectedErrors };
+  readonly resolve: (...props: readonly unknown[]) => { readonly fields: Fieldset; readonly "~submission": object };
 }
 
 /**
@@ -150,8 +149,8 @@ export function withRowErrors<Options extends ConfigOption, Args>(
         // This instance's nested errors, so that edits treat no other user error differently.
         const placed = new WeakSet();
         const place = (form: State, input: FieldsetInput<Fieldset>, errors: SubmittedRowErrors<FieldsetInput<Fieldset>, FieldsetError>) =>
-          placeRowErrors(wiring.claim(form, placed), fields, input, errors, placed);
-        const { wrapState }: RowErrorsWiring<Fieldset> = { wrapState: (state) => keepRowErrors(state, fields, placed, wiring.moved) };
+          placeRowErrors(form, fields, input, errors, placed);
+        const { wrapState }: RowErrorsWiring<Fieldset> = { wrapState: (state) => keepRowErrors(state, fields, placed) };
         return { ...resolved, "~submission": { ...wiring, place, wrapState } };
       },
     };

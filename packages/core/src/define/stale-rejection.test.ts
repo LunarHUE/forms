@@ -129,25 +129,48 @@ describe("a successful submit after a rejection", () => {
     expect(other.get().errors).toEqual({ title: [taken] });
   });
 
-  it("keeps manual errors, even the same object as a rejected one", async () => {
+  it("keeps the errors of a manual write, even those that were rejected", async () => {
     const { form, refuse } = setup();
-    await refuse({ title: taken, "members.1.email": taken });
-    const { title, members = [] } = form.get().errors;
-    expect(title?.[0]).not.toBe(taken);
+    await refuse(everywhere);
+    // Changes nothing on the form, but the error is the user's from here on.
+    const before = form.get();
     form.field("title").setErrors([taken]);
-    form.field("owner").setErrors([manual]);
-    form.field("members").setErrors([manual, ...members, at(0, manual)]);
+    expect(form.get()).toBe(before);
+    form.field("members").setErrors([...form.field("members").get().errors, manual]);
     await form.submit();
-    expect(form.get().errors).toEqual({ title: [taken], owner: [manual], members: [manual, at(0, manual)] });
+    expect(form.get().errors).toEqual({ title: [taken], members: [taken, at(1), manual] });
+    // A new rejection takes the field back.
+    await refuse({ title: taken });
+    await form.submit();
+    expect(form.get().errors.title).toBeUndefined();
   });
 
-  it("keeps an Error's message and class", async () => {
+  it("keeps a rejected object that is set again after an edit, or on another field", async () => {
     const { form, refuse } = setup();
-    class Refused extends Error {}
-    await refuse({ title: new Refused("Taken") });
+    await refuse({ title: taken, "owner.email": manual });
+    form.field("title").setValue("Other");
+    form.field("title").setErrors([taken]);
+    form.field("members").setErrors([taken]);
+    await form.submit();
+    expect(form.get().errors).toEqual({ title: [taken], members: [taken] });
+  });
+
+  it("puts the rejected object itself on a top-level field, so a class with private fields works", async () => {
+    class Refused {
+      readonly #reason: string;
+      constructor(reason: string) {
+        this.#reason = reason;
+      }
+      get message() {
+        return `Refused: ${this.#reason}`;
+      }
+    }
+    const refused = new Refused("taken");
+    const { form, refuse } = setup();
+    await refuse({ title: refused });
     const [error] = form.field("title").get().errors;
-    expect(error).toBeInstanceOf(Refused);
-    expect(error?.message).toBe("Taken");
+    expect(error).toBe(refused);
+    expect(error?.message).toBe("Refused: taken");
     await form.submit();
     expect(form.get().errors).toEqual({});
   });
@@ -160,7 +183,7 @@ describe("a successful submit after a rejection", () => {
     form.field("title").setValue("", { edited: false });
     expect(form.get().errors.title).toHaveLength(2);
     form.field("owner").setValue({ email: "o", name: "New" });
-    form.field("owner").setErrors([...form.field("owner").get().errors, manual]);
+    form.field("owner").setErrors([manual]);
     release();
     expect((await attempt).status).toBe("succeeded");
     const required = { message: "Required", path: ["title"] };
@@ -204,21 +227,28 @@ describe("moved errors", () => {
     move(1, 0);
     const { attempt, release } = await start();
     move(0, 2);
-    form.field("members").setErrors([...form.field("members").get().errors, manual]);
-    expect(form.get().errors.members).toEqual([at(2), manual]);
+    expect(form.get().errors.members).toEqual([at(2)]);
     release();
     await attempt;
-    expect(form.get().errors).toEqual({ members: [manual] });
+    expect(form.get().errors).toEqual({});
   });
 
   it("are cleared when they were given with a path and the rows moved them", async () => {
     const { form, refuse } = setup();
     await refuse({ members: at(1) });
-    form.field("members").setErrors([...form.field("members").get().errors, at(0, manual)]);
     form.field("members").setValue([b, a, c], { edited: false });
-    expect(form.get().errors.members).toEqual([at(0), at(1, manual)]);
+    expect(form.get().errors.members).toEqual([at(0)]);
     await form.submit();
-    expect(form.get().errors.members).toEqual([at(1, manual)]);
+    expect(form.get().errors).toEqual({});
+  });
+
+  it("stay manual when their rows move after a manual write", async () => {
+    const { form, refuse, move } = setup();
+    await refuse({ "members.1.email": taken });
+    form.field("members").setErrors(form.field("members").get().errors);
+    move(1, 0);
+    await form.submit();
+    expect(form.get().errors).toEqual({ members: [at(0)] });
   });
 
   it("are cleared after a move that rolled back", async () => {
@@ -233,6 +263,50 @@ describe("moved errors", () => {
     expect(form.get()).toBe(before);
     await form.submit();
     expect(form.get().errors).toEqual({});
+  });
+});
+
+/** Runs `fn` in a transaction that rolls back. */
+function stopIn(form: { run(this: void, fn: () => void): void }, fn: () => void) {
+  expect(() => { form.run(() => { fn(); throw new Error("stop"); }); }).toThrow("stop");
+}
+
+describe("a run that throws", () => {
+  it("undoes a manual write that changed nothing else, in a nested run too", async () => {
+    const { form, refuse } = setup();
+    await refuse({ title: taken, "owner.email": taken });
+    form.run(() => {
+      stopIn(form, () => { form.field("title").setErrors([taken]); });
+      form.field("owner").setErrors([manual]);
+    });
+    await form.submit();
+    expect(form.get().errors).toEqual({ owner: [manual] });
+  });
+
+  it("undoes a rejection, so the manual errors before it stay manual", async () => {
+    let attempts = 0;
+    const definition = pipe(defineForm, withReject)({
+      defaultValues: { title: "a" },
+      onSubmit: (_values, { reject }) => {
+        if (attempts++ === 0) stopIn(form, () => { reject({ title: taken }); });
+      },
+    });
+    const { form } = mountForm({ definition, engine: createSubmissionEngine });
+    form.field("title").setErrors([manual]);
+    expect((await form.submit()).status).toBe("rejected");
+    expect(form.get().errors).toEqual({ title: [manual] });
+    expect((await form.submit()).status).toBe("succeeded");
+    expect(form.get().errors).toEqual({ title: [manual] });
+  });
+
+  it("keeps a manual write when only a listener throws", async () => {
+    const { form, refuse } = setup();
+    await refuse({ title: taken });
+    const stop = form.subscribe(() => { throw new Error("listener"); });
+    expect(() => { form.run(() => { form.field("title").setErrors([manual]); }); }).toThrow("listener");
+    stop();
+    await form.submit();
+    expect(form.get().errors).toEqual({ title: [manual] });
   });
 });
 

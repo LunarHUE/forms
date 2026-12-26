@@ -1,73 +1,79 @@
-import { listAt, type FormState } from "../internal/form-state.js";
+import type { FormState } from "../internal/form-state.js";
 import type { TransactionState } from "../internal/transaction.js";
 
-type Form<V, E> = Pick<FormState<V, E>, "get" | "run" | "setErrors">;
-
-/** The errors that one form's rejected attempts put on it. */
+/**
+ * Tells which fields hold the errors of a rejected attempt. One write puts all
+ * user errors of a field there, so the last writer owns them. Row moves and
+ * validation issues don't count as one.
+ */
 export interface RejectedErrors {
+  /** The form for everyone but `reject`. Its `setErrors` makes the errors at that key manual, even when they stay the same. */
+  track<V, E>(this: void, form: FormState<V, E>): FormState<V, E>;
   /**
-   * The form to place an attempt's errors on. It puts a copy of each error on
-   * the form, so that the same object passed to `setErrors` isn't taken for a
-   * rejection's. Those in `copied` are already copies.
+   * The engine hooks of the tracked `form`. What `place` writes belongs to the
+   * pending attempt. When an attempt succeeds, the errors of those before it
+   * are cleared. A quiet success clears only those of quiet attempts, since
+   * `status` still tells of the visible one. `publish` is the hook to run for
+   * visible attempts.
    */
-  claim<V, E extends object>(this: void, form: Form<V, E>, copied?: WeakSet<object>): Form<V, E>;
-  /** Tells that `to` replaces `from`, such as when a row's error gets its new path. */
-  readonly moved: (from: object, to: object) => void;
-  /**
-   * The engine hooks that end the attempt the last claims were for. If it
-   * succeeded, they clear the errors of the attempts before it. A quiet success
-   * clears only those of quiet attempts, since `status` still tells of the
-   * visible one. `publish` is the hook to run for visible attempts.
-   */
-  settling<V, E extends object, S extends { readonly status: string }>(
+  hooks<V, E, Input, Errors, Placed, S extends { readonly status: string }>(
     this: void,
-    form: Form<V, E>,
+    place: (form: FormState<V, E>, input: Input, errors: Errors) => Placed,
+    form: FormState<V, E>,
     status: Pick<TransactionState<unknown>, "run">,
     publish: (next: S) => void,
-  ): { readonly publish: (next: S) => void; readonly quiet: (next: S) => void };
+  ): {
+    readonly place: (input: Input, errors: Errors) => Placed;
+    readonly publish: (next: S) => void;
+    readonly quiet: (next: S) => void;
+  };
 }
 
 /** Tracks one form's rejections. Made by the submission steps, so other forms don't ship it. */
 export function trackRejected(): RejectedErrors {
   let attempt = { quiet: false };
-  const owners = new WeakMap<object, typeof attempt>();
+  // Replaced and never changed, so that `run` can put an earlier one back.
+  let owners: ReadonlyMap<string, typeof attempt | undefined> = new Map();
+  const own = (key: string, owner?: typeof attempt) => { owners = new Map(owners).set(key, owner); };
   return {
-    claim: (form, copied) => ({
+    track: (form) => ({
       ...form,
+      run: (fn) =>
+        form.run(() => {
+          const before = owners;
+          try {
+            return fn();
+          } catch (error) {
+            owners = before;
+            throw error;
+          }
+        }),
       setErrors(key, errors) {
-        form.setErrors(key, errors.map((error) => {
-          // Not a spread, which would lose the message of an `Error`.
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-          const own = copied?.has(error) ? error : Object.create(Object.getPrototypeOf(error), Object.getOwnPropertyDescriptors(error)) as typeof error;
-          owners.set(own, attempt);
-          return own;
-        }));
+        // First, since the write may wake a listener, which can write or submit too.
+        own(key);
+        form.setErrors(key, errors);
       },
     }),
-    moved(from, to) {
-      const owner = owners.get(from);
-      if (owner) owners.set(to, owner);
-    },
-    settling(form, status, publish) {
+    hooks(place, form, status, publish) {
+      const claiming: typeof form = {
+        ...form,
+        setErrors(key, errors) {
+          // `place` runs in one transaction, so no listener is called before `own`.
+          form.setErrors(key, errors);
+          own(key, attempt);
+        },
+      };
       const settle = (outcome: string, quiet: boolean) => {
         if (outcome === "submitting") return;
         attempt.quiet = quiet;
         attempt = { quiet: false };
         if (outcome !== "succeeded") return;
-        const isStale = (error: object) => {
-          const owner = owners.get(error);
-          return owner && (!quiet || owner.quiet);
-        };
         try {
           form.run(() => {
-            const { errors, issues } = form.get();
-            // The record holds only lists of this form's errors.
+            // Only `setErrors` adds a key, so each is one of the form's.
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-            for (const key of Object.keys(errors) as (keyof typeof errors)[]) {
-              // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-              const user = listAt(errors, key).slice(listAt(issues, key).length) as Parameters<typeof form.setErrors>[1];
-              const kept = user.filter((error) => !isStale(error));
-              if (kept.length < user.length) form.setErrors(key, kept);
+            for (const [key, owner] of owners as ReadonlyMap<Parameters<typeof form.setErrors>[0], typeof attempt | undefined>) {
+              if (owner && (!quiet || owner.quiet)) form.setErrors(key, []);
             }
           });
         } catch {
@@ -75,6 +81,7 @@ export function trackRejected(): RejectedErrors {
         }
       };
       return {
+        place: (input, errors) => place(claiming, input, errors),
         // One transaction, so a form listener that the cleared errors wake sees the new status.
         publish: (next) => {
           status.run(() => {
