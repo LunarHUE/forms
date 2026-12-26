@@ -1,37 +1,43 @@
 import * as v from "valibot";
 import { describe, expectTypeOf, it } from "vitest";
-import { defineForm } from "../../core/src/define/definition.js";
+import { defineForm, type InputOf, type OutputOf, type ResultOf } from "../../core/src/define/definition.js";
 import { pipe } from "../../core/src/define/pipe.js";
 import { withFields } from "../../core/src/define/with-fields.js";
+import { mountFields, withOutput } from "../../core/src/define/with-output.js";
 import { each } from "../../core/src/fields/each.js";
 import { field, validate, type FieldInput, type FieldOutput } from "../../core/src/fields/field.js";
 import { fieldsetDefaults, type FieldsetInput, type FieldsetOutput } from "../../core/src/fields/fieldset.js";
 import { schemaField, type DefaultSchemaField } from "../../core/src/fields/schema.js";
+import type { SubmissionEngine } from "../../core/src/submission/engine.js";
+import type { DeepReadonly } from "../../core/src/value.js";
 import type { ValibotSchema } from "./valibot.js";
-import { valibotField } from "./valibot-field.test.js";
+import { valibotField, type InferredField } from "./valibot-field.test.js";
 
 const define = pipe(defineForm, withFields);
+const defineOutput = pipe(defineForm, withFields, withOutput);
 const amount = v.pipe(v.string(), v.transform(Number));
 const roles = v.picklist(["admin", "user"]);
 const address = v.object({ city: v.string(), tags: v.array(v.string()) });
 declare const anySchema: ValibotSchema;
+declare const engine: SubmissionEngine;
 
 describe("valibotField", () => {
   it("keeps the schema's type and separates its input from its output", () => {
     const total = valibotField(amount);
-    expectTypeOf(total).toEqualTypeOf<DefaultSchemaField<typeof amount>>();
-    expectTypeOf(total.defaultValue).toEqualTypeOf<string>();
+    expectTypeOf(total).toEqualTypeOf<InferredField<typeof amount>>();
+    expectTypeOf(total.createDefault).returns.toEqualTypeOf<string>();
+    expectTypeOf(valibotField(amount, "1")).toEqualTypeOf<DefaultSchemaField<typeof amount>>();
     expectTypeOf<FieldInput<typeof total>>().toEqualTypeOf<string>();
     expectTypeOf<FieldOutput<typeof total>>().toEqualTypeOf<number>();
     const stepped = field(total, validate((value: string) => (value ? undefined : { message: "Required" })));
-    expectTypeOf(stepped).toEqualTypeOf<DefaultSchemaField<typeof amount>>();
+    expectTypeOf(stepped).toEqualTypeOf<InferredField<typeof amount>>();
   });
 
   it("needs no default when the schema supplies one", () => {
-    expectTypeOf(valibotField(v.optional(v.number())).defaultValue).toEqualTypeOf<number | undefined>();
-    expectTypeOf(valibotField(v.nullable(v.number())).defaultValue).toEqualTypeOf<number | null>();
-    expectTypeOf(valibotField(v.nullish(roles)).defaultValue).toEqualTypeOf<"admin" | "user" | null | undefined>();
-    expectTypeOf(valibotField(address).defaultValue).toEqualTypeOf<{ city: string; tags: string[] }>();
+    expectTypeOf(valibotField(v.optional(v.number())).createDefault).returns.toEqualTypeOf<number | undefined>();
+    expectTypeOf(valibotField(v.nullable(v.number())).createDefault).returns.toEqualTypeOf<number | null>();
+    expectTypeOf(valibotField(v.nullish(roles)).createDefault).returns.toEqualTypeOf<"admin" | "user" | null | undefined>();
+    expectTypeOf(valibotField(address).createDefault).returns.toEqualTypeOf<{ city: string; tags: string[] }>();
     valibotField(v.pipe(address, v.check(() => true)));
     valibotField(v.object({ count: v.optional(v.number(), 3), nested: address }));
     valibotField(v.variant("type", [v.object({ type: v.literal("a") }), v.object({ type: v.literal("b"), size: v.number() })]));
@@ -82,8 +88,15 @@ describe("forms", () => {
     type Address = v.InferInput<typeof address>;
     expectTypeOf<FieldsetInput<typeof fields>>().toEqualTypeOf<{ address: Address; lines: Line<string>[] }>();
     expectTypeOf<FieldsetOutput<typeof fields>>().toEqualTypeOf<{ address: Address; lines: Line<number>[] }>();
-    // Submission isn't wired to schemas yet, so this is still the input.
+    // Without `withOutput` a submission still gets the input.
     define({ fields, onSubmit: (values) => expectTypeOf(values.lines).toEqualTypeOf<Line<string>[]>() });
+    defineOutput({
+      fields,
+      onSubmit: (values, { input }) => {
+        expectTypeOf(values).toEqualTypeOf<{ address: Address; lines: Line<number>[] }>();
+        expectTypeOf(input.lines).toEqualTypeOf<Line<string>[]>();
+      },
+    });
   });
 
   it("type a new row's defaults", () => {
@@ -108,5 +121,27 @@ describe("forms", () => {
     define(() => ({ fields: { role }, defaultValues: { role: "admin" as const } }));
     // @ts-expect-error `withFields` lets the literal widen to string. A plain `schemaField` has the same problem.
     define(() => ({ fields: { role }, defaultValues: { role: "admin" } }));
+  });
+
+  it("edit the input and submit the output of nested rows and async schemas", () => {
+    const code = v.pipeAsync(v.string(), v.checkAsync(async () => true), v.transform(Number));
+    const parts = each({ code: valibotField(code), role: valibotField(roles, "user") });
+    const definition = defineOutput(({ city }: { city: string }) => ({
+      fields: { address: valibotField(address), lines: each({ amount: valibotField(amount), parts }) },
+      defaultValues: { address: { city, tags: [] } },
+      onSubmit: (values) => values.lines,
+    }));
+    type Role = "admin" | "user";
+    interface Line<A> {
+      amount: A;
+      parts: { code: A; role: Role }[];
+    }
+    expectTypeOf<InputOf<typeof definition>["lines"]>().toEqualTypeOf<Line<string>[]>();
+    expectTypeOf<OutputOf<typeof definition>["lines"]>().toEqualTypeOf<Line<number>[]>();
+    expectTypeOf<ResultOf<typeof definition>>().toEqualTypeOf<Line<number>[]>();
+    const { form } = mountFields({ definition, engine }, { city: "Paris" });
+    expectTypeOf(form.get().values.lines).toEqualTypeOf<DeepReadonly<Line<string>[]>>();
+    // @ts-expect-error Rows are edited as their input, not as the output.
+    form.field("lines").setValue([{ amount: 1, parts: [] }]);
   });
 });
