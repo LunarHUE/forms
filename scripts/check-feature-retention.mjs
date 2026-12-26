@@ -142,7 +142,7 @@ for (const step of ["withReject", "withSubmission()"]) {
     export const define = pipe(defineForm, ${step});
   `);
   const submission = modules.flatMap(id => /\/submission\/(\w+)\.js$/.exec(id)?.[1] ?? []);
-  assert.deepEqual(submission.toSorted(), step === "withReject" ? ["place", "rejected"] : ["arguments", "place", "rejected", "sent"], `${step} build, submission modules`);
+  assert.deepEqual(submission.toSorted(), step === "withReject" ? ["place", "rejected"] : ["arguments", "place", "rejected"], `${step} build, submission modules`);
 }
 
 for (const [tracked, rebased] of [[false, false], [true, false], [true, true]]) {
@@ -164,7 +164,7 @@ for (const [tracked, rebased] of [[false, false], [true, false], [true, true]]) 
 for (const [steps, expected] of Object.entries({
   "": [],
   ", withReject": ["place", "rejected"],
-  ", withSubmission()": ["arguments", "place", "rejected", "sent"],
+  ", withSubmission()": ["arguments", "place", "rejected"],
   ", withReject, withRowErrors": ["place", "place-rows", "rejected"],
 })) {
   const { modules } = await bundle("fields-submission", `

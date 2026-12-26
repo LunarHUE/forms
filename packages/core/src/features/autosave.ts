@@ -1,7 +1,7 @@
 import { equalValues } from "../internal/equality.js";
 import { createTransactionState, type TransactionState } from "../internal/transaction.js";
 import type { Settlement } from "../submission/engine.js";
-import { sentValues } from "../submission/sent.js";
+import { type AttemptWatcher, slotOf } from "../submission/watch.js";
 import type { Connection } from "./connection.js";
 import { feature, type FeatureContext } from "./feature.js";
 import type { AnySnapshot, Journal } from "./journal.js";
@@ -12,9 +12,10 @@ declare function clearTimeout(timer: unknown): void;
 
 /** What `autosave` needs of the form it saves. Any form from the mount functions fits. */
 export interface AutosaveForm {
+  /** Must be the mounted form's own, since `quietSaves` knows the form by it. */
   get(this: void): Pick<AnySnapshot, "values">;
   readonly status: {
-    get(this: void): { readonly status: Settlement<unknown, unknown>["status"] | "idle" | "submitting"; readonly intent?: unknown; readonly error?: unknown };
+    get(this: void): Settlement<unknown, unknown> | { readonly status: "idle" } | { readonly status: "submitting" };
     subscribe(this: void, listener: () => void): () => void;
   };
 }
@@ -56,24 +57,19 @@ export interface Autosave {
 
 interface Outcome {
   readonly status: Settlement<unknown, unknown>["status"];
-  readonly intent?: unknown;
   readonly error?: unknown;
 }
 
 type Waiter = (saved: boolean) => void;
 
-/** One save, or one visible submission. */
+/** One submission of the form, whoever started it. */
 interface Attempt {
   /** The values it sends. The form makes a new object for every change. */
   readonly values: object;
-  /** What the form had when the status showed this save, if it did. */
-  shown?: object;
   /** What was saved before it. */
-  before?: object | undefined;
+  readonly before: object | undefined;
   /** The flushes that its outcome answers. */
-  waiters: Waiter[];
-  /** Set on a visible submission that settled before it was clear whether it is the pending save. */
-  outcome?: Outcome;
+  readonly waiters: Waiter[];
 }
 
 const idle = { status: "idle" } as const;
@@ -93,14 +89,16 @@ function createAutosave(form: AutosaveForm, save: () => Promise<Settlement<unkno
   let waiters: Waiter[] = [];
   let connected = false;
   let timer: unknown;
-  let own: Attempt | undefined;
-  let visible: Attempt | undefined;
+  /** The submission on its way. */
+  let attempt: Attempt | undefined;
+  /** Identifies a call of `save` whose submission hasn't started. */
+  let asked: object | undefined;
   /** What to show when nothing is pending or on its way. */
   let rest: AutosaveStatus = idle;
 
   const show = () => {
     try {
-      status.set(own || visible ? saving : wanted ? pending : rest);
+      status.set(attempt || asked ? saving : wanted ? pending : rest);
     } catch {
       // A listener threw after the change. A timer or a settled save has nobody to pass it to.
     }
@@ -120,22 +118,15 @@ function createAutosave(form: AutosaveForm, save: () => Promise<Settlement<unkno
       next();
     }, wait);
   };
-
-  /** Marks `attempt` as the one that sends the current values, unless the form has newer ones by now. */
-  const take = (attempt: Attempt) => {
-    attempt.before = saved;
-    saved = undefined;
-    if (form.get().values !== attempt.values) return;
-    clear();
-    wanted = false;
-    due = false;
-    attempt.waiters = waiters;
+  const answer = (isSaved: boolean) => {
+    const answered = waiters;
     waiters = [];
+    for (const waiter of answered) waiter(isSaved);
   };
 
-  const finish = (attempt: Attempt, outcome: Outcome) => {
+  const finish = ({ values, before, waiters: answered }: Attempt, outcome: Outcome) => {
     if (outcome.status === "succeeded") {
-      saved = attempt.values;
+      saved = values;
       rest = succeeded;
     } else if (outcome.status === "failed") {
       rest = { status: "failed", error: outcome.error };
@@ -145,45 +136,31 @@ function createAutosave(form: AutosaveForm, save: () => Promise<Settlement<unkno
       rest = idle;
     } else {
       // The handler never ran for an invalid form, so the server still has what it had.
-      if (outcome.status === "invalid") saved ??= attempt.before;
+      if (outcome.status === "invalid") saved ??= before;
       rest = refused;
     }
-    for (const answer of attempt.waiters) answer(outcome.status === "succeeded");
+    for (const waiter of answered) waiter(outcome.status === "succeeded");
   };
 
-  const start = () => {
-    const attempt: Attempt = { values: form.get().values, waiters: [] };
-    // Set first, so that a `save` that isn't quiet is known as this one.
-    own = attempt;
-    take(attempt);
-    const settle = (outcome: Outcome) => {
-      own = undefined;
-      const other = visible;
-      // A submit that joined this save has settled by now, with the same outcome. Any other one replaced
-      // this save or came right after it.
-      const separate = other && (!other.outcome || (outcome.status === "cancelled" && other.outcome.status !== "cancelled"));
-      // Without a record, as in a form without arguments, the status told when the attempt started.
-      const values = sentValues(outcome.intent) ?? attempt.shown;
-      if (outcome.status === "succeeded" && !values) {
-        // Nothing tells what was sent, so it mustn't count as saved.
-        finish(attempt, { status: "failed", error: new Error("Autosave can't tell which values were saved. Its save must return what the form's submit returns.") });
-      } else if (outcome.status !== "cancelled" && values && !equalValues(values, attempt.values)) {
-        // The save joined a submission of other values, so the ones it was for still have to go out.
-        finish({ ...attempt, values, waiters: [] }, outcome);
-        wanted = true;
-        if (connected) {
-          due = true;
-          waiters.push(...attempt.waiters);
-        } else for (const answer of attempt.waiters) answer(false);
-      } else finish(attempt, outcome);
-      if (!separate) visible = undefined;
+  const ask = () => {
+    const call = {};
+    asked = call;
+    due = false;
+    wanted = false;
+    const settle = ({ status: result, error }: Outcome) => {
+      // Its submission started, so that one's own outcome counts.
+      if (asked !== call) return;
+      asked = undefined;
+      if (result === "cancelled") wanted = true;
       else {
-        take(other);
-        if (other.outcome) {
-          visible = undefined;
-          finish(other, other.outcome);
-        }
+        // Nothing tells what was sent, so it mustn't count as saved.
+        saved = undefined;
+        rest = {
+          status: "failed",
+          error: result === "failed" ? error : new Error("Autosave didn't see its save submit the form. If the form's submissions are quiet, make its engine with quietSaves."),
+        };
       }
+      answer(false);
       next();
     };
     // A throw settles like a rejection.
@@ -192,28 +169,27 @@ function createAutosave(form: AutosaveForm, save: () => Promise<Settlement<unkno
 
   /** Starts what is due, or the delay of what is wanted, and updates the status. */
   const next = () => {
-    if (due && connected && !own && form.status.get().status !== "submitting") {
-      if (isUnsaved()) start();
+    if (due && connected && !attempt && !asked) {
+      if (isUnsaved()) ask();
       else {
         // As after an edit that was taken back.
         clear();
         due = false;
         wanted = false;
         if (rest !== succeeded) rest = idle;
-        const answered = waiters;
-        waiters = [];
-        for (const answer of answered) answer(true);
+        answer(true);
       }
     } else if (wanted && !due && timer === undefined) schedule();
     show();
   };
+  // Not at once, since the engine is still telling others, and may be about to start a submission that replaces this one.
+  const nextSoon = () => { void Promise.resolve().then(next); };
 
   const api: Autosave = {
     flush: () =>
       new Promise((resolve) => {
-        const current = own ?? visible;
         if (!connected) resolve(!isUnsaved());
-        else if (current?.values === form.get().values) current.waiters.push(resolve);
+        else if (attempt?.values === form.get().values) attempt.waiters.push(resolve);
         else {
           waiters.push(resolve);
           clear();
@@ -234,37 +210,35 @@ function createAutosave(form: AutosaveForm, save: () => Promise<Settlement<unkno
     status: { get: status.get, subscribe: status.subscribe },
   };
 
+  const watcher: AttemptWatcher = {
+    started() {
+      // Only the form's status can skip an outcome, when a listener submits again before this hears of it.
+      if (attempt) finish(attempt, { status: "cancelled" });
+      attempt = { values: form.get().values, before: saved, waiters };
+      asked = undefined;
+      saved = undefined;
+      waiters = [];
+      due = false;
+      wanted = false;
+      clear();
+      nextSoon();
+    },
+    settled(outcome) {
+      const ended = attempt;
+      if (!ended) return;
+      attempt = undefined;
+      finish(ended, outcome);
+      nextSoon();
+    },
+  };
+
   return {
     api,
+    watcher,
     edited(this: void) {
       wanted = true;
       schedule();
       show();
-    },
-    submitted(this: void) {
-      const { status: now, intent, error } = form.status.get();
-      if (now === "submitting") {
-        const replaced = visible;
-        // A submit that joined a quiet one has the intent, and so the values, of that one.
-        visible = { values: sentValues(intent) ?? form.get().values, waiters: [] };
-        // While a save is pending, this may be a submit that joined it, which sends the older values.
-        if (own) {
-          own.shown ??= visible.values;
-          return;
-        }
-        if (replaced) finish(replaced, { status: "cancelled" });
-        take(visible);
-      } else if (visible) {
-        const outcome: Outcome = { status: now === "idle" ? "cancelled" : now, error };
-        if (own) {
-          visible.outcome = outcome;
-          return;
-        }
-        const settled = visible;
-        visible = undefined;
-        finish(settled, outcome);
-      }
-      next();
     },
     connect(this: void) {
       connected = true;
@@ -273,13 +247,20 @@ function createAutosave(form: AutosaveForm, save: () => Promise<Settlement<unkno
         connected = false;
         clear();
         due = false;
-        const answered = waiters;
-        waiters = [];
-        for (const answer of answered) answer(false);
+        answer(false);
       };
     },
   };
 }
+
+/** Tells `watcher` of the submissions the form's status shows, for an engine that keeps none of them quiet. */
+const watchStatus = ({ status }: AutosaveForm, { started, settled }: AttemptWatcher) =>
+  status.subscribe(() => {
+    const now = status.get();
+    if (now.status === "submitting") started();
+    // The status shows a cancelled submission as idle.
+    else settled(now.status === "idle" ? { status: "cancelled", intent: undefined } : now);
+  });
 
 /**
  * Saves the form `wait` milliseconds after the last edit. `save` submits it,
@@ -296,22 +277,22 @@ function createAutosave(form: AutosaveForm, save: () => Promise<Settlement<unkno
  * await form.autosave.flush();
  * ```
  *
- * `save` must return what `submit` does. Its intent tells which values went
- * out, and a save that hides that counts as failed.
+ * It watches every submission of the form, whoever starts it. `quietSaves` tells
+ * it of the quiet ones, and only another engine's visible ones are in the
+ * form's status. If `save` submits quietly through an engine that tells
+ * nobody, the save counts as failed.
  *
  * **What it saves.** Only a transaction that changes values starts the delay,
  * so touched flags, errors and a `run` that throws don't. When the values are
  * equal to the saved ones again, it saves nothing. What the form starts with
  * counts as saved.
  *
- * **Overlaps.** It runs one save at a time and never starts one during a
- * visible submission. Values edited meanwhile are saved afterwards. A visible
- * submission that succeeds counts as a save, whatever its arguments.
- *
- * If `save` joins a quiet submission that someone else started, only the values
- * of that one count, and the newer ones are saved right after it, also when it
- * fails. It isn't noticed otherwise, so its values may be sent again, and when
- * the form goes back to the values saved before it, those aren't. To avoid both, use `flush`.
+ * **Overlaps.** It never starts a save while a submission is on its way, be it
+ * its own, a visible one or a quiet one from elsewhere. Values edited
+ * meanwhile are saved afterwards. Any submission that succeeds counts as a
+ * save of the values it sent, whatever its arguments. One that fails leaves
+ * open what the server has, so going back to the values saved before it is
+ * saved too.
  *
  * **Failures.** A save that fails or is refused keeps the values. The next edit
  * or `flush` tries again. A cancelled one, as by a `reset`, is followed by
@@ -334,11 +315,14 @@ export const autosave = /* @__PURE__ */ feature({
     save: () => Promise<Settlement<unknown, unknown>>,
     wait: number = 800,
   ): Autosave {
-    const { api, edited, submitted, connect } = createAutosave(form, save, wait);
+    const { api, watcher, edited, connect } = createAutosave(form, save, wait);
+    const slot = slotOf(form.get);
     onCleanup(journal.subscribe(({ patches }) => {
       if (patches.some(({ member }) => member === "values")) edited();
     }));
-    onCleanup(form.status.subscribe(submitted));
+    // The form owns the slot, so it needs no cleanup.
+    if (slot) slot.watcher = watcher;
+    else onCleanup(watchStatus(form, watcher));
     onCleanup(connection.add(connect));
     return api;
   },

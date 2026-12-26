@@ -1,4 +1,5 @@
 import type { EngineInstance, SubmissionEngine, SubmissionHooks } from "./engine.js";
+import { openSlot } from "./watch.js";
 
 /**
  * Wraps an engine so that attempts `isQuiet` picks by their intent, such as an
@@ -35,6 +36,9 @@ import type { EngineInstance, SubmissionEngine, SubmissionHooks } from "./engine
  * The engine must run one attempt at a time and publish `submitting` before it
  * does anything else, as `createSubmissionEngine` does.
  *
+ * A feature of the form, such as `autosave`, can watch the attempts, quiet ones
+ * included. See `AttemptWatcher`.
+ *
  * `isQuiet` runs once when an attempt starts, and once for a submit that joins
  * a quiet one. If it throws at the start, the attempt fails visibly. If it
  * throws on a join, the pending save stays quiet and keeps its promise.
@@ -44,8 +48,13 @@ export const quietSaves =
   <V, O, I extends Args, E, R, P>(hooks: SubmissionHooks<V, O, I, E, R, P>): EngineInstance<I, R> => {
     // The pending attempt, from `submitting` until it settles.
     let pending: { readonly intent: I; quiet: boolean } | undefined;
+    const slot = openSlot(hooks.key);
     const inner = engine<V, O, I, E, R, P>({
       ...hooks,
+      prepare(signal, intent) {
+        slot.watcher?.started();
+        return hooks.prepare(signal, intent);
+      },
       publish(state) {
         if (state.status === "submitting") {
           // Visible until `isQuiet` returns, so that its error is published.
@@ -57,6 +66,7 @@ export const quietSaves =
           const quiet = pending?.quiet;
           // Cleared first, because a listener may submit.
           pending = undefined;
+          slot.watcher?.settled(state);
           if (quiet) {
             hooks.quiet?.(state);
             return;

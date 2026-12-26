@@ -4,7 +4,6 @@ import type { FormState } from "../internal/form-state.js";
 import { submissionArguments, type SingleShape } from "../submission/arguments.js";
 import { placeErrors, type ErrorPlacement, type SubmittedErrors } from "../submission/place.js";
 import { trackRejected, type RejectedErrors } from "../submission/rejected.js";
-import { recordSent } from "../submission/sent.js";
 import type { AnyDefinition, Definition, DefinitionConfig, defineForm, ResolveArgs, ResolvedDefinition, SubmitContext } from "./definition.js";
 import { configOption, type AnyDefine, type CheckFree, type ConfigOption, type OptionsFor, type OptionsOf } from "./extension.js";
 import type { OutputSubmissionDefine } from "./output-submission.js";
@@ -150,7 +149,7 @@ interface LooseConfig extends DefinitionConfig<unknown, unknown, unknown, unknow
   readonly submitDefaults?: object;
 }
 
-function wire(define: unknown, intentOf: (config: LooseConfig, values: () => object) => (args?: object) => unknown): unknown {
+function wire(define: unknown, intentOf: (config: LooseConfig) => (args?: object) => unknown): unknown {
   // The steps' types keep the config's, and a base passes on the keys it doesn't know.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const base = configOption<SubmitDefaultsOption>("submitDefaults")(define as typeof defineForm) as unknown as typeof defineForm;
@@ -158,37 +157,14 @@ function wire(define: unknown, intentOf: (config: LooseConfig, values: () => obj
     // Always a callback, so each instance of a static config gets its own copy of the defaults.
     base((props: unknown) => {
       const own = typeof config === "function" ? config(props) : config;
-      const rejected = trackRejected();
-      let read: () => { readonly values: object };
-      return {
-        ...own,
-        "~submission": {
-          ...rejected,
-          // `mountForm` calls this once, before anyone can submit.
-          track<V, E>(form: FormState<V, E>) {
-            // The mount functions take only definitions whose values are an object.
-            // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-            read = form.get as unknown as typeof read;
-            return rejected.track(form);
-          },
-          intent: intentOf(own, () => read().values),
-          place: placeErrors<Record<string, unknown>, FormError>,
-        },
-      };
+      return { ...own, "~submission": { ...trackRejected(), intent: intentOf(own), place: placeErrors<Record<string, unknown>, FormError> } };
     });
 }
 
 const addArguments = (define: unknown) =>
-  wire(define, ({ submitDefaults }, values) => {
-    // Without defaults, `SubmitCall` asks each call for whole arguments.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    const resolve = submissionArguments(submitDefaults as object);
-    return (args) => {
-      const intent = resolve(args);
-      recordSent(intent, values());
-      return intent;
-    };
-  });
+  // Without defaults, `SubmitCall` asks each call for whole arguments.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  wire(define, ({ submitDefaults }) => submissionArguments(submitDefaults as object));
 
 /**
  * The step that gives a form's `submit` arguments of its own, such as which

@@ -490,6 +490,22 @@ describe("a visible submission", () => {
     expect(titles()).toEqual(["two", "one"]);
   });
 
+  it("that replaces another isn't overtaken by a save that waits", async () => {
+    const { form, title, titles, save } = setup(latestWins(createSubmissionEngine));
+    const first = form.submit(manual);
+    await settle();
+    title.setValue("two");
+    const flushed = form.autosave.flush();
+    const second = form.submit(manual);
+    expect((await first).status).toBe("cancelled");
+    await settle();
+    save(1).resolve();
+    expect((await second).status).toBe("succeeded");
+    expect(await flushed).toBe(true);
+    await pass(1000);
+    expect(titles()).toEqual(["one", "two"]);
+  });
+
   it("that fails isn't repeated quietly", async () => {
     const { form, title, titles, save, status } = setup();
     const error = new Error("offline");
@@ -505,7 +521,7 @@ describe("a visible submission", () => {
 });
 
 describe("a quiet submission from outside", () => {
-  it("that a flush joins counts only for its own values, and the flush waits for the newer ones", async () => {
+  it("counts only for its own values, and the flush waits for the newer ones", async () => {
     const { form, title, titles, save, status } = setup();
     title.setValue("A");
     const external = form.submit(auto);
@@ -528,7 +544,7 @@ describe("a quiet submission from outside", () => {
     expect(titles()).toEqual(["A", "B"]);
   });
 
-  it("that the delay's save joins is followed by the newer values", async () => {
+  it("is followed by the newer values after the delay", async () => {
     const { form, title, titles, save } = setup();
     title.setValue("A");
     const external = form.submit(auto);
@@ -608,7 +624,7 @@ describe("a quiet submission from outside", () => {
     expect(await flushed).toBe(true);
   });
 
-  it("that a flush and then a visible submit join counts only for its own values", async () => {
+  it("that a visible submit joins after a flush counts only for its own values", async () => {
     const { form, title, titles, save } = setup();
     title.setValue("A");
     const external = form.submit(auto);
@@ -622,6 +638,112 @@ describe("a quiet submission from outside", () => {
     expect(titles()).toEqual(["A", "B"]);
     save(1).resolve();
     expect(await flushed).toBe(true);
+  });
+});
+
+/** A was saved and the form now has B, which a quiet submission sends. */
+async function sendB() {
+  const mounted = setup();
+  mounted.title.setValue("A");
+  await pass();
+  mounted.save(0).resolve();
+  await settle();
+  mounted.title.setValue("B");
+  const external = mounted.form.submit(auto);
+  await settle();
+  expect(mounted.titles()).toEqual(["A", "B"]);
+  return { ...mounted, external };
+}
+
+describe("going back to the saved values around a quiet submission from outside", () => {
+  it("before it succeeds sends them again", async () => {
+    const { form, title, titles, save, external } = await sendB();
+    title.setValue("A");
+    save(1).resolve();
+    expect((await external).status).toBe("succeeded");
+    expect(form.autosave.unsaved()).toBe(true);
+    await pass();
+    expect(titles()).toEqual(["A", "B", "A"]);
+    save(2).resolve();
+    await settle();
+    expect(form.autosave.unsaved()).toBe(false);
+  });
+
+  it("after it succeeded sends them again", async () => {
+    const { form, title, titles, save, status, external } = await sendB();
+    save(1).resolve();
+    await external;
+    await pass(1000);
+    expect(status()).toEqual({ status: "saved" });
+    title.setValue("A");
+    expect(form.autosave.unsaved()).toBe(true);
+    await pass();
+    expect(titles()).toEqual(["A", "B", "A"]);
+  });
+
+  it.each(["before", "after"])("%s it settles makes a flush wait for their own save", async (when) => {
+    const { form, title, titles, save, external } = await sendB();
+    if (when === "after") {
+      save(1).resolve();
+      await external;
+    }
+    title.setValue("A");
+    const answered = vi.fn<(saved: boolean) => void>();
+    const flushed = form.autosave.flush().then(answered);
+    save(1).resolve();
+    await external;
+    await settle();
+    expect(titles()).toEqual(["A", "B", "A"]);
+    expect(answered).not.toHaveBeenCalled();
+    save(2).resolve();
+    await flushed;
+    expect(answered).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it.each(["before", "after"])("%s it fails sends them again, since the server may have got it", async (when) => {
+    const { form, title, titles, save, external } = await sendB();
+    if (when === "before") title.setValue("A");
+    save(1).fail(new Error("offline"));
+    expect((await external).status).toBe("failed");
+    if (when === "after") title.setValue("A");
+    const flushed = form.autosave.flush();
+    await settle();
+    expect(titles()).toEqual(["A", "B", "A"]);
+    save(2).fail(new Error("offline"));
+    expect(await flushed).toBe(false);
+    expect(form.autosave.unsaved()).toBe(true);
+  });
+
+  it("is noticed while the form is disconnected", async () => {
+    const { form, title, titles, save, external } = await sendB();
+    form.connection.disconnect();
+    save(1).resolve();
+    await external;
+    title.setValue("A");
+    expect(await form.autosave.flush()).toBe(false);
+    form.connection.connect();
+    await pass();
+    expect(titles()).toEqual(["A", "B", "A"]);
+  });
+
+  it("works in a timed fieldset form with rows", async () => {
+    const sent: string[] = [];
+    const { form } = mountFields({
+      definition: pipe(defineForm, withFields, withOutput, withSubmission<SaveArguments>())({
+        fields: { name: field("A"), members: each({ id: field(0) }) },
+        onSubmit: ({ name }) => { sent.push(name); },
+      }),
+      engine: quietSaves(latestWins(createSubmissionEngine), isAuto),
+      rows: fieldRows(),
+      timing: fieldTiming(),
+      features: (plan, made) => pipe(plan, journal(), connection(), autosave(made, () => made.submit(auto), wait)),
+    });
+    form.connection.connect();
+    form.field("name").setValue("B");
+    await form.submit(auto);
+    form.field("name").setValue("A");
+    expect(await form.autosave.flush()).toBe(true);
+    expect(sent).toEqual(["B", "A"]);
   });
 });
 

@@ -27,6 +27,7 @@ export interface RejectedErrors {
     readonly place: (input: Input, errors: Errors) => Placed;
     readonly publish: (next: S) => void;
     readonly quiet: (next: S) => void;
+    readonly key: object;
   };
 }
 
@@ -119,6 +120,7 @@ export function trackRejected(): RejectedErrors {
           });
         },
         quiet: (next) => { settle(next.status, true); },
+        key: form.get,
       };
     },
   };
