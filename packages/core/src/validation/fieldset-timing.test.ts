@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineForm } from "../define/definition.js";
 import { pipe } from "../define/pipe.js";
 import { withFields } from "../define/with-fields.js";
@@ -12,6 +12,7 @@ import { createFormState } from "../internal/form-state.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import { createSubmissionEngine } from "../submission/engine.js";
 import { submitWhen, validateWhen } from "./conditions.js";
+import { debounceAsync } from "./debounce-async.js";
 import { validateWith } from "./dependencies.js";
 import { createFieldsetTiming, type FieldsetTimingOptions } from "./fieldset-timing.js";
 import { validateAsync, type AsyncCheckContext } from "./validate-async.js";
@@ -431,6 +432,87 @@ describe("abort signals", () => {
     expect(aborted()).toEqual([true, true, false]);
     first.dispose();
     expect(aborted()).toEqual([true, true, true]);
+  });
+});
+
+/** Two fields whose checks the test answers by hand. */
+function request() {
+  const calls: { readonly value: string; readonly signal: AsyncCheckContext["signal"]; answer(message?: string): void }[] = [];
+  const check = validateAsync((value: string, { signal }: AsyncCheckContext) =>
+    new Promise<{ message: string } | undefined>((resolve) => {
+      calls.push({ value, signal, answer: (message) => resolve(message === undefined ? undefined : error(message)) });
+    }));
+  const form = createFormState({ name: "", slow: "" }, equalValues);
+  const timing = createFieldsetTiming(form, { name: field("", check), slow: field("", check, debounceAsync(300)) }, { on: "input" });
+  return { form, timing, calls, live: () => calls.filter(({ signal }) => !signal?.aborted).map(({ value }) => value) };
+}
+
+describe("cancel", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("drops what is pending and lets later edits check", async () => {
+    const { form, timing, calls, live } = request();
+    timing.edit("name", "a");
+    timing.edit("slow", "s");
+    const validated = timing.validate(["name"]);
+    timing.cancel();
+    expect([live(), timing.pending("name").get(), timing.pending("slow").get()]).toEqual([[], false, false]);
+    for (const { answer } of calls) answer("Old");
+    expect(await validated).toEqual({ status: "cancelled" });
+    // The delay must not end in a check.
+    await vi.advanceTimersByTimeAsync(300);
+    expect(calls.map(({ value }) => value)).toEqual(["a", "a"]);
+    expect(form.get().issues).toEqual({});
+
+    timing.edit("name", "b");
+    expect([live(), timing.pending("name").get()]).toEqual([["b"], true]);
+    calls[2]?.answer("Taken");
+    await settle();
+    expect(form.get().issues).toEqual({ name: [at("name", "Taken")] });
+    expect(timing.pending("name").get()).toBe(false);
+  });
+
+  it("isn't undone by a run that throws, unlike an edit in it", async () => {
+    const { form, timing, calls, live } = request();
+    timing.edit("name", "a");
+    const told = vi.fn<() => void>();
+    timing.pending("name").subscribe(told);
+    expect(() => form.run(() => {
+      timing.edit("name", "b");
+      timing.cancel();
+      expect(live()).toEqual([]);
+      throw new Error("stop");
+    })).toThrow("stop");
+    expect(form.get().values.name).toBe("a");
+    expect([live(), timing.pending("name").get()]).toEqual([[], false]);
+    for (const { answer } of calls) answer("Old");
+    await settle();
+    expect(form.get().issues).toEqual({});
+    expect(told).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a check that starts after it in the same run", async () => {
+    const { form, timing, calls, live } = request();
+    timing.edit("name", "a");
+    form.run(() => {
+      timing.cancel();
+      timing.edit("name", "b");
+    });
+    expect([live(), timing.pending("name").get()]).toEqual([["b"], true]);
+    calls[1]?.answer("Taken");
+    await settle();
+    expect(form.get().issues).toEqual({ name: [at("name", "Taken")] });
+  });
+
+  it("is final on dispose, after which a check aborts at once and is never pending", async () => {
+    const { form, timing, calls, live } = request();
+    timing.dispose();
+    const validated = timing.validate(["name"]);
+    expect([calls.length, live(), timing.pending("name").get()]).toEqual([1, [], false]);
+    calls[0]?.answer("Taken");
+    expect(await validated).toEqual({ status: "cancelled" });
+    expect(form.get().issues).toEqual({});
   });
 });
 
