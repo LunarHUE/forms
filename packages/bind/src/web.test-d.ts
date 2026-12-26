@@ -69,6 +69,7 @@ describe("webSubmit", () => {
   });
 
   it("refuses targets whose fallback would need multiple arguments", () => {
+    expectTypeOf(multi.submit).not.toExtend<(action: string) => Promise<void>>();
     // @ts-expect-error A fallback supplies at most one argument.
     webSubmit(multi, { fallback: "draft" });
   });
