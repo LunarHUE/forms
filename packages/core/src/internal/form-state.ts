@@ -32,12 +32,17 @@ export interface FormStateSnapshot<V, E = FormError> {
   readonly issues: FormErrors<V, E>;
 }
 
+/** Identifies one check of a field. A submit's has as `older` the check that was pending when it started. */
+export interface CheckMark {
+  readonly older?: CheckMark | undefined;
+}
+
 /**
  * The top-level fields that had their first check. Each has a mark of its
  * latest check when that one was asynchronous, which tells a late result
  * whether it still counts.
  */
-export type FirstChecks = ReadonlyMap<string, object | undefined>;
+export type FirstChecks = ReadonlyMap<string, CheckMark | undefined>;
 
 /**
  * The state of one form. Each write is one commit, and `run` makes several

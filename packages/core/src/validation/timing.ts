@@ -1,6 +1,6 @@
 import type { WriteOptions } from "../handle.js";
 import { hasOwn } from "../internal/equality.js";
-import type { FormKey, FormState } from "../internal/form-state.js";
+import type { CheckMark, FormKey, FormState } from "../internal/form-state.js";
 import type { FormResetOptions } from "../store.js";
 import type { ValidateTiming } from "../validator.js";
 import type { FieldInputs, FieldReads, FieldRecord } from "./check.js";
@@ -51,7 +51,7 @@ export interface ValidationTiming<V, S extends FieldRecord> extends TimedWrites<
 export type TimedForm<V> = Pick<FormState<V>, "get" | "run" | "update" | "setValue" | "setTouched" | "reset" | "aside">;
 
 /** Records the first check of `keys`, each with the mark of its latest check. Copies, so that a rollback has the old record. */
-export function markChecked({ aside }: Pick<TimedForm<never>, "aside">, keys: readonly string[], mark?: object): void {
+export function markChecked({ aside }: Pick<TimedForm<never>, "aside">, keys: readonly string[], mark?: CheckMark): void {
   const next = new Map(aside.current);
   for (const key of keys) next.set(key, mark);
   aside.current = next;
