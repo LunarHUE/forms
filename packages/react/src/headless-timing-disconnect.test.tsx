@@ -2,11 +2,13 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Activity, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineForm } from "../../core/src/define/definition.js";
+import { fieldRows, type RowsForm } from "../../core/src/define/field-rows.js";
 import { fieldTiming, type Timed, type TimedHandle } from "../../core/src/define/field-timing.js";
 import type { MountedForm } from "../../core/src/define/headless.js";
 import { pipe } from "../../core/src/define/pipe.js";
 import { withFields } from "../../core/src/define/with-fields.js";
 import { type FieldsetError, withOutput } from "../../core/src/define/with-output.js";
+import { each } from "../../core/src/fields/each.js";
 import { field, validate } from "../../core/src/fields/field.js";
 import type { FieldsetInput } from "../../core/src/fields/fieldset.js";
 import { createSubmissionEngine } from "../../core/src/submission/engine.js";
@@ -86,7 +88,9 @@ interface SignupProps {
   readonly auto?: boolean;
 }
 
-function Signup({ timing = onInput, auto = false }: SignupProps) {
+function Signup(props: SignupProps) {
+  const timing = props.timing ?? onInput;
+  const auto = props.auto ?? false;
   const mounted = useFieldsForm({ definition, engine: createSubmissionEngine, timing });
   useEffect(() => expose(mounted), [mounted]);
   useEffect(() => {
@@ -98,6 +102,25 @@ function Signup({ timing = onInput, auto = false }: SignupProps) {
       <TextField handle={mounted.field("code")} />
     </>
   );
+}
+
+const teamFields = { members: each({ id: field(0), email: field("", ask, debounceAsync(300)) }, { keyOf: ({ id }) => id }) };
+type TeamForm = Timed<typeof teamFields, RowsForm<typeof teamFields, undefined>>["form"];
+const team = pipe(defineForm, withFields, withOutput)({
+  fields: teamFields,
+  defaultValues: { members: [{ id: 1, email: "a" }, { id: 2, email: "b" }] },
+});
+let teamForm: TeamForm;
+
+function exposeTeam(mounted: TeamForm) {
+  teamForm = mounted;
+}
+
+/** Its checks cover the whole array, so an edit of one row asks about every row. */
+function Team() {
+  const mounted = useFieldsForm({ definition: team, engine: createSubmissionEngine, rows: fieldRows(), timing: onInput });
+  useEffect(() => exposeTeam(mounted), [mounted]);
+  return null;
 }
 
 const page = (mode: "visible" | "hidden", props: SignupProps = {}) => <Activity mode={mode}><Signup {...props} /></Activity>;
@@ -118,6 +141,16 @@ async function answer(which: readonly Call[], message?: string) {
   for (const { done } of which) done(message);
   await pass();
 }
+
+/** Disconnects in the middle of a transaction, which then rolls back. */
+const rollBack = (disconnect: () => void, inside: () => void) => {
+  expect(() => form.run(() => {
+    form.field("name").setValue("lost");
+    disconnect();
+    inside();
+    throw new Error("undo");
+  })).toThrow("undo");
+};
 
 describe("an unmount", () => {
   it("cancels running and delayed checks once, and nothing can start another", async () => {
@@ -191,6 +224,87 @@ describe("an unmount", () => {
     expect(unmount).toThrow("stop");
     expect(live()).toEqual([]);
     expect(await submitted).toMatchObject({ status: "cancelled" });
+  });
+});
+
+describe("a disconnect inside a form.run that throws", () => {
+  it("cancels the earlier checks for good on unmount", async () => {
+    const { unmount } = render(<Signup />);
+    type("name", "a");
+    type("code", "1");
+    const submitted = form.submit();
+    const onForm = vi.fn<() => void>();
+    form.subscribe(onForm);
+    rollBack(unmount, () => {
+      // At once, and not only when the run ends.
+      expect(live()).toEqual([]);
+      expect(pending()).toEqual([false, false]);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+    expect(pending()).toEqual([false, false]);
+    expect(form.get().values).toEqual({ name: "a", code: "1" });
+
+    const before = calls.length;
+    await answer(calls.slice(0, 1), "Taken");
+    for (const { fail } of calls.slice(1)) fail(new Error("offline"));
+    await pass(1000);
+    expect(calls).toHaveLength(before);
+    expect(await submitted).toMatchObject({ status: "cancelled" });
+    expect(form.get().errors).toEqual({});
+    expect(onForm).not.toHaveBeenCalled();
+    expect(onFailure).not.toHaveBeenCalled();
+  });
+
+  it("leaves a hidden form that checks again once shown", async () => {
+    const { rerender } = render(page("visible"));
+    type("name", "a");
+    rollBack(() => rerender(page("hidden")), () => { expect(live()).toEqual([]); });
+    rerender(page("visible"));
+    expect(shown("name")).toEqual(["a", "", "false"]);
+    const before = calls.length;
+    await answer(calls, "Old");
+    expect(shown("name")).toEqual(["a", "", "false"]);
+
+    type("name", "ab");
+    expect(live()).toEqual(["ab"]);
+    await answer(calls.slice(before), "New");
+    expect(shown("name")).toEqual(["ab", "New", "false"]);
+  });
+});
+
+describe("rows with timed checks", () => {
+  it("cancel on a disconnect, keep the rows and check them again after it", async () => {
+    const { rerender } = render(<Activity><Team /></Activity>);
+    const rows = teamForm.rows("members");
+    const members = teamForm.field("members");
+    const [first, second] = rows.get().rows;
+    if (!first || !second) throw new Error("A row is missing.");
+    rows.set(first, { id: 1, email: "aa" });
+    await pass(300);
+    expect(asked()).toEqual(["aa", "b"]);
+    // This edit is still in its delay when the form is hidden, with a timer for each row.
+    rows.set(second, { id: 2, email: "bb" });
+    expect([members.pending.get(), vi.getTimerCount()]).toEqual([true, 2]);
+
+    rerender(<Activity mode="hidden"><Team /></Activity>);
+    expect([members.pending.get(), vi.getTimerCount(), live()]).toEqual([false, 0, []]);
+    rows.move(second, 0);
+    await answer(calls, "Old");
+    await pass(1000);
+    expect(asked()).toEqual(["aa", "b"]);
+    expect(members.get().errors).toEqual([]);
+
+    rerender(<Activity><Team /></Activity>);
+    expect(rows.get().rows).toEqual([second, first]);
+    expect(rows.get().rows[0]).toBe(second);
+    expect(members.get().value).toEqual([{ id: 2, email: "bb" }, { id: 1, email: "aa" }]);
+    rows.set(second, { id: 2, email: "bbb" });
+    await pass(300);
+    expect(asked()).toEqual(["aa", "b", "bbb", "aa"]);
+    await answer(calls.slice(2, 3), "Taken");
+    await answer(calls.slice(3));
+    expect(members.pending.get()).toBe(false);
+    expect(members.get().errors).toMatchObject([{ message: "Taken", path: ["members", 0, "email"] }]);
   });
 });
 

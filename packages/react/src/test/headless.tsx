@@ -19,7 +19,6 @@ import type { FieldState, StateHandle } from "../../../core/src/internal/field-h
 import type { FormKey } from "../../../core/src/internal/form-state.js";
 import type { SubmissionEngine } from "../../../core/src/submission/engine.js";
 import { type AsyncChecks, createAsyncChecks } from "../../../core/src/validation/async.js";
-import { markChecked } from "../../../core/src/validation/timing.js";
 
 /** What a hook mounts its form with. */
 interface Connection {
@@ -118,14 +117,10 @@ function connectTiming(source: FieldTimingSource, { isConnected, onDisconnect }:
   return <F extends Fieldset>(fields: F): FieldTimingConnection<F> => {
     type Values = FieldsetInput<F>;
     const timing = source(fields);
+    onDisconnect(timing.cancel);
     return {
-      startSubmit: timing.startSubmit,
+      ...timing,
       wrapState(given) {
-        onDisconnect(() => {
-          const pending = [...(given.aside.current ?? [])].flatMap(([key, mark]) => (mark ? [key] : []));
-          // Without its mark a check is superseded. The end of the `run` aborts it and tells the `pending` listeners.
-          if (pending.length > 0) given.run(() => markChecked(given, pending));
-        });
         const timed = timing.wrapState(given);
         return {
           ...timed,
