@@ -156,9 +156,22 @@ it("mounts custom options with an async onSubmit", () => {
   const defineAudited = configOption<Audit>("audit")(configOption<Label>("label")(define));
   const plain = defineAudited({
     defaultValues: { name: "" },
-    onSubmit: async (values) => values.name.length,
     label: (values) => values.name,
+    onSubmit: async (values) => values.name.length,
     audit: (result) => expectTypeOf(result).toEqualTypeOf<number>(),
+  });
+  const fixed = withFields(defineAudited)({
+    fields: { name: field("") },
+    label: (values) => values.name,
+    onSubmit: async (values) => values.name.length,
+    audit: (result) => expectTypeOf(result).toEqualTypeOf<number>(),
+  });
+  defineAudited({
+    defaultValues: { name: "" },
+    label: (values) => values.name,
+    onSubmit: async () => 1,
+    // @ts-expect-error audit takes the awaited result
+    audit: (_result: Promise<number>) => {},
   });
   const fields = withFields(defineAudited)((props: { id: number } | undefined) => ({
     fields: { name: field("") },
@@ -168,6 +181,7 @@ it("mounts custom options with an async onSubmit", () => {
   }));
   const useMounted = () => {
     expectTypeOf(useForm(plain)).toEqualTypeOf<HeadlessForm<{ name: string }, number>>();
+    expectTypeOf(useForm(fixed)).toEqualTypeOf<HeadlessForm<{ name: string }, number>>();
     expectTypeOf(useForm(fields)).toEqualTypeOf<HeadlessForm<{ name: string }, number | undefined>>();
     useForm(fields, { id: 1 });
     // @ts-expect-error id is a number

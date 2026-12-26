@@ -237,6 +237,32 @@ describe("composition", () => {
     after({ fields: complete, audit: () => {}, summary: (values: { age: number }) => values.age.toFixed() });
   });
 
+  it("infers an async result after another option's callback", () => {
+    const after = pipe(defineForm, withFields, summary, audit);
+    const form = after({
+      fields: complete,
+      summary: (values) => {
+        expectTypeOf(values).toEqualTypeOf<Contact>();
+        return values.name;
+      },
+      onSubmit: async (values) => values.name.length,
+      audit: (result) => {
+        expectTypeOf(result).toEqualTypeOf<number>();
+        // @ts-expect-error The result is a number.
+        result.toUpperCase();
+      },
+    });
+    expectTypeOf<ResultOf<typeof form>>().toEqualTypeOf<number>();
+    after({
+      defaultValues: { age: 1 },
+      summary: (values) => values.age.toFixed(),
+      onSubmit: async (values) => values.age,
+      audit: (result) => expectTypeOf(result).toEqualTypeOf<number>(),
+    });
+    // @ts-expect-error audit takes the awaited result.
+    after({ fields: complete, summary: (values) => values.name, onSubmit: async () => 1, audit: (_result: string) => {} });
+  });
+
   it("adds fields only where the step is", () => {
     const without = pipe(defineForm, summary);
     expectTypeOf(without).toEqualTypeOf<ExtendedDefine<ConfigOption & Summary>>();
