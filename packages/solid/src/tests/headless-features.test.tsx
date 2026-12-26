@@ -355,10 +355,65 @@ describe("failures", () => {
     });
     await settle();
     expect(shownError(host)).toBe("Error: no start");
-    expect(channel.log.slice(0, 3)).toEqual(["setup", "channel start", "channel stop"]);
-    // Solid 2 keeps what failed until the boundary goes. Solid 1 drops it at once.
-    dispose();
+    // Solid 2 keeps the failed owner until the boundary goes, but the form doesn't wait for that.
     expect(channel.log).toEqual(["setup", "channel start", "channel stop", "cleanup"]);
+    dispose();
+    expect(channel.log).toHaveLength(4);
+  });
+
+  it.each([
+    { cleanups: "work", fail: () => {} },
+    { cleanups: "throw too", fail: () => { throw new Error("no cleanup"); } },
+  ])("disposes the form at once and only once when a substitute's connect throws halfway and its cleanups $cleanups", async ({ fail }) => {
+    const channel = createChannel();
+    const signals: { readonly aborted: boolean }[] = [];
+    const settled: Promise<{ readonly status: string }>[] = [];
+    const saving = defineForm({
+      defaultValues: { name: "Ada" },
+      onSubmit(_values, { signal }) {
+        signals.push(signal);
+        return new Promise<string>(() => {});
+      },
+    });
+    const substitute = feature({
+      name: "connection",
+      setup({ onCleanup }, submit: () => Promise<{ readonly status: string }>) {
+        let stop: (() => void) | undefined;
+        onCleanup(() => {
+          channel.log.push("cleanup");
+          fail();
+        });
+        return {
+          connect() {
+            stop = channel.subscribe(() => {});
+            settled.push(submit());
+            throw new Error("no connect");
+          },
+          disconnect() {
+            channel.log.push("disconnect");
+            stop?.();
+            fail();
+          },
+        };
+      },
+    });
+    const { host, dispose } = mountGuarded(() => {
+      createHeadlessForm({ definition: saving, engine, features: (plan, form) => pipe(plan, substitute(form.submit)) });
+      return null;
+    });
+    await settle();
+    expect(shownError(host)).toBe("Error: no connect");
+    // The boundary still stands, so nothing here waited for it to go.
+    const once = ["channel start", "cleanup", "disconnect", "channel stop"];
+    expect(channel.log).toEqual(once);
+    expect(channel.listeners.size).toBe(0);
+    expect(settled).toHaveLength(1);
+    expect(await settled[0]).toMatchObject({ status: "cancelled" });
+    // The engine may have cancelled before it called `onSubmit`.
+    expect(signals.every(({ aborted }) => aborted)).toBe(true);
+
+    dispose();
+    expect(channel.log).toEqual(once);
   });
 
   it("stops the other resources when one can't stop", () => {

@@ -128,7 +128,9 @@ function runAll(tasks: readonly (() => void)[]) {
 /**
  * Connects once the current owner has mounted, and disposes the form with that
  * owner. An owner that is disposed before that never connects. A `connect`
- * that throws reaches the nearest error boundary, as from any other effect.
+ * that throws reaches the nearest error boundary, as from any other effect. The
+ * form is disposed first, because Solid 2 keeps the failed owner until the
+ * boundary goes, and what had started would run until then.
  */
 function connectWithOwner(form: object, dispose: () => void) {
   const connection = connectionOf(form);
@@ -138,17 +140,28 @@ function connectWithOwner(form: object, dispose: () => void) {
   }
   let disposed = false;
   let started = false;
-  onCleanup(() => {
+  const release = () => {
+    if (disposed) return;
     disposed = true;
     // First, so that the resources still run when the cancelled submission is published.
     // Core's connection has stopped after it. A substitute may have registered no cleanup.
     runAll([dispose, () => { if (started) connection.disconnect(); }]);
-  });
+  };
+  onCleanup(release);
   onMounted(() => {
     if (disposed) return;
     // Set first, because a `connect` that throws may have started something.
     started = true;
-    connection.connect();
+    try {
+      connection.connect();
+    } catch (error) {
+      try {
+        release();
+      } catch {
+        // The start's error is why there is nothing to show, so report that one.
+      }
+      throw error;
+    }
   });
 }
 
