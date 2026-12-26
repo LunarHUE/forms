@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from "vitest";
 import { feature, type FeatureContext } from "./feature.js";
-import { pipe } from "./fixtures/pipe.js";
+import { pipe } from "../define/pipe.js";
 import { featurePlan, installFeatures } from "./plan.js";
 
 interface Form {
