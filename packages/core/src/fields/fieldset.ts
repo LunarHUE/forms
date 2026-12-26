@@ -46,7 +46,8 @@ export type FieldsetDefaults<T> = { readonly [K in MissingDefault<T>]: Supplied<
   readonly [K in Exclude<keyof T, MissingDefault<T>>]?: Supplied<T[K]>;
 };
 
-type DefaultsArgs<T> = [MissingDefault<T>] extends [never]
+/** What `fieldsetDefaults` takes after the fieldset. `defaults` can be left out when the fieldset is complete. */
+export type DefaultsArgs<T> = [MissingDefault<T>] extends [never]
   ? [defaults?: FieldsetDefaults<T>]
   : [defaults: FieldsetDefaults<T>];
 
