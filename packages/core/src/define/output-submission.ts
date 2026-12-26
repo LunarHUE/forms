@@ -1,5 +1,6 @@
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
 import type { FormState } from "../internal/form-state.js";
+import type { SubmissionEngineFor } from "../submission/engine.js";
 import { keepRowErrors, placeRowErrors, type RowErrorPlacement, type SubmittedRowErrors } from "../submission/place-rows.js";
 import type { DefinitionTypes, ResolveArgs, SubmitContext } from "./definition.js";
 import type { ConfigOption } from "./extension.js";
@@ -86,7 +87,8 @@ interface AnyContext<F extends Fieldset, Props, Intent> extends SubmitContext<Fi
 
 /** `mountFields` options for a definition that also has a submission step. */
 export interface MountFieldsSubmissionOptions<F extends Fieldset, Props, Result, Intent, Call extends readonly unknown[]>
-  extends Pick<MountFieldsOptions<F, Props, Result>, "engine" | "rows" | "timing"> {
+  extends Pick<MountFieldsOptions<F, Props, Result>, "rows" | "timing"> {
+  readonly engine: SubmissionEngineFor<NoInfer<Intent>>;
   readonly definition: Pick<OutputSubmissionDefinition<ConfigOption, F, Props, Result, Intent, Call, AnyContext<F, Props, Intent>>, "resolve">;
 }
 
