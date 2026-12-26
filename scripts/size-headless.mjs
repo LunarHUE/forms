@@ -41,49 +41,16 @@ const fixtures = [
   },
   {
     name: "Headless form",
-    // The library has no default store or form yet, so the fixture joins the
-    // parts itself. Those lines are in the size.
     source: `
       import { defineForm } from "../packages/core/dist/esm/define/definition.js";
-      import { mount } from "../packages/core/dist/esm/define/mount.js";
-      import { featurePlan } from "../packages/core/dist/esm/features/plan.js";
-      import { equalValues } from "../packages/core/dist/esm/internal/equality.js";
-      import { createFormState } from "../packages/core/dist/esm/internal/form-state.js";
-      import { createTransactionState } from "../packages/core/dist/esm/internal/transaction.js";
+      import { mountForm } from "../packages/core/dist/esm/define/headless.js";
       import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
-
-      const idle = { status: "idle" };
-      const features = featurePlan({ state: true, status: true, submit: true, reset: true });
-
       export const define = (config) => {
         const definition = defineForm(config);
-        return (...props) => mount({
-          definition,
-          features,
-          engine: createSubmissionEngine,
-          createStore: ({ defaultValues }) => {
-            const state = createFormState(defaultValues, equalValues);
-            const status = createTransactionState(idle);
-            const prepare = () => {
-              const { values } = state.get();
-              return { input: values, output: values };
-            };
-            return { store: { state, status }, hooks: { prepare, publish: status.set } };
-          },
-          createForm: ({ state, status }, submission) => ({
-            state,
-            status,
-            submit: submission.submit,
-            reset(options) {
-              submission.cancel();
-              status.set(idle);
-              state.reset(options);
-            },
-          }),
-        }, ...props);
+        return (...props) => mountForm({ definition, engine: createSubmissionEngine }, ...props);
       };
     `,
-    modules: ["define/definition.js", "define/mount.js", "features/plan.js", ...stateModules, "submission/engine.js"],
+    modules: ["define/definition.js", "define/headless.js", "define/mount.js", "features/plan.js", ...stateModules, "internal/field-handle.js", "submission/engine.js"],
     deepEquality: true,
     check: checkHeadless,
   },
@@ -117,8 +84,8 @@ ${rows.map(({ name, modules }) => `- ${name}: ${modules.join(", ")}`).join("\n")
 
 Included: top-level fields, dirty, touched, errors, reset, transactions and
 whole-state subscriptions. The headless form adds definitions with props,
-mounting with an empty feature plan, submission and the fixture's own wiring.
-Not included: field handles, nested paths, per-field subscriptions, arrays,
+lazy field handles, field subscriptions, submission and disposal.
+Not included: nested paths, arrays,
 validation, schemas, any feature and any framework or DOM code. These sizes are
 not comparable with a complete 0.2 form or a native one.`);
 
@@ -203,7 +170,13 @@ async function checkHeadless({ define }) {
     },
   }));
 
-  checkState(mountForm({ name: "" }).form.state, undefined);
+  const { form: sample } = mountForm({ name: "" });
+  checkState({
+    ...sample,
+    setValue: (key, value, options) => sample.field(key).setValue(value, options),
+    setErrors: (key, errors) => sample.field(key).setErrors(errors),
+    setTouched: (key, touched) => sample.field(key).setTouched(touched),
+  }, undefined);
 
   const props = { name: "Ada" };
   const { form, dispose } = mountForm(props);
@@ -211,22 +184,25 @@ async function checkHeadless({ define }) {
   const statuses = [];
   form.status.subscribe(({ status }) => statuses.push(status));
 
-  form.state.setValue("name", "Grace");
-  const values = form.state.get().values;
-  assert.deepEqual(await form.submit("save"), { status: "succeeded", intent: "save", result: "GRACE" });
+  const changes = [];
+  const name = form.field("name");
+  const stop = name.subscribe(() => changes.push(name.get().value));
+  name.setValue("Grace");
+  const values = form.get().values;
+  assert.deepEqual(await form.submit(), { status: "succeeded", intent: undefined, result: "GRACE" });
   assert.deepEqual(saves, [{ values, input: values, props }]);
   assert.equal(form.status.get().status, "succeeded");
-  assert.equal(other.state.get().values.name, "Lin");
+  assert.equal(other.get().values.name, "Lin");
   assert.equal(other.status.get().status, "idle");
 
   respond = () => { throw new Error("offline"); };
-  assert.equal((await form.submit("save")).status, "failed");
+  assert.equal((await form.submit()).status, "failed");
 
   // A reset cancels the pending save, and its late result changes nothing.
   const pending = Promise.withResolvers();
   respond = () => pending.promise;
-  const attempt = form.submit("save");
-  assert.equal(form.submit("again"), attempt);
+  const attempt = form.submit();
+  assert.equal(form.submit(), attempt);
   await Promise.resolve();
   assert.equal(saves.length, 3, "reset while the handler is awaiting its result");
   form.reset();
@@ -235,12 +211,14 @@ async function checkHeadless({ define }) {
   assert.equal((await attempt).status, "cancelled");
   await new Promise((done) => { setTimeout(done); });
   assert.equal(form.status.get().status, "idle");
-  assert.equal(form.state.get().values.name, "Ada");
-  assert.deepEqual(form.state.get().dirty, {});
+  assert.equal(form.get().values.name, "Ada");
+  assert.deepEqual(form.get().dirty, {});
   assert.deepEqual(statuses, [
-    "submitting", "succeeded", "submitting", "failed", "submitting", "cancelled", "idle",
+    "submitting", "succeeded", "submitting", "failed", "submitting", "idle",
   ]);
 
+  stop();
+  assert.deepEqual(changes, ["Grace", "Ada"]);
   dispose();
-  assert.equal((await form.submit("save")).status, "cancelled");
+  assert.equal((await form.submit()).status, "cancelled");
 }
