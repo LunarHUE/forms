@@ -46,7 +46,11 @@ export interface MountOptions<
   Resolved extends ResolvedDefinition<Input, Output, Props, Result> = ResolvedDefinition<Input, Output, Props, Result>,
 > {
   readonly definition: MountDefinition<Input, Output, Props, Result, Resolved>;
-  readonly features: FeaturePlan<Form, Features>;
+  /**
+   * A function makes the plan for each new form, so that features can be given
+   * that form. What it registers with `onCleanup` runs after their cleanups.
+   */
+  readonly features: FeaturePlan<Form, Features> | ((form: Form, onCleanup: OnCleanup) => FeaturePlan<Form, Features>);
   /** Required, so this module never imports an engine the caller didn't pick. */
   readonly engine: SubmissionEngine;
   /**
@@ -79,9 +83,9 @@ export interface Mounted<Form, Intent, Result> {
 /**
  * Makes one form instance. It resolves the definition with `props`, starts the
  * given engine and installs the features. Instances share only what the
- * definition and the options share by reference. If a feature's setup throws,
- * the instance is disposed and that error reaches the caller, even if a
- * cleanup throws too.
+ * definition and the options share by reference. If making the plan or a
+ * feature's setup throws, the instance is disposed and that error reaches the
+ * caller, even if a cleanup throws too.
  */
 export function mount<
   Input,
@@ -148,7 +152,9 @@ export function mount<
   };
 
   try {
-    return { form: installFeatures(options.features, options.createForm(store, submission), onCleanup), submission, dispose };
+    const made = options.createForm(store, submission);
+    const plan = typeof options.features === "function" ? options.features(made, onCleanup) : options.features;
+    return { form: installFeatures(plan, made, onCleanup), submission, dispose };
   } catch (error) {
     // An earlier setup may have started a submission or registered a cleanup.
     try {
