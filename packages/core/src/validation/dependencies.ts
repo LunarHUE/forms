@@ -51,8 +51,10 @@ export type EditSelector<Changed extends string, Selected extends string> = (
 
 /**
  * Makes the step that names the top-level fields this one's checks read. The
- * names add to those of earlier steps. The step doesn't know the form, so
- * `createEditSelector` is what checks that they exist.
+ * names add to those of earlier steps. The step doesn't know the form, so what
+ * takes the fields checks that the names exist: `createEditSelector`, or
+ * `withOutput` and `validateFieldset`, where a field in a group or a row can
+ * only name the ones beside it. Those two let a name typed as `string` pass.
  *
  * It only declares them. Nothing runs until a caller passes the fields to
  * `createEditSelector`, and `validate` still passes a check its own field's

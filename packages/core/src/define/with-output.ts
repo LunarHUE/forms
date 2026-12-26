@@ -27,7 +27,7 @@ interface Checked {
   readonly "~checked": true;
 }
 
-/** The `fields` option, refused when a check in them reads a field that isn't beside its own. */
+/** The `fields` option, refused when one of them depends on or reads a field that isn't beside it. */
 interface CheckedFields<F extends Fieldset> extends FieldsOption<F> {
   readonly fields: F & CheckSiblings<F>;
 }
