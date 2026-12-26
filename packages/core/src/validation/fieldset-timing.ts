@@ -1,3 +1,4 @@
+import type { FieldsetError } from "../define/with-output.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
 import { own } from "../internal/equality.js";
 import type { CheckMark } from "../internal/form-state.js";
@@ -142,6 +143,8 @@ export function createFieldsetTiming<T extends Fieldset>(
   form: TimedForm<FieldsetInput<NoInfer<T>>>,
   fieldset: T & CheckSiblings<T>,
   { on, onFailure }: FieldsetTimingOptions = {},
+  // Internal, as in `checkOutput`.
+  place = (error: FieldsetError) => error,
 ): FieldsetTiming<T> {
   type Key = keyof T & string;
   type Result = FieldsetResult<ScopedOutput<T, readonly Key[]>>;
@@ -255,7 +258,7 @@ export function createFieldsetTiming<T extends Fieldset>(
           else if (failed) continue;
           else if (checked.current?.get(key) === mark) settledKeys.push(key);
           const issues = outdated ? [] : found.filter(({ path }) => path[0] === key);
-          setIssues<Record<string, unknown>>(form, key, issues.map(toError));
+          setIssues<Record<string, unknown>>(form, key, issues.map((issue) => place(toError(issue))));
         }
         // Without its mark, a field says that nothing newer than its issues is on the way.
         if (mark && settledKeys.length > 0) markChecked(form, settledKeys);
