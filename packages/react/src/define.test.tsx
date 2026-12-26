@@ -35,8 +35,8 @@ function TextField({ handle }: { readonly handle: StateHandle<string> }) {
   return <input aria-label="name" value={value} onChange={(event) => handle.setValue(event.target.value)} />;
 }
 
-function Contact({ definition = contact, name }: { readonly definition?: typeof contact; readonly name: string }) {
-  const form = useForm(definition, { id: 1, name });
+function Contact({ definition, name }: { readonly definition?: typeof contact; readonly name: string }) {
+  const form = useForm(definition ?? contact, { id: 1, name });
   const status = useSyncExternalStore(form.status.subscribe, form.status.get, form.status.get);
   useEffect(() => {
     current = form;
