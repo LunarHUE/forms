@@ -74,13 +74,20 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
   const places = new WeakMap<object, Place>();
   const status = createTransactionState<HistoryStatus>({ canUndo: false, canRedo: false });
 
-  // The latest reset behind each state of the form, so a rollback needs no cleanup here either.
+  // The latest reset behind each state of the form.
   const resets = new WeakMap<object, Reset | undefined>();
   const latest = () => resets.get(form.get());
-  // The one that `steps` come after. Until the journal delivers something newer than the
-  // form's latest reset, the two differ and `steps` are out of date.
+  // The one that `steps` come after. While the form's latest is another, `steps` are out of date.
   let base: Reset | undefined;
   let resetting = 0;
+  // Numbers the form's states in the order they were written.
+  const order = new WeakMap<object, number>();
+  const orderOf = (state: object) => order.get(state) ?? 0;
+  let writes = 0;
+  // The state up to which a reset was taken in before the journal delivered it, or -1.
+  let ahead = -1;
+  // The values that the last step ends with.
+  let last: object = form.get().values;
 
   const settle = (next: readonly Step[], count: number) => {
     steps = next;
@@ -117,7 +124,33 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
 
   const clear = () => { settle([], 0); };
 
-  const release = form.beforeWrite((next, current) => { resets.set(next, resets.get(current)); });
+  /** Starts over after `reset`. The status changes only with the `advance` that follows. */
+  const restart = (reset: Reset) => {
+    base = reset;
+    steps = [];
+    done = 0;
+    last = reset.values;
+    ahead = -1;
+  };
+
+  /** Takes in the values of a newer state, `replayed` when only `undo` or `redo` made them. */
+  const advance = (values: object, replayed: boolean) => {
+    const step = stepBetween(last, values);
+    last = values;
+    const place = replayed ? placeOf(values) : undefined;
+    if (place !== undefined || step.length === 0) {
+      settle(steps, place ?? done);
+      return;
+    }
+    const next = [...steps.slice(0, done), step];
+    const kept = next.slice(Math.max(0, next.length - limit));
+    settle(kept, kept.length);
+  };
+
+  const release = form.beforeWrite((next, current) => {
+    resets.set(next, resets.get(current));
+    order.set(next, ++writes);
+  });
 
   resetHooks.set(form.get, () => {
     const state = form.get();
@@ -127,34 +160,26 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
     resetting++;
     return (kept) => {
       resetting--;
-      if (!kept) resets.set(state, before);
-      // If the journal has delivered this reset, `steps` are the edits since. One inside another waits for it.
-      else if (resetting === 0 && latest() !== base) clear();
+      // Not `state`, since a refused last write may have marked the one that the rollback put back.
+      if (!kept) resets.set(form.get(), before);
+      const reset = latest();
+      // One inside another waits for it.
+      if (resetting > 0 || !reset || reset === base) return;
+      // The journal delivers no transaction when nothing differs from before the reset, even if
+      // a listener wrote since. If it is only late, its transactions replace this step.
+      const now = form.get();
+      restart(reset);
+      ahead = orderOf(now);
+      advance(now.values, false);
     };
   });
 
-  const unsubscribe = journal.subscribe(({ origin, patches, after }) => {
+  const unsubscribe = journal.subscribe(({ origin, after }) => {
     const reset = resets.get(after);
     // A listener has reset the form since this commit.
     if (reset !== latest()) return;
-    let step: Step;
-    if (reset && reset !== base) {
-      base = reset;
-      steps = [];
-      done = 0;
-      // Only what was written after the reset, if the same transaction has any of that.
-      step = stepBetween(reset.values, after.values);
-      if (step.length === 0) clear();
-    } else {
-      step = patches.filter(({ member }) => member === "values");
-    }
-    const place = origin === own ? placeOf(after.values) : undefined;
-    if (place !== undefined) settle(steps, place);
-    else if (step.length > 0) {
-      const next = [...steps.slice(0, done), step];
-      const kept = next.slice(Math.max(0, next.length - limit));
-      settle(kept, kept.length);
-    }
+    if (reset && (reset !== base || orderOf(after) <= ahead)) restart(reset);
+    advance(after.values, origin === own);
   });
 
   const api: History = {

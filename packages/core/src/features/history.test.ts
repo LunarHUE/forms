@@ -666,6 +666,21 @@ function setupEqual(limit?: number) {
   return made;
 }
 
+/** A form whose engine calls `cancel` on a reset, and whose `early` listener is ahead of the journal's. */
+function setupHooks() {
+  const cancel = vi.fn<() => void>();
+  const early = vi.fn<() => void>();
+  const { form } = mountForm({
+    definition,
+    engine: (hooks) => ({ ...createSubmissionEngine(hooks), cancel }),
+    features: (plan, made) => {
+      made.subscribe(early);
+      return pipe(plan, journal(), history(made));
+    },
+  });
+  return { form, cancel, early, ...form.history, name: form.field("name"), age: form.field("age") };
+}
+
 describe("a reset", () => {
   it.each<[string, () => Parameters<ReturnType<typeof setup>["form"]["reset"]>[0]]>([
     ["the baseline", () => undefined],
@@ -777,8 +792,11 @@ describe("a reset", () => {
     const stop = form.subscribe(() => {
       stop();
       name.setValue("again");
+      name.setValue("and again");
     });
     form.reset();
+    expect(now()).toEqual(["and again", 1]);
+    expect(undo()).toBe(true);
     expect(now()).toEqual(["again", 1]);
     expect(undo()).toBe(true);
     expect(now()).toEqual(["", 1]);
@@ -892,6 +910,127 @@ describe("a reset", () => {
       expect(form.get().values).toMatchObject({ name: "", age: 1 });
     },
   );
+
+  it.each([["changes nothing", ""], ["changes values", "Ada"]])(
+    "that %s keeps the steps when a hook refuses its last write",
+    (_what, last) => {
+      const { form, cancel, undo, redo, status, name, age } = setupHooks();
+      name.setValue("Ada");
+      name.setValue(last);
+      age.setValue(5);
+      undo();
+      const before = form.get();
+      const listener = vi.fn<() => void>();
+      form.subscribe(listener);
+      status.subscribe(listener);
+      // The reset then ends by putting back the state from before it.
+      cancel.mockImplementationOnce(() => {
+        name.setValue("other");
+        name.setValue(last);
+      });
+      const allow = form.beforeWrite((next) => {
+        if (next === before) throw new Error("no restoring");
+      });
+      expect(() => { form.reset(); }).toThrow("no restoring");
+      allow();
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(form.get()).toBe(before);
+      expect(listener).not.toHaveBeenCalled();
+      expect(status.get()).toEqual(flags(true, true));
+      expect(redo()).toBe(true);
+      expect(form.get().values).toMatchObject({ name: last, age: 5 });
+      expect([undo(), undo()]).toEqual([true, true]);
+      form.reset();
+      expect([undo(), redo()]).toEqual([false, false]);
+    },
+  );
+
+  it("can be undone to at once when a listener ahead of the journal puts back the values from before it", () => {
+    const { form, early, undo, redo, status, name, age } = setupHooks();
+    name.setValue("A");
+    name.setValue("Ada");
+    undo();
+    redo();
+    age.setValue(2);
+    undo();
+    early.mockImplementationOnce(() => { name.setValue("Ada"); });
+    form.reset();
+    expect(form.get().values).toMatchObject({ name: "Ada", age: 1 });
+    expect(status.get()).toEqual(flags(true, false));
+    age.setValue(3);
+    expect(undo()).toBe(true);
+    expect(form.get().values).toMatchObject({ name: "Ada", age: 1 });
+    expect(undo()).toBe(true);
+    expect(form.get().values).toMatchObject({ name: "", age: 1 });
+    expect(undo()).toBe(false);
+    expect([redo(), redo(), redo()]).toEqual([true, true, false]);
+    expect(form.get().values).toMatchObject({ name: "Ada", age: 3 });
+  });
+
+  it("during a delivery keeps two edits in answer to it as two steps", () => {
+    const { form, undo, name, age } = setup();
+    let answer = false;
+    form.subscribe(({ values }) => {
+      if (!answer || values.name !== "") return;
+      answer = false;
+      age.setValue(2);
+      age.setValue(3);
+    });
+    // This one is after history, so its reset runs while the edit is still being delivered.
+    const stop = form.journal.subscribe(() => {
+      stop();
+      answer = true;
+      form.reset();
+    });
+    name.setValue("Ada");
+    const seen = [];
+    while (undo()) seen.push(form.get().values.age);
+    expect(seen).toEqual([2, 1]);
+    expect(form.get().values.name).toBe("");
+  });
+
+  it("whose listener writes and throws was kept, and throws the first error", () => {
+    const { form, early, undo, status, name } = setupHooks();
+    name.setValue("A");
+    name.setValue("Ada");
+    undo();
+    early.mockImplementationOnce(() => {
+      name.setValue("A");
+      throw new Error("listener");
+    });
+    const stop = status.subscribe(() => { throw new Error("status"); });
+    expect(() => { form.reset(); }).toThrow("listener");
+    stop();
+    expect(status.get()).toEqual(flags(true, false));
+    expect(undo()).toBe(true);
+    expect(form.get().values.name).toBe("");
+    expect(undo()).toBe(false);
+  });
+
+  it("that changes nothing was kept when a listener of what was written meanwhile throws", () => {
+    const { form, cancel, early, undo, redo, name, age } = setupHooks();
+    name.setValue("Ada");
+    name.setValue("");
+    cancel.mockImplementationOnce(() => { age.setValue(9); });
+    early.mockImplementationOnce(() => { throw new Error("listener"); });
+    expect(() => { form.reset(); }).toThrow("listener");
+    expect(form.get().values).toMatchObject({ name: "", age: 9 });
+    expect([undo(), undo()]).toEqual([true, false]);
+    expect(form.get().values).toMatchObject({ name: "", age: 1 });
+    expect([redo(), redo()]).toEqual([true, false]);
+  });
+
+  it("that changes nothing was kept when a listener of the history's status throws", () => {
+    const { form, undo, redo, status, name } = setup();
+    name.setValue("Ada");
+    name.setValue("");
+    const stop = status.subscribe(() => { throw new Error("status"); });
+    expect(() => { form.reset(); }).toThrow("status");
+    stop();
+    expect(status.get()).toEqual(flags(false, false));
+    expect([undo(), redo()]).toEqual([false, false]);
+    expect(form.status.get()).toEqual({ status: "idle" });
+  });
 
   it("of one form leaves another's steps", () => {
     const [one, two] = [setup(), setup()];
