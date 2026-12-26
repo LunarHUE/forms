@@ -34,7 +34,12 @@ export function validateFields<V extends FieldInputs<S> & FieldReads<S[keyof S]>
     let passed = true;
     for (const [key, failures] of results) {
       const toError = (failure: CheckFailure): FormError => {
-        if (failure.source === "returned") return failure.error;
+        if (failure.source === "returned") {
+          const { error, inside } = failure;
+          if (!inside) return error;
+          const placed = { ...error, path: [key, ...inside] };
+          return placed;
+        }
         const { cause } = failure;
         return mapError({ source: "thrown", message: cause instanceof Error ? cause.message : String(cause), path: [key], cause });
       };

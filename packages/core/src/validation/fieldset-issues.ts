@@ -13,10 +13,14 @@ const isObject = (value: unknown): value is object => typeof value === "object" 
 /**
  * The path in `after` of an issue found in `before`, or undefined when an edit
  * may have made it stale. It follows a row to its new index. An issue about a
- * whole field, an array included, needs that field's value to be the same.
+ * whole field, an array included, needs that field's value to be the same. So
+ * does one that a check of the whole array put on a row.
  */
-export function currentPath(fields: Fieldset, { source, path }: FieldsetIssue, before: unknown, after: unknown): FieldsetPath | undefined {
-  const current = [...path];
+export function currentPath(fields: Fieldset, issue: FieldsetIssue, before: unknown, after: unknown): FieldsetPath | undefined {
+  const { source, path: full } = issue;
+  const current = [...full];
+  // The field whose check or schema made the issue.
+  const path = (source === "returned" && issue.from) || full;
   let group: unknown = fields;
   for (let at = 0; at < path.length; at++) {
     const key = String(path[at]);
