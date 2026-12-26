@@ -40,7 +40,7 @@ const failuresOf = (result: ValidatorResult<FormError>): readonly CheckFailure[]
   ([] as readonly FormError[]).concat(result ?? []).map((error) => ({ source: "returned", error }));
 const thrown = (cause: unknown): CheckFailure => ({ source: "thrown", cause });
 
-const isPromise = <T extends object>(result: T | PromiseLike<unknown> | null | undefined): result is PromiseLike<unknown> =>
+const isPromise = (result: unknown): result is PromiseLike<unknown> =>
   typeof result === "object" && result !== null && "then" in result;
 
 const start: AsyncField["~async"]["start"] = (field, value, siblings, signal) => {
