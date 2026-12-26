@@ -92,7 +92,7 @@ function mountTeam() {
     dispose,
     live: () => live,
     /** The row of the member with this id. */
-    row(id: number): Row {
+    row(this: void, id: number): Row {
       const { items, rows: list } = rows.get();
       const row = list[items.findIndex((item) => item.id === id)];
       if (!row) throw new Error(`No member ${id}.`);
@@ -102,7 +102,7 @@ function mountTeam() {
     /** Each row's id and errors. */
     shown: () => [...host.querySelectorAll("span")].map(({ textContent }) => textContent),
     status: () => getAs(host, "output", HTMLElement).textContent,
-    async submit() {
+    async submit(this: void) {
       const result = await form.submit();
       await settle();
       return result.status;
