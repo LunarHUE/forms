@@ -21,6 +21,7 @@ import {
   type PropsOf,
   type ResultOf,
   type SolidHeadlessForm,
+  type EachRows,
   type KeyedRows,
   type Row,
   type RowFieldState,
@@ -254,6 +255,26 @@ it("types the rows of a definition made with withRows", () => {
     // @ts-expect-error the title is required
     createForm(team);
     expectTypeOf(createForm(define({ defaultValues: { name: "" } }))).not.toHaveProperty("rows");
+  };
+  expectTypeOf(mounted).toBeFunction();
+});
+
+it("types the rows inside a row", () => {
+  const tags = each({ id: field(""), weight: field(1) }, { keyOf: ({ id }) => id });
+  const lines = each({ sku: field(""), tags }, { keyOf: ({ sku }) => sku });
+  const order = withRows(withFields(define))({ fields: { lines } });
+  const mounted = (row: Row) => {
+    const rows = createForm(order).rows("lines");
+    expectTypeOf(rows).toEqualTypeOf<EachRows<typeof lines>>();
+    expectTypeOf(createRows(rows)).toEqualTypeOf<() => readonly Row[]>();
+    const inner = rows.rows(row, "tags");
+    expectTypeOf(inner).toEqualTypeOf<KeyedRows<{ id: string; weight: number }>>();
+    expectTypeOf(createRows(inner)).toEqualTypeOf<() => readonly Row[]>();
+    expectTypeOf(createFieldState(inner.field(row, "weight"))).toEqualTypeOf<() => RowFieldState<number>>();
+    // @ts-expect-error sku has no rows
+    rows.rows(row, "sku");
+    // @ts-expect-error a tag has no rows
+    inner.rows(row, "id");
   };
   expectTypeOf(mounted).toBeFunction();
 });

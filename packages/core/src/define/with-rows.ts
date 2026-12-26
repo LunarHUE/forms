@@ -1,16 +1,12 @@
-import type { EachField } from "../fields/each.js";
 import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
-import { createKeyedRows, type KeyedRows } from "../fields/keyed-rows.js";
-import { own } from "../internal/equality.js";
+import { createItemRows, type EachKey, type EachRows } from "../fields/keyed-rows.js";
 import type { DefinitionInstance } from "./definition.js";
 import type { ConfigOption, ExtendedDefinition } from "./extension.js";
 import type { HeadlessForm } from "./headless.js";
 import type { FieldsConfig, FieldsDefine, FieldsOption } from "./with-fields.js";
 
 /** Returns the rows of the top-level `each` field at `key`, the same object on every call. */
-export type FormRows<F extends Fieldset> = <K extends { [N in keyof F & string]: F[N] extends EachField ? N : never }[keyof F & string]>(
-  key: K,
-) => KeyedRows<F[K] extends EachField<infer T> ? FieldsetInput<T> : never>;
+export type FormRows<F extends Fieldset> = <K extends EachKey<F>>(key: K) => EachRows<F[K]>;
 
 /** A definition whose forms have `rows`. */
 export interface RowsDefinition<Options extends ConfigOption, F extends Fieldset, Props, Result>
@@ -42,8 +38,11 @@ export type RowsDefine<Options extends ConfigOption> = <F extends Fieldset, Prop
  * if (ada) members.field(ada, "name").setValue("Grace");
  * ```
  *
+ * An `each` directly in a row has its own rows. `members.rows(ada, "tags")`
+ * returns them, and they stay with `ada` when it moves.
+ *
  * `keyOf` matches rows when the whole array is replaced or reset. Without it
- * they stay by index. Two rows with the same key make the mount throw. Later
+ * they stay by index. Two rows of one array with the same key make the mount throw. Later
  * they refuse the write or reset that has them, before anything changes.
  */
 export function withRows<Options extends ConfigOption>(define: FieldsDefine<Options>): RowsDefine<Options> {
@@ -67,15 +66,12 @@ export function withRows<Options extends ConfigOption>(define: FieldsDefine<Opti
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         const form = instance.form as HeadlessForm<Record<string, unknown>, unknown>;
         // Mounting just resolved the config, so these are this instance's own fields.
-        const made = new Map<string, ReturnType<typeof createKeyedRows>>();
-        for (const [key, node] of Object.entries(fields)) {
-          // The field's rows are what its `keyOf` takes.
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-          if (own(node, "~each")) made.set(key, createKeyedRows(form, key, own(node, "keyOf") as never));
-        }
-        // `FormRows` allows only the names that are in the map.
+        const { rows, track } = createItemRows(fields, form.field);
+        track(form.get().values);
+        form.beforeWrite(({ values }) => { track(values); });
+        // `FormRows` allows only the names of `each` fields.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        return { ...instance, form: { ...form, rows: ((key: string) => made.get(key)) as FormRows<F> } };
+        return { ...instance, form: { ...form, rows: rows as unknown as FormRows<F> } };
       },
     };
   };

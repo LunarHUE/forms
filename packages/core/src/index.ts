@@ -38,7 +38,7 @@ export type { ConfigOption, ExtendedDefine, ExtendedDefinition, OptionStep } fro
 export type { FieldsDefine, FieldsOption } from "./define/with-fields.js";
 export type { FormRows, RowsDefine, RowsDefinition } from "./define/with-rows.js";
 export type { EachField, EachOptions } from "./fields/each.js";
-export type { KeyedRows, RowFieldHandle, RowFieldState } from "./fields/keyed-rows.js";
+export type { EachRows, KeyedRows, NestedRows, RowFieldHandle, RowFieldState } from "./fields/keyed-rows.js";
 export type { Row, RowList } from "./fields/rows.js";
 export type { DefaultField, Field } from "./fields/field.js";
 export type { FieldsetInput } from "./fields/fieldset.js";

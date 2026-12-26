@@ -21,6 +21,7 @@ import {
   type PlatformAbortSignal,
   type PropsOf,
   type ResultOf,
+  type EachRows,
   type KeyedRows,
   type Row,
   type RowsDefine,
@@ -211,6 +212,44 @@ describe("withRows", () => {
     // @ts-expect-error another option can't follow it
     withAudit(withRows(withFields(define)));
     expectTypeOf(defineRows).toExtend<RowsDefine<Audit>>();
+  });
+});
+
+describe("rows inside a row", () => {
+  const tags = each({ id: field(""), weight: field(1) }, { keyOf: ({ id }) => id });
+  const lines = each({ sku: field(""), tags });
+  const orders = each({ id: field(""), lines, address: { phones: each({ number: field("") }) } });
+
+  it("have the types of their own fields at any depth", () => {
+    const shop = withRows(withFields(define))({ fields: { orders } });
+    const useRow = (row: Row) => {
+      const rows = shop["~mount"]().form.rows("orders");
+      expectTypeOf(rows).toEqualTypeOf<EachRows<typeof orders>>();
+      expectTypeOf(rows).toExtend<KeyedRows<InputOf<typeof shop>["orders"][number]>>();
+      expectTypeOf(rows.rows(row, "lines")).toEqualTypeOf<EachRows<typeof lines>>();
+      const inner = rows.rows(row, "lines").rows(row, "tags");
+      // Without rows of its own it is the plain type.
+      expectTypeOf(inner).toEqualTypeOf<KeyedRows<{ id: string; weight: number }>>();
+      expectTypeOf(inner).not.toHaveProperty("rows");
+      expectTypeOf(inner.field(row, "weight")).toEqualTypeOf<RowFieldHandle<number>>();
+      // @ts-expect-error id has no rows
+      rows.rows(row, "id");
+      // @ts-expect-error an order has no tags, its lines do
+      rows.rows(row, "tags");
+      // @ts-expect-error no rows inside a group
+      rows.rows(row, "address");
+      // @ts-expect-error no paths
+      rows.rows(row, "lines.tags");
+      // @ts-expect-error a row comes first
+      rows.rows("lines");
+      // @ts-expect-error a line needs its tags
+      rows.rows(row, "lines").insert(0, { sku: "pen" });
+      // @ts-expect-error weight is a number
+      inner.insert(0, { id: "a", weight: "1" });
+      // @ts-expect-error a tag has no sku
+      inner.field(row, "sku");
+    };
+    expectTypeOf(useRow).toBeFunction();
   });
 });
 

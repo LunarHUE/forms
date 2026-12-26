@@ -123,6 +123,13 @@ export const useFirstName = () => {
   const [row] = useMembers().get().rows;
   return row && ${fieldHook}(useMembers().field(row, "name"));
 };
+export const groups = each({ id: field(""), members }, { keyOf: ({ id }) => id });
+export const club = defineRows({ fields: { groups }, summary: (values) => String(values.groups.length) });
+export const useGroups = () => ${hook}(club).rows("groups");
+export const useGroupMembers = () => {
+  const [row] = useGroups().get().rows;
+  return row && useGroups().rows(row, "members");
+};
 export const submitProfile = () => ${hook}(profile).submit();
 `;
 
