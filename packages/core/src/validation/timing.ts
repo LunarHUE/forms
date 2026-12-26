@@ -3,11 +3,11 @@ import { hasOwn } from "../internal/equality.js";
 import type { CheckMark, FormKey, FormState } from "../internal/form-state.js";
 import type { FormResetOptions } from "../store.js";
 import type { ValidateTiming } from "../validator.js";
-import type { FieldInputs, FieldReads, FieldRecord } from "./check.js";
+import type { FieldInputs, FieldReads, SyncFieldRecord } from "./check.js";
 import type { EditSelector } from "./dependencies.js";
 import { validateFields, type ValidateFieldsOptions } from "./run.js";
 
-export interface ValidationTimingOptions<V, S extends FieldRecord> extends Pick<ValidateFieldsOptions<S>, "mapError"> {
+export interface ValidationTimingOptions<V, S extends SyncFieldRecord> extends Pick<ValidateFieldsOptions<S>, "mapError"> {
   /** What first checks a field, as in 0.2. Defaults to `"blur"`. After that, every edit does. */
   readonly on?: ValidateTiming | undefined;
   /**
@@ -38,7 +38,7 @@ export interface TimedWrites<V> {
 }
 
 /** The writes and checks of one form, timed. */
-export interface ValidationTiming<V, S extends FieldRecord> extends TimedWrites<V> {
+export interface ValidationTiming<V, S extends SyncFieldRecord> extends TimedWrites<V> {
   /**
    * Checks exactly the fields in `keys`, such as a wizard step's, or every
    * declared field for a submit. Each has then had its first check. Returns
@@ -121,7 +121,7 @@ export function createTimedWrites<V, Key extends string>(
  * if (timing.validate()) save(form.get().values);
  * ```
  */
-export function createValidationTiming<V extends FieldInputs<S> & FieldReads<S[keyof S]>, S extends FieldRecord>(
+export function createValidationTiming<V extends FieldInputs<S> & FieldReads<S[keyof S]>, S extends SyncFieldRecord>(
   form: TimedForm<V>,
   fields: S,
   { on, affected, mapError }: ValidationTimingOptions<NoInfer<V>, NoInfer<S>> = {},

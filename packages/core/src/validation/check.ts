@@ -12,6 +12,12 @@ export type CheckFailure =
 /** Field declarations by top-level field name. */
 export type FieldRecord = Readonly<Record<string, Field<unknown>>>;
 
+/** Refuses a field with a `validateAsync` step, whose check a synchronous run would skip. */
+export type SyncField = Field<unknown> & { readonly "~async"?: never };
+
+/** Field declarations by top-level field name, for checks that can't wait. */
+export type SyncFieldRecord = Readonly<Record<string, SyncField>>;
+
 /** The value each field of `S` holds while it is edited. */
 export type FieldInputs<S extends FieldRecord> = { readonly [K in keyof S]: FieldInput<S[K]> };
 
@@ -42,7 +48,7 @@ type ReadArgs<Reads> = unknown extends Reads ? [values?: unknown] : [values: Rea
  * `values` goes only to the checks marked with `~reads`. Another check may
  * have an optional second parameter of its own.
  */
-export function checkField<F extends Field<unknown>>(
+export function checkField<F extends SyncField>(
   field: F,
   value: FieldInput<F>,
   ...[values]: ReadArgs<FieldReads<F>>
@@ -73,17 +79,17 @@ export function checkField<F extends Field<unknown>>(
  * clear that field's earlier errors. A field without an entry wasn't checked,
  * so its errors stay.
  */
-export function checkFields<S extends FieldRecord, K extends keyof S & string>(
+export function checkFields<S extends SyncFieldRecord, K extends keyof S & string>(
   fields: S,
   values: FieldInputs<S> & FieldReads<S[keyof S]>,
   keys: readonly K[],
 ): ReadonlyMap<K, readonly CheckFailure[]>;
-export function checkFields<S extends FieldRecord>(
+export function checkFields<S extends SyncFieldRecord>(
   fields: S,
   values: FieldInputs<S> & FieldReads<S[keyof S]>,
   keys?: readonly (keyof S & string)[],
 ): ReadonlyMap<keyof S & string, readonly CheckFailure[]>;
-export function checkFields<S extends FieldRecord, K extends keyof S & string = keyof S & string>(
+export function checkFields<S extends SyncFieldRecord, K extends keyof S & string = keyof S & string>(
   fields: S,
   values: FieldInputs<S> & FieldReads<S[keyof S]>,
   keys?: readonly K[],
