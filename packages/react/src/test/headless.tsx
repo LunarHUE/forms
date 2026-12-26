@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useState } from "react";
 import { useSyncExternalStore } from "#lunarhue/react";
 // Relative, because core doesn't export the 0.3 form yet.
 import type { ResolveArgs } from "../../../core/src/define/definition.js";
@@ -43,6 +43,49 @@ interface Connectable {
 interface AdapterFeatures {
   readonly connection?: Connectable;
   readonly [name: string]: unknown;
+}
+
+/** Something a hook reads through `useSyncExternalStore`. */
+interface Readable {
+  get(this: void): unknown;
+}
+
+/** The parts of a form that the hooks subscribe to. */
+interface Subscribable {
+  get(this: void): { readonly values: object };
+  field(this: void, key: string): Readable & { readonly pending?: Readable };
+  readonly status: Readable;
+  /** Undefined for a field without rows, whatever the form's type says. */
+  rows?(this: void, key: string): Readable | undefined;
+}
+
+/** What each `get` returned when its form was made. By `get`, since a copy of a handle still has the same one. */
+const initial = new WeakMap<Readable["get"], unknown>();
+
+function keep(source: Readable | undefined) {
+  if (source) initial.set(source.get, source.get());
+}
+
+/**
+ * Keeps what the form shows before anything can change it, which is what the
+ * server rendered. A Suspense boundary may hydrate long after the form, when
+ * the current state no longer fits its HTML.
+ */
+function keepInitial(form: object) {
+  const { get, field, status, rows }: Partial<Subscribable> = form;
+  keep(status);
+  for (const key of Object.keys(get?.().values ?? {})) {
+    const handle = field?.(key);
+    keep(handle);
+    keep(handle?.pending);
+    keep(rows?.(key));
+  }
+}
+
+/** For `useSyncExternalStore`, which reads it on the server and to hydrate, then goes on with `get`. */
+function initialOf<T>(get: () => T): () => T;
+function initialOf(get: () => unknown) {
+  return () => (initial.has(get) ? initial.get(get) : get());
 }
 
 /** What a hook mounts its form with. */
@@ -96,6 +139,7 @@ function createConnection<T extends { readonly form: object }>(engine: Submissio
     isConnected: () => connected,
     onDisconnect: (stop) => { stops.push(stop); },
   });
+  keepInitial(mounted.form);
   const features = connectionOf(mounted.form);
   /** Cancels the pending work and refuses more until `connect`. The state stays. */
   const disconnect = () => {
@@ -277,20 +321,37 @@ export function useCheckedRows<F extends Fieldset, Props, Result>(
 
 /** Subscribes the component to one field. */
 export function useFieldState<T, E>(handle: StateHandle<T, E>): FieldState<T, E> {
-  return useSyncExternalStore(handle.subscribe, handle.get, handle.get);
+  return useSyncExternalStore(handle.subscribe, handle.get, initialOf(handle.get));
 }
 
 /** Subscribes the component to whether one field has a pending check, and to nothing else of the field. */
 export function useFieldPending({ pending }: Pick<TimedHandle<unknown>, "pending">): boolean {
-  return useSyncExternalStore(pending.subscribe, pending.get, pending.get);
+  return useSyncExternalStore(pending.subscribe, pending.get, initialOf(pending.get));
 }
 
 /** Subscribes the component to an array's items and rows, given the handle and the rows of the same field. */
 export function useRows<T>(handle: Pick<StateHandle<unknown>, "subscribe">, rows: ArrayRows<T>): RowList<T> {
-  return useSyncExternalStore(handle.subscribe, rows.get, rows.get);
+  return useSyncExternalStore(handle.subscribe, rows.get, initialOf(rows.get));
 }
 
 /** Subscribes the component to the submission status alone. */
 export function useSubmitStatus<Result>({ status }: Pick<HeadlessForm<unknown, Result>, "status">): SubmitStatus<Result> {
-  return useSyncExternalStore(status.subscribe, status.get, status.get);
+  return useSyncExternalStore(status.subscribe, status.get, initialOf(status.get));
+}
+
+/**
+ * Calls `onTyped` with the text of a controlled input that hydrated with other
+ * text than `value`, what it rendered. The user typed it before React listened,
+ * so no change event reports it, and the next render would erase it. After
+ * hydration React keeps the two equal, so then this does nothing.
+ *
+ * The form may have changed since the server rendered `value`. `onTyped`
+ * decides whether the text still counts.
+ */
+export function useTypedText(input: RefObject<HTMLInputElement | null>, value: string, onTyped: (text: string) => void): void {
+  // A layout effect, so that the text is in the form before the first render that could erase it.
+  useLayoutEffect(() => {
+    const text = input.current?.value;
+    if (text !== undefined && text !== value) onTyped(text);
+  }, [input, value, onTyped]);
 }

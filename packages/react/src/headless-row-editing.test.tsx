@@ -1,5 +1,5 @@
 import { act, fireEvent } from "@testing-library/react";
-import { type KeyboardEvent, type ReactNode, StrictMode, Suspense, use, useEffect, useId, useState } from "react";
+import { type KeyboardEvent, type ReactNode, StrictMode, Suspense, use, useEffect, useId, useRef, useState } from "react";
 import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +13,7 @@ import { each } from "../../core/src/fields/each.js";
 import { field, validate } from "../../core/src/fields/field.js";
 import type { Row } from "../../core/src/fields/rows.js";
 import { createSubmissionEngine } from "../../core/src/submission/engine.js";
-import { useFieldsForm, useFieldState, useRows, useSubmitStatus } from "./test/headless.js";
+import { useFieldsForm, useFieldState, useRows, useSubmitStatus, useTypedText } from "./test/headless.js";
 import { settle } from "./test/helpers.js";
 
 // Editing keyed rows in a page that the server rendered. The form comes from
@@ -42,7 +42,7 @@ const order = pipe(defineForm, withFields, withOutput)({ fields, defaultValues: 
 const forms = new Map<string, OrderForm>();
 /** Live subscriptions of `LineRow`s to the array. */
 let live = 0;
-/** Set by a test to hold back the hydration of the rows. */
+/** Set by a test to hold back the hydration of the rows and the status. */
 let held: Promise<void> | undefined;
 
 /** The lines' handle, counting its subscriptions in `live`. */
@@ -67,15 +67,20 @@ interface CellProps {
   readonly value: string;
   readonly errors: readonly string[];
   readonly onText: (text: string) => void;
+  /** Gets the text that was in the input before it hydrated, if that isn't `value`. */
+  readonly onTyped: (text: string) => void;
   readonly onBlur: () => void;
 }
 
-function Cell({ id, label, value, errors, onText, onBlur }: CellProps) {
+function Cell({ id, label, value, errors, onText, onTyped, onBlur }: CellProps) {
+  const input = useRef<HTMLInputElement>(null);
+  useTypedText(input, value, onTyped);
   const invalid = errors.length > 0 || undefined;
   return (
     <>
       <label htmlFor={id}>{label}</label>
       <input
+        ref={input}
         id={id}
         value={value}
         aria-invalid={invalid}
@@ -104,11 +109,19 @@ function LineRow({ form, row, id }: LineRowProps) {
   const item = list.items[index];
   if (!item) return null;
 
+  /** Changes one cell of the row as it is now, which may be newer than what this rendered. */
+  const edit = (key: "name" | "quantity", change: (text: string) => string) => {
+    const now = rows.get();
+    const line = now.items[now.rows.indexOf(row)];
+    if (line) rows.set(row, { ...line, [key]: change(line[key]) });
+  };
   const cell = (key: "name" | "quantity") => ({
     id: `${id}-${key}`,
     value: item[key],
     errors: errors.flatMap(({ message, path }) => (path?.[1] === index && path[2] === key ? [message] : [])),
-    onText: (text: string) => rows.set(row, { ...item, [key]: text }),
+    onText: (text: string) => edit(key, () => text),
+    // An edit since the server rendered the cell is newer than the typed text.
+    onTyped: (text: string) => edit(key, (now) => (now === item[key] ? text : now)),
     onBlur: handle.setTouched,
   });
   /** Alt with an arrow key moves the row and leaves the focus in the input. */
@@ -132,10 +145,13 @@ function Lines({ form, id }: Omit<LineRowProps, "row">) {
   return <ol>{rows.map((row) => <LineRow key={row.id} form={form} row={row} id={`${id}-${row.id}`} />)}</ol>;
 }
 
+function Status({ form }: Pick<LineRowProps, "form">) {
+  return <output>{useSubmitStatus(form).status}</output>;
+}
+
 function Order({ title }: { readonly title: string }) {
   const id = useId();
   const form = useFieldsForm({ definition: order, engine: createSubmissionEngine, rows: fieldRows({ onStale }), timing: fieldTiming() });
-  const { status } = useSubmitStatus(form);
   useEffect(() => {
     forms.set(title, form);
   }, [form, title]);
@@ -144,8 +160,8 @@ function Order({ title }: { readonly title: string }) {
       <h2 id={id}>{title}</h2>
       <Suspense fallback={null}>
         <Lines form={form} id={id} />
+        <Status form={form} />
       </Suspense>
-      <output>{status}</output>
     </section>
   );
 }
@@ -299,32 +315,36 @@ describe("hydration", () => {
     expect(shown("Second")).toEqual(untouched);
   });
 
-  it("keeps text typed before it, and the next key saves that text to the row", async () => {
+  it("saves text typed before it to its row, and both keep it through a move", async () => {
     serve();
     const pens = input("Name of line 1");
     select(pens, 4, 4);
     type("!");
     await hydrate();
+    expect([pens.value, itemOf("pen").name]).toEqual(["Pens!", "Pens!"]);
     expect(caret()).toEqual([pens, 5, 5]);
 
-    type("?");
-    expect(itemOf("pen").name).toBe("Pens!?");
     press("ArrowDown");
-    expect(caret()).toEqual([pens, 6, 6]);
-    expect([labelOf(pens), pens.value]).toEqual(["Name of line 2", "Pens!?"]);
-    expect(values()[0]).toEqual(start.lines[1]);
+    expect([pens.value, itemOf("pen").name]).toEqual(["Pens!", "Pens!"]);
+    expect(labelOf(pens)).toBe("Name of line 2");
+    expect(caret()).toEqual([pens, 5, 5]);
+    expect(values()).toEqual([start.lines[1], { ...start.lines[0], name: "Pens!" }, start.lines[2]]);
+
+    type("?");
+    expect([pens.value, itemOf("pen").name]).toEqual(["Pens!?", "Pens!?"]);
+    expect(shown("Second")).toEqual(untouched);
   });
 
-  // Known failure. The form has "Pens" while the input shows "Pens!", and the
-  // next render of the row erases the "!". The `ref` of 0.2 puts back the
-  // form's value as it hydrates, so there the two agree.
-  it.fails("shows the form's value in an input that was typed in before it", async () => {
+  it("saves text typed in both inputs of one row", async () => {
     serve();
-    const pens = input("Name of line 1");
-    select(pens, 4, 4);
-    type("!");
+    for (const label of ["Name of line 1", "Quantity of line 1"]) {
+      const element = input(label);
+      select(element, element.value.length, element.value.length);
+      type("0");
+    }
     await hydrate();
-    expect(pens.value).toBe(itemOf("pen").name);
+    expect(values()).toEqual([{ sku: "pen", name: "Pens0", quantity: "100" }, start.lines[1], start.lines[2]]);
+    expect(shown().slice(0, 2)).toEqual(["Name of line 1: Pens0", "Quantity of line 1: 100"]);
   });
 
   it("keeps the focus in rows that hydrate later than the form", async () => {
@@ -345,24 +365,73 @@ describe("hydration", () => {
     expect(itemOf("pen").name).toBe("Pos");
   });
 
-  // Known failure. `useRows` gives React the current rows as the server's, so
-  // the rows hydrate in the new order over the old HTML. React reports a
-  // mismatch, and the focused input of "Pens" becomes the one of "Pads". The
-  // 0.2 store keeps the snapshot it started with for this.
-  it.fails("keeps the focus in its row when the rows moved before they hydrated", async () => {
+  it("keeps the focus and typed text in their row when the rows moved before they hydrated", async () => {
     serve();
+    const elements = labelled().map(({ element }) => element);
     const pens = input("Name of line 1");
     select(pens, 4, 4);
     const release = hold();
     await hydrate();
+    type("!");
     // Something outside the rows, such as a sort button, moves them.
     act(() => {
       const rows = current().rows("lines");
       rows.move(present(rows.get().rows[2], "row"), 0);
     });
+    expect([pens.value, itemOf("pen").name]).toEqual(["Pens!", "Pens"]);
+
     await release();
+    expect(consoleError).not.toHaveBeenCalled();
+    expect(recoverable).not.toHaveBeenCalled();
+    expect(labelled().map(({ element }) => elements.indexOf(element))).toEqual([4, 5, 0, 1, 2, 3]);
+    expect([pens.value, itemOf("pen").name]).toEqual(["Pens!", "Pens!"]);
+    expect(labelOf(pens)).toBe("Name of line 2");
+    expect(caret()).toEqual([pens, 5, 5]);
+
+    type("?");
+    expect([pens.value, itemOf("pen").name]).toEqual(["Pens!?", "Pens!?"]);
+    expect(values()).toEqual([start.lines[2], { ...start.lines[0], name: "Pens!?" }, start.lines[1]]);
+    expect(live).toBe(6);
+  });
+
+  it("keeps a newer edit over typed text, but only in the cell it changed", async () => {
+    serve();
+    const [name, quantity] = [input("Name of line 1"), input("Quantity of line 1")];
+    select(name, 4, 4);
     type("!");
-    expect(itemOf("pen").name).toBe("Pens!");
+    select(quantity, 2, 2);
+    type("5");
+    const release = hold();
+    await hydrate();
+    act(() => {
+      const rows = current().rows("lines");
+      rows.set(present(rows.get().rows[0], "row"), { ...itemOf("pen"), name: "Pencils" });
+    });
+    await release();
+    expect([name.value, quantity.value]).toEqual(["Pencils", "105"]);
+    expect(itemOf("pen")).toEqual({ sku: "pen", name: "Pencils", quantity: "105" });
+  });
+
+  it("shows errors, a status and a removal from before the rows hydrated", async () => {
+    serve();
+    const ink = input("Quantity of line 2");
+    const pads = input("Name of line 3");
+    const release = hold();
+    await hydrate();
+    await submit();
+    act(() => {
+      const rows = current().rows("lines");
+      rows.remove(present(rows.get().rows[2], "row"));
+    });
+    expect(shown()).toEqual(untouched);
+    expect(section().querySelector("output")?.textContent).toBe("idle");
+
+    await release();
+    expect(shown()).toEqual(untouched.slice(0, 4));
+    expect(input("Quantity of line 2")).toBe(ink);
+    expect(pads.isConnected).toBe(false);
+    expect(description(ink)).toEqual(["Required"]);
+    expect(section().querySelector("output")?.textContent).toBe("invalid");
   });
 });
 
