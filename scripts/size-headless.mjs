@@ -461,6 +461,8 @@ async function checkRowErrors({ define }) {
   const { form, report } = await rejectFieldset({ define });
   assert.deepEqual(report.unapplied, []);
   assert.deepEqual(form.get().errors.members, [{ message: "Taken", path: ["members", 0, "email"] }]);
+  form.field("members").setValue(form.get().values.members.toReversed());
+  assert.deepEqual(form.get().errors.members, [{ message: "Taken", path: ["members", 1, "email"] }]);
 }
 
 async function checkLatestWins({ define }) {

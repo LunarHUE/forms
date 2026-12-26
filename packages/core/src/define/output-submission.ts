@@ -1,6 +1,6 @@
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
 import type { FormState } from "../internal/form-state.js";
-import { placeRowErrors, type RowErrorPlacement, type SubmittedRowErrors } from "../submission/place-rows.js";
+import { keepRowErrors, placeRowErrors, type RowErrorPlacement, type SubmittedRowErrors } from "../submission/place-rows.js";
 import type { DefinitionTypes, ResolveArgs, SubmitContext } from "./definition.js";
 import type { ConfigOption } from "./extension.js";
 import type { FieldRowsSource } from "./field-rows.js";
@@ -26,6 +26,12 @@ type ContextFor<Nested extends boolean, Input, Props, Intent> = Nested extends t
 /** What `mountFields` needs of the wiring. Each step's `place` takes errors of its own type, which only `onSubmit` sees. */
 interface FieldsWiring<F extends Fieldset, Intent, Call extends readonly unknown[]> {
   readonly "~submission": SubmissionWiring<FieldsetInput<F>, Intent, Call, never, unknown>;
+}
+
+/** What `withRowErrors` adds to the wiring, for `mountFields`. */
+export interface RowErrorsWiring<F extends Fieldset> {
+  /** Wraps the new instance's state after its rows did, so that edits keep the nested errors that still hold. */
+  readonly wrapState: (state: FormState<FieldsetInput<F>>) => FormState<FieldsetInput<F>>;
 }
 
 /** An `OutputDefinition` whose `submit` takes `Call` and whose `onSubmit` gets `Intent`. Mount it with `mountFields`. */
@@ -102,9 +108,12 @@ interface LooseDefinition {
  * found by the `keyOf` of its `each`. See `placeRowErrors` for the rules.
  *
  * It needs `withOutput`, and works with or without `rows: fieldRows()`. Once
- * placed, an error is a user error. Any edit of the array clears it, a move of
- * its rows included. With `rows`, it follows its row through a write that
- * isn't an edit.
+ * placed, an error with a dotted name stays until its own field changes. It
+ * follows its row when rows move, and edits elsewhere in the row or group and
+ * other rows' removal keep it. It goes away with its row, and when `keyOf`
+ * can't tell where the row is. Without `keyOf` that is so after any edit of
+ * the row. An error with a top-level name is an ordinary user error, which any
+ * edit of that field clears.
  *
  * A step of its own, so a form that only rejects top-level fields doesn't ship
  * the code that finds rows.
@@ -135,9 +144,12 @@ export function withRowErrors<Options extends ConfigOption, Args>(
       resolve: (...props) => {
         const resolved = resolve(...props);
         const { fields, "~submission": wiring } = resolved;
+        // This instance's nested errors, so that edits treat no other user error differently.
+        const placed = new WeakSet();
         const place = (form: State, input: FieldsetInput<Fieldset>, errors: SubmittedRowErrors<FieldsetInput<Fieldset>, FieldsetError>) =>
-          placeRowErrors(form, fields, input, errors);
-        return { ...resolved, "~submission": { ...wiring, place } };
+          placeRowErrors(form, fields, input, errors, placed);
+        const { wrapState }: RowErrorsWiring<Fieldset> = { wrapState: (state) => keepRowErrors(state, fields, placed) };
+        return { ...resolved, "~submission": { ...wiring, place, wrapState } };
       },
     };
   };
