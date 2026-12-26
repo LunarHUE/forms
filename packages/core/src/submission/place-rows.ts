@@ -3,7 +3,7 @@ import type { EachField } from "../fields/each.js";
 import type { Field } from "../fields/field.js";
 import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
 import { hasOwn, own } from "../internal/equality.js";
-import { findRow } from "../internal/find-row.js";
+import { createRowFinder } from "../internal/find-row.js";
 import { listAt, type FormKey, type FormState } from "../internal/form-state.js";
 import type { DeepReadonly } from "../value.js";
 import { placeErrors, type SubmittedErrors } from "./place.js";
@@ -54,8 +54,8 @@ const listOf = <E>(errors: Many<E>): readonly E[] => (isList(errors) ? errors : 
 /** The value at `key`, or undefined when an edit left no object to read it from. */
 const read = (value: unknown, key: string): unknown => (typeof value === "object" && value !== null ? own(value, key) : undefined);
 
-/** Finds the field that was at `from` in `input` in the current `values`. */
-function locate(fields: Fieldset, input: unknown, values: unknown, from: readonly string[]): Target {
+/** Finds the field that was at `from` in `input` in the current `values`. Lookups between the same two can share `findRow`. */
+function locate(fields: Fieldset, input: unknown, values: unknown, from: readonly string[], findRow: ReturnType<typeof createRowFinder>): Target {
   const path: (string | number)[] = [];
   let node: Field<unknown> | Fieldset = fields;
   let submitted = input;
@@ -144,11 +144,12 @@ export function placeRowErrors<E extends PathError>(
     );
     // The new user errors of each top-level field that gets a nested one.
     const lists = new Map<string, E[]>();
+    const findRow = createRowFinder();
     for (const [name, entry] of entries) {
       if (entry === undefined || !isNested(name)) continue;
       const list = listOf(entry);
       if (list.length === 0) continue;
-      const target = locate(fields, input, values, name.split("."));
+      const target = locate(fields, input, values, name.split("."), findRow);
       if (typeof target === "string") unapplied.push({ name, reason: target, errors: list });
       else if (target.changed) unapplied.push({ name, reason: "changed", path: target.path, errors: list });
       else {
@@ -207,10 +208,11 @@ export function keepRowErrors(state: FormState<Record<string, unknown>, PathErro
         if (!edited) state.setErrors(key, errors.filter((error) => !nested.has(error)));
         state.setValue(key, value, options);
         const { values } = state.get();
+        const findRow = createRowFinder();
         const kept = errors.flatMap((error): readonly PathError[] => {
           const { path = [] } = error;
           if (!nested.has(error)) return [];
-          const target = locate(fields, before, values, path.map(String));
+          const target = locate(fields, before, values, path.map(String), findRow);
           if (typeof target === "string" || (edited && target.changed)) return [];
           if (target.path.every((segment, index) => segment === path[index])) return [error];
           const moved = { ...error, path: target.path };
