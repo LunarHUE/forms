@@ -2,8 +2,15 @@ import { batch, createSignal } from "#solid";
 import { onCleanup, type Accessor } from "solid-js";
 import type { ResolveArgs } from "../../../core/src/define/definition.js";
 import type { FieldRows } from "../../../core/src/define/field-rows.js";
+import type { FieldTimingSource, Timed } from "../../../core/src/define/field-timing.js";
 import { mountForm, type HeadlessForm, type MountFormOptions, type SubmitStatus } from "../../../core/src/define/headless.js";
-import { mountFields, type FieldsetError, type MountFieldRowsOptions, type MountFieldsOptions } from "../../../core/src/define/with-output.js";
+import {
+  mountFields,
+  type FieldsetError,
+  type MountFieldRowsOptions,
+  type MountFieldsOptions,
+  type MountTimedOptions,
+} from "../../../core/src/define/with-output.js";
 import type { FormError } from "../../../core/src/errors.js";
 import type { ArrayRows } from "../../../core/src/fields/array-rows.js";
 import type { Fieldset, FieldsetInput } from "../../../core/src/fields/fieldset.js";
@@ -74,7 +81,32 @@ export function createHeadlessForm<V extends object, Props, Result>(
   return adapt(mountForm(options, ...props));
 }
 
-/** `createHeadlessForm` for `mountFields`. With `rows: fieldRows()` the form has `rows`. */
+/**
+ * `timing` with its commits batched. An edit can also change the errors of
+ * fields that depend on it, and Solid 1 would run effects between the two.
+ */
+function batchTiming(timing: FieldTimingSource): FieldTimingSource {
+  return (fields) => {
+    const connection = timing(fields);
+    return {
+      ...connection,
+      wrapState: (state) => connection.wrapState({ ...state, run: (fn) => batch(() => state.run(fn)) }),
+    };
+  };
+}
+
+/**
+ * `createHeadlessForm` for `mountFields`. With `rows: fieldRows()` the form has
+ * `rows`. With `timing: fieldTiming()` it has `validate`, and its handles `handleBlur`.
+ */
+export function createFieldsForm<F extends Fieldset, Props, Result>(
+  options: MountFieldRowsOptions<F, Props, Result> & MountTimedOptions<F, Props, Result>,
+  ...props: ResolveArgs<Props>
+): Timed<F, { readonly form: SolidRowsForm<F, Awaited<Result>> }>["form"];
+export function createFieldsForm<F extends Fieldset, Props, Result>(
+  options: MountTimedOptions<F, Props, Result>,
+  ...props: ResolveArgs<Props>
+): Timed<F, { readonly form: SolidForm<FieldsetInput<F>, Awaited<Result>, FieldsetError> }>["form"];
 export function createFieldsForm<F extends Fieldset, Props, Result>(
   options: MountFieldRowsOptions<F, Props, Result>,
   ...props: ResolveArgs<Props>
@@ -87,5 +119,6 @@ export function createFieldsForm<F extends Fieldset, Props, Result>(
   options: MountFieldsOptions<F, Props, Result>,
   ...props: ResolveArgs<Props>
 ): SolidForm<FieldsetInput<F>, Awaited<Result>, FieldsetError> {
-  return adapt(mountFields(options, ...props));
+  const { timing } = options;
+  return adapt(mountFields({ ...options, timing: timing && batchTiming(timing) }, ...props));
 }
