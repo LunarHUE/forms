@@ -10,6 +10,9 @@ export function sameEntries(a: object, b: object, same: (a: unknown, b: unknown)
   return keys.length === Object.keys(b).length && keys.every((key) => hasOwn(b, key) && same(Reflect.get(a, key), Reflect.get(b, key)));
 }
 
+/** True for two lists with the same items by `Object.is`, such as a field's errors. */
+export const sameList = (a: unknown, b: unknown): boolean => Array.isArray(a) && Array.isArray(b) && sameEntries(a, b);
+
 export const isPlainObject = (value: object): boolean => {
   const proto: unknown = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;

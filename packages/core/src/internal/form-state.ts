@@ -2,7 +2,7 @@ import type { FormError } from "../errors.js";
 import type { WriteOptions } from "../handle.js";
 import type { FormResetOptions } from "../store.js";
 import type { DeepReadonly } from "../value.js";
-import { own, sameEntries } from "./equality.js";
+import { own, sameEntries, sameList } from "./equality.js";
 import { createTransactionState, type TransactionState } from "./transaction.js";
 
 /** The top-level field names of `V`. */
@@ -102,8 +102,6 @@ export function listAt(record: object, key: string): readonly unknown[] {
 
 /** `record` with `list` at `key`, or without `key` when the list is empty. */
 export const putList = (record: object, key: string, list: readonly unknown[]): object => put(record, key, list.length > 0 ? list : undefined);
-
-const sameList = (a: unknown, b: unknown): boolean => Array.isArray(a) && Array.isArray(b) && sameEntries(a, b);
 
 /** `next` with each member that has the contents of `old`'s replaced by it, or `old` itself when all do. */
 function settle(next: Loose, old: Loose): Loose {
