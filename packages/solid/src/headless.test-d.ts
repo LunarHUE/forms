@@ -90,6 +90,7 @@ it("infers the handles, scoped output and result of a timed form", () => {
   const form = createFieldsForm({ definition: signup, engine, timing: fieldTiming() }, { name: "Ada" });
   expectTypeOf(form.field("age")).toEqualTypeOf<TimedHandle<string>>();
   expectTypeOf(createSource(form.field("age"))).toEqualTypeOf<Accessor<FieldState<string, FieldsetError>>>();
+  expectTypeOf(createSource(form.field("age").pending)).toEqualTypeOf<Accessor<boolean>>();
   expectTypeOf(form.status).toEqualTypeOf<Accessor<SubmitStatus<number>>>();
   expectTypeOf(form.validate(["age"])).toEqualTypeOf<Validated<{ age: number }>>();
   // @ts-expect-error There is no such field.

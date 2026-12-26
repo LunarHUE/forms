@@ -92,6 +92,33 @@ async function submitted(fields: Fields, values: Values) {
   return { errors: form.get().errors, outputs };
 }
 
+it("looks at no other field on an edit while a check is pending", () => {
+  const read: string[] = [];
+  const state = createFormState({ name: "", note: "", other: "" }, equalValues);
+  let marks = state.aside.current;
+  // Records which fields' marks are read.
+  Object.defineProperty(state.aside, "current", {
+    get: () => marks && Object.assign(new Map(marks), { get: (key: string) => { read.push(key); return marks?.get(key); } }),
+    set: (next: typeof marks) => { marks = next; },
+  });
+  const waits = validateAsync(() => new Promise<undefined>(() => undefined));
+  const timing = createFieldsetTiming(state, { name: field("", waits), note: field(""), other: field("") });
+  void timing.validate(["name"]);
+  const { pending } = timing;
+  expect(pending("name").get()).toBe(true);
+  read.length = 0;
+  timing.edit("note", "a");
+  // The abort of obsolete checks looks at the pending field alone.
+  expect(new Set(read)).toEqual(new Set(["name"]));
+  const stop = pending("other").subscribe(() => undefined);
+  timing.edit("note", "b");
+  expect(new Set(read)).toEqual(new Set(["name", "other"]));
+  stop();
+  read.length = 0;
+  timing.edit("note", "c");
+  expect(new Set(read)).toEqual(new Set(["name"]));
+});
+
 describe.each([
   ["synchronous", schema<string, number>(toCount)],
   ["asynchronous", schema<string, number>(async (value) => toCount(value))],

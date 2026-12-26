@@ -6,6 +6,7 @@ import { schemaField } from "../fields/schema.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { Settlement, SubmissionEngine } from "../submission/engine.js";
 import type { FieldsetResult } from "../validation/fieldset.js";
+import type { FieldPending } from "../validation/fieldset-timing.js";
 import { defineForm } from "./definition.js";
 import { fieldRows } from "./field-rows.js";
 import { fieldTiming } from "./field-timing.js";
@@ -46,6 +47,18 @@ describe("fieldTiming", () => {
     form.rows("lines");
   });
 
+  it("gives every handle its pending state, read only", () => {
+    const { form } = mountFields({ definition, engine, rows: fieldRows(), timing: fieldTiming() }, { name: "" });
+    const { pending } = form.field("lines");
+    expectTypeOf(pending).toEqualTypeOf<FieldPending>();
+    expectTypeOf(pending.get()).toEqualTypeOf<boolean>();
+    expectTypeOf(pending.subscribe).toEqualTypeOf<(listener: () => void) => () => void>();
+    // @ts-expect-error Only the checks change it.
+    form.field("name").pending = pending;
+    // @ts-expect-error It isn't part of the field's state.
+    void form.field("name").get().pending;
+  });
+
   it("goes with rows", () => {
     const { form, dispose } = mountFields({ definition, engine, rows: fieldRows(), timing: fieldTiming() }, { name: "" });
     expectTypeOf(form.rows("lines")).toEqualTypeOf<ArrayRows<{ id: number; due: string }>>();
@@ -58,6 +71,7 @@ describe("fieldTiming", () => {
     const plain = mountFields({ definition, engine, rows: fieldRows() }, { name: "" }).form;
     expectTypeOf(plain).not.toHaveProperty("validate");
     expectTypeOf(plain.field("name")).not.toHaveProperty("handleBlur");
+    expectTypeOf(plain.field("name")).not.toHaveProperty("pending");
     // @ts-expect-error The props are required.
     mountFields({ definition, engine, timing: fieldTiming() });
     // @ts-expect-error The option is what fieldTiming returns.
