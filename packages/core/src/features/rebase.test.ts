@@ -12,6 +12,7 @@ import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
 import type { Row } from "../fields/rows.js";
 import { createSubmissionEngine } from "../submission/engine.js";
+import { validateWith } from "../validation/dependencies.js";
 import { validateAsync } from "../validation/validate-async.js";
 import { feature } from "./feature.js";
 import { history } from "./history.js";
@@ -363,6 +364,74 @@ describe("timed checks", () => {
     expect(commits).toHaveBeenCalledTimes(1);
     form.rebase(copy, take);
     expect(form.get().issues).toEqual({});
+  });
+
+  it("run a check that reads several taken fields once, on their final values", () => {
+    const onFailure = vi.fn<() => void>();
+    const seen: unknown[] = [];
+    const total = (sum: number, { left, right }: { left: number; right: number }) => {
+      seen.push([left, right, sum]);
+      if (left + right !== sum) throw new Error("mixed");
+      return sum > 9 ? { message: "Too much" } : undefined;
+    };
+    const { form } = mountFields({
+      definition: define({
+        fields: { left: field(1), sum: field(3, validateWith(["left", "right"], total)), right: field(2), first: field("", validate(required)) },
+        defaultValues: { first: "f" },
+      }),
+      engine,
+      timing: fieldTiming({ onFailure }),
+      features: (plan, made, update) => pipe(plan, journal(), rebase(made, update)),
+    });
+    const log = vi.fn<(transaction: JournalTransaction) => void>();
+    form.journal.subscribe(log);
+    // Without its first check, it doesn't run at all.
+    form.rebase({ left: 2, right: 3, sum: 5, first: "f" }, take);
+    expect(seen).toEqual([]);
+    form.field("sum").handleBlur();
+    expect(seen.splice(0)).toEqual([[2, 3, 5]]);
+    log.mockClear();
+
+    form.rebase({ left: 10, right: 20, sum: 30, first: "" }, take);
+    expect(seen.splice(0)).toEqual([[10, 20, 30]]);
+    expect(messages(form.field("sum").get().errors)).toEqual(["Too much"]);
+    expect(form.get().issues).toEqual({ sum: form.field("sum").get().errors });
+    expect(log).toHaveBeenCalledTimes(1);
+
+    const before = form.get();
+    expect(() => form.run(() => {
+      form.rebase({ left: 1, right: 1, sum: 2, first: "f" }, take);
+      expect(form.get().issues).toEqual({});
+      throw new Error("undo");
+    })).toThrow("undo");
+    expect(form.get()).toBe(before);
+    expect(seen.splice(0)).toEqual([[1, 1, 2]]);
+
+    // Only what it reads changes, so its own field isn't among the taken ones.
+    form.rebase({ left: 20, right: 10, sum: 30, first: "" }, take);
+    expect(seen).toEqual([[20, 10, 30]]);
+    expect(onFailure).not.toHaveBeenCalled();
+  });
+
+  it("follow taken rows, and keep the errors of the others in place", () => {
+    const { form } = mountFields({
+      definition: define({
+        fields: { members: each({ id: field(0), email: field("", validate(required)) }, { keyOf: ({ id }) => id }), title: field("") },
+        defaultValues: { members: [member(1, ""), b, member(3, "")] },
+      }),
+      engine,
+      rows: fieldRows(),
+      timing: fieldTiming(),
+      features: (plan, made, update) => pipe(plan, rebase(made, update)),
+    });
+    const members = form.field("members");
+    const paths = () => members.get().errors.map(({ path }) => path?.join("."));
+    members.handleBlur();
+    members.setErrors([{ message: "Taken", path: ["members", 1, "email"] }]);
+    form.rebase({ members: [member(1, "new"), b, member(3, "")], title: "T" }, take);
+    expect(paths()).toEqual(["members.2.email", "members.1.email"]);
+    form.rebase({ members: [member(3, ""), member(1, "new")], title: "U" }, take);
+    expect(paths()).toEqual(["members.0.email"]);
   });
 
   it("don't count a taken value as the user's first edit", () => {

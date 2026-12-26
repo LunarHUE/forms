@@ -14,11 +14,7 @@ export interface RebaseForm<S extends AnySnapshot> {
   run<T>(this: void, fn: () => T): T;
   subscribe(this: void, listener: (state: S, previous: S) => void): () => void;
   beforeWrite(this: void, hook: (next: S, current: S) => void): () => void;
-  // `never`, since a form's own keys and values are narrower than any wide type here.
-  field(this: void, key: never): {
-    readonly setValue: (this: void, value: never, options: { readonly replace: true; readonly edited: false }) => void;
-  };
-  /** From `fieldRows()`. Without it, each array is one conflict. */
+  /** From `fieldRows()`. Without it, each array is one conflict. The key is `never`, since a form's own keys are narrower than any wide type here. */
   rows?(this: void, key: never): object;
 }
 
@@ -39,7 +35,6 @@ type LooseState = FormState<Record<string, unknown>, unknown>;
 type RowsState = FormState<Record<string, unknown[]>, unknown>;
 
 interface LooseForm extends Pick<LooseState, "get" | "run"> {
-  readonly field: (key: string) => { readonly setValue: (value: () => unknown, options: { readonly replace: true; readonly edited: false }) => void };
   readonly rows?: (key: string) => ArrayRows<unknown> | undefined;
 }
 
@@ -75,8 +70,8 @@ function createRebase<S extends AnySnapshot>(given: RebaseForm<S>, update: (chan
     return key === undefined || id === undefined || !rows ? path : [key, rows.findIndex((row) => row.id === id), ...rest];
   };
 
-  /** Drops the issues and user errors of `keys` that are about a taken value, or that don't say what they are about. */
-  const dropErrors = (keys: readonly string[], taken: readonly Path[]) => {
+  /** The errors without the issues and user errors of `keys` that are about a taken value, or that don't say what they are about. */
+  const errorsWithout = (keys: readonly string[], taken: readonly Path[]) => {
     const paths = taken.map(errorPath);
     let { errors, issues }: Pick<AnySnapshot, "errors" | "issues"> = form.get();
     for (const key of keys) {
@@ -90,9 +85,7 @@ function createRebase<S extends AnySnapshot>(given: RebaseForm<S>, update: (chan
       errors = putList(errors, key, [...left, ...all.slice(found.length).filter(holds)]);
       issues = putList(issues, key, left);
     }
-    // These hold only lists that the form had.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    write({ errors, issues } as Pick<ReturnType<LooseState["get"]>, "errors" | "issues">);
+    return { errors, issues };
   };
 
   return (incoming, resolve) => {
@@ -116,26 +109,24 @@ function createRebase<S extends AnySnapshot>(given: RebaseForm<S>, update: (chan
       if (form.get() !== before) throw new Error("A rebase's resolve function must not write to the form.");
 
       const changed = Object.keys({ ...values, ...planned }).filter((key) => !Object.is(own(values, key), own(planned, key)));
-      // First, since the writes below may move errors and check the new values.
-      if (changed.length > 0) dropErrors(changed, taken);
-      for (const key of changed) {
-        // Through the handle, so that rows and timed checks see it. An updater, since a value may itself be a function.
-        form.field(key).setValue(() => own(planned, key), { replace: true, edited: false });
-      }
-
-      const next = form.get().values;
+      // One write, so that a timed check never sees a part of the new values. No error has to
+      // move with its row, since those of a taken array go and any other keeps its rows in place.
       write({
+        ...errorsWithout(changed, taken),
+        // Made from the form's own values, which are such a record.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+        values: planned as typeof values,
         // An equal part stays the same object, so a copy without news commits nothing. A
         // taken array has to be the very one in the values, which then has the same rows.
         baseline: Object.fromEntries(
           Object.entries(incoming).map(([key, value]: [string, unknown]) => {
             const old = own(baseline, key);
-            return [key, !Object.is(value, own(next, key)) && equalValues(value, old) ? old : value];
+            return [key, !Object.is(value, own(planned, key)) && equalValues(value, old) ? old : value];
           }),
         ),
         dirty: Object.fromEntries(
-          Object.keys({ ...next, ...incoming })
-            .filter((key) => !equalValues(own(next, key), own(incoming, key)))
+          Object.keys({ ...planned, ...incoming })
+            .filter((key) => !equalValues(own(planned, key), own(incoming, key)))
             .map((key) => [key, true]),
         ),
       });
@@ -166,7 +157,8 @@ function createRebase<S extends AnySnapshot>(given: RebaseForm<S>, update: (chan
  *   field whose errors have no `path`. All others stay, and so do the touched flags.
  * - **Checks.** With `fieldTiming()`, taken fields are checked as after an edit
  *   that isn't the user's, so only those that had their first check. The fields
- *   that depend on them are too. Without it, the next submit checks them.
+ *   that depend on them are too. Each is checked once, on the final values.
+ *   Without it, the next submit checks them.
  * - **Submission.** A pending one goes on with the values it started with.
  * - **Journal.** It needs none. Any journal gets the rebase as one transaction.
  *   To mark that one, call this inside the journal's `runAs`. `history` drops

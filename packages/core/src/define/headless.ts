@@ -133,8 +133,9 @@ export interface FeaturesOption<M extends { readonly form: object }, Features ex
    * Its fields, submission and rows work, but the features aren't on it yet.
    * Each feature's API is then at `form[name]`.
    *
-   * `update` writes any part of the form's state and checks nothing. It is for
-   * a feature such as `rebase` that writes what no form member does.
+   * `update` writes any part of the form's state at once. It is for a feature
+   * such as `rebase` that writes what no form member does. Errors aren't moved
+   * or cleared for it. With `fieldTiming()`, changed values are then checked.
    *
    * Has no default, so a form without features doesn't ship any.
    */
