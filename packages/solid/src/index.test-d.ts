@@ -5,16 +5,22 @@ import {
   createFieldState,
   createForm,
   createForms,
+  createRows,
   createTextRef,
   define,
+  each,
   field,
   withFields,
+  withRows,
   type ConfigOption,
   type FieldState,
   type InputOf,
   type PropsOf,
   type ResultOf,
   type SolidHeadlessForm,
+  type KeyedRows,
+  type Row,
+  type RowFieldState,
 } from "./index.js";
 
 interface Label extends ConfigOption {
@@ -124,6 +130,32 @@ it("takes a text input's ref from the handle of a string field", () => {
     createTextRef(form.field("size"));
     // @ts-expect-error a field of createForms has inputProps
     createTextRef(createForm(createForms().define({ defaultValues: { name: "" } })).root.at("name"));
+  };
+  expectTypeOf(mounted).toBeFunction();
+});
+
+it("types the rows of a definition made with withRows", () => {
+  const members = each({ id: field(""), age: field(36) }, { keyOf: ({ id }) => id });
+  const team = withRows(withFields(define))((props: { title: string }) => ({
+    fields: { title: field(""), members },
+    defaultValues: { title: props.title },
+    onSubmit: async (values) => values.members.length,
+  }));
+  const mounted = (row: Row) => {
+    const form = createForm(team, { title: "Lab" });
+    expectTypeOf(form).toExtend<SolidHeadlessForm<{ title: string; members: { id: string; age: number }[] }, number>>();
+    const rows = form.rows("members");
+    expectTypeOf(rows).toEqualTypeOf<KeyedRows<{ id: string; age: number }>>();
+    expectTypeOf(createRows(rows)).toEqualTypeOf<() => readonly Row[]>();
+    expectTypeOf(createFieldState(rows.field(row, "age"))).toEqualTypeOf<() => RowFieldState<number>>();
+    createTextRef(rows.field(row, "id"));
+    // @ts-expect-error typed text isn't a number
+    createTextRef(rows.field(row, "age"));
+    // @ts-expect-error title has no rows
+    form.rows("title");
+    // @ts-expect-error the title is required
+    createForm(team);
+    expectTypeOf(createForm(define({ defaultValues: { name: "" } }))).not.toHaveProperty("rows");
   };
   expectTypeOf(mounted).toBeFunction();
 });

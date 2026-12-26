@@ -561,6 +561,17 @@ export interface SolidHeadlessForm<V, Result> extends Omit<HeadlessForm<V, Resul
  */
 export const createForm: {
   /**
+   * Takes a definition made with `withRows`, as the next signature does. The form also has `rows`,
+   * which `createRows` takes the result of.
+   */
+  <V extends object, Props, Result, Rows>(
+    // Only `resolve`, since `~types` has the awaited result, which an async `onSubmit` doesn't return.
+    definition: Pick<DefinedForm<V, V, Props, Result>, "resolve"> & {
+      readonly "~mount": (...props: readonly unknown[]) => { readonly form: { readonly rows: Rows } };
+    },
+    ...props: ResolveArgs<NoInfer<Props>>
+  ): SolidHeadlessForm<V, Awaited<Result>> & { readonly rows: Rows };
+  /**
    * Takes a definition from the standalone `define` and the props its config
    * callback asks for, read once. Only `status` is an accessor. To track a
    * field, set a signal from the `subscribe` and `get` of its handle. When the

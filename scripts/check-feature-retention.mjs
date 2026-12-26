@@ -370,6 +370,8 @@ const mounting = [
   "internal/transaction",
   "submission/engine",
 ];
+// What `withRows` adds to a form. No other form has them.
+const rowModules = ["fields/keyed-rows", "fields/rows", "internal/equality"];
 const mountingOnly = new RegExp(`^((define|fields)/|(${mounting.join("|")})$)`);
 
 // The roots export `define` beside `createForms`. A bundle has only the one it uses.
@@ -380,6 +382,8 @@ for (const [root, factory] of [["core", "createFormsCore"], ["react", "createFor
     ["configOption", ["define/extension"]],
     ["field", ["fields/field"]],
     ["withFields", ["define/extension", "define/with-fields", "fields/fieldset", "internal/equality"]],
+    ["each", ["fields/each"]],
+    ["withRows", ["define/with-rows", ...rowModules]],
     [factory, undefined],
   ];
   for (const [used, expected] of cases) {
@@ -392,8 +396,8 @@ for (const [root, factory] of [["core", "createFormsCore"], ["react", "createFor
 
 /** @type {Record<string, [string, string[]][]>} */
 const fieldHelpers = {
-  react: [["useFieldState", ["field-state"]], ["useTextRef", ["text-ref"]]],
-  solid: [["createFieldState", ["field-state", "reader"]], ["createTextRef", ["text-ref"]]],
+  react: [["useFieldState", ["field-state"]], ["useTextRef", ["text-ref"]], ["useRows", ["rows"]]],
+  solid: [["createFieldState", ["field-state", "reader"]], ["createTextRef", ["text-ref"]], ["createRows", ["items", "reader", "rows"]]],
 };
 
 // The adapters' hooks take both kinds of definition, and a bundle has the form of only the kind it makes.
@@ -435,7 +439,7 @@ for (const [root, hook] of [["react", "useForm"], ["solid", "createForm"]]) {
 }
 
 // The size limits of 0.2 import these lists, so an export that isn't in one would have no limit.
-const added = ["configOption", "define", "field", "withFields"];
+const added = ["configOption", "define", "each", "field", "withFields", "withRows"];
 const legacyFile = (/** @type {string} */ name) => join(import.meta.dir, `fixtures/legacy/${name}.js`);
 for (const root of ["core", "react", "solid", "vue"]) {
   const all = await bundle("root", `export * from "../packages/${root}/dist/esm/index.js";`);

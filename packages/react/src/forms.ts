@@ -496,6 +496,17 @@ const useBrowserLayoutEffect = typeof document === "undefined" ? useEffect : use
  */
 export const useForm: {
   /**
+   * Takes a definition made with `withRows`, as the next signature does. The form also has `rows`,
+   * which `useRows` takes the result of.
+   */
+  <V extends object, Props, Result, Rows>(
+    // Only `resolve`, since `~types` has the awaited result, which an async `onSubmit` doesn't return.
+    definition: Pick<DefinedForm<V, V, Props, Result>, "resolve"> & {
+      readonly "~mount": (...props: readonly unknown[]) => { readonly form: { readonly rows: Rows } };
+    },
+    ...props: ResolveArgs<NoInfer<Props>>
+  ): HeadlessForm<V, Awaited<Result>> & { readonly rows: Rows };
+  /**
    * Takes a definition from the standalone `define` and the props its config
    * callback asks for, read on the first render only. The form's members don't
    * subscribe the component. Read a field with `useFieldState`. Pass the

@@ -31,7 +31,8 @@ export interface EachOptions<T extends Fieldset> {
  *
  * This only declares the rows. `validateFieldset` runs the checks and schemas
  * inside `row`. If rows move during validation, `mountFields` uses `keyOf`
- * to match issues to their current rows.
+ * to match issues to their current rows. `withRows` gives a form of the
+ * standalone `define` the rows themselves.
  *
  * ```ts
  * const member = { id: field(""), email: field("", validate(required)), role: field(validate(knownRole)) };
