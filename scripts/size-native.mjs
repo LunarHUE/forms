@@ -151,7 +151,7 @@ const fixtures = [
         };
       };
     `,
-    modules: [...stateModules, "internal/field-handle.js", "internal/memo.js"],
+    modules: [...stateModules, "internal/field-handle.js", "internal/memo.js", "internal/write.js"],
     check: run,
   },
 ];

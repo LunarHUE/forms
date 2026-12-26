@@ -369,12 +369,14 @@ const mounting = [
   "internal/reset-hooks",
   "internal/save-hooks",
   "internal/transaction",
+  "internal/write",
   "submission/engine",
 ];
 // What `withRows` adds to a form. No other form has them.
 const rowModules = ["fields/keyed-rows", "fields/rows", "internal/equality", "internal/memo"];
-// The 0.2 store compares values with `internal/equality` too, so both kinds of form have it.
-const mountingOnly = new RegExp(`^((define|fields)/|(${mounting.filter((id) => id !== "internal/equality").join("|")})$)`);
+// The 0.2 store uses these too, so both kinds of form have them.
+const shared = ["internal/equality", "internal/write"];
+const mountingOnly = new RegExp(`^((define|fields)/|(${mounting.filter((id) => !shared.includes(id)).join("|")})$)`);
 
 // The roots export `define` beside `createForms`. A bundle has only the one it uses.
 for (const [root, factory] of [["core", "createFormsCore"], ["react", "createForms"], ["solid", "createForms"]]) {

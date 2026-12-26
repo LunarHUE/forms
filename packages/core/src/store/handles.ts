@@ -1,4 +1,3 @@
-import type { Many } from "../errors.js";
 import type { NamedAnyFieldHandle as Loose, HandleBase, ResetOptions, ValueOf, WriteOptions } from "../handle.js";
 import type { Path, PathSegment } from "../path.js";
 import type { AnyFormStore } from "../store.js";
@@ -6,7 +5,7 @@ import type { ValidatorInput } from "../validator.js";
 import type { StoreCore } from "./core.js";
 import { freeze } from "./freeze.js";
 import { fieldId } from "../internal/identity.js";
-import { isPlainObject, merge } from "./tree.js";
+import { errorList, written } from "../internal/write.js";
 import type { Validation } from "./runner.js";
 
 /** A handle as core makes it. Its snapshots have `dirty` and it has the array commands with or without the plugins. */
@@ -35,8 +34,6 @@ export interface Handles<E> {
   fieldAt(this: void, path: Path): Handle<E> | undefined;
 }
 
-const isList = <E>(errors: Many<E>): errors is readonly E[] => Array.isArray(errors);
-
 /**
  * The handle at stable path `path`, made with `at` and `item`. Unlike
  * `fieldAt` it takes a key the value doesn't have yet, so a plugin can write
@@ -52,13 +49,7 @@ export function reach<N extends string>(store: AnyFormStore<unknown, N>, path: P
   return handle;
 }
 
-/** One error or a list of them, as a list. */
-export const errorList = <E>(errors: Many<E>): readonly E[] => (isList(errors) ? errors : [errors]);
-
 const noop = () => {};
-
-// A function argument to `setValue` is an updater. A function-typed value is written through one.
-const isUpdater = (value: unknown): value is (previous: unknown) => unknown => typeof value === "function";
 
 /**
  * Makes the handle tree. Handles are cached by stable path and hold nothing
@@ -137,14 +128,7 @@ export function createHandles<E, I, R>(deps: HandleDeps<E, I, R>): Handles<E> {
         core.setReadOnly(path, on);
       },
       setValue(value, options) {
-        write(path, options, () => {
-          const previous = core.getSnapshot(path).value;
-          let next = isUpdater(value) ? value(previous) : value;
-          // Merge into a plain object or a missing one, else replace.
-          const mergeable = isPlainObject(previous) || previous === undefined || previous === null;
-          if (options?.replace !== true && isPlainObject(next) && mergeable) next = merge(previous, next);
-          return core.set(path, next);
-        });
+        write(path, options, () => core.set(path, written(core.getSnapshot(path).value, value, options)));
       },
       at(segment: PathSegment) {
         const seg = String(segment);

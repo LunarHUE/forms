@@ -5,7 +5,7 @@ import type { Submission } from "../snapshot.js";
 import type { InvalidField, IntentArgs } from "../store.js";
 import type { DeepReadonly, PlatformAbortSignal } from "../value.js";
 import type { FormContext } from "./context.js";
-import { errorList } from "./handles.js";
+import { errorList } from "../internal/write.js";
 import type { PluginHost } from "./plugins.js";
 import { addErrors, addNamed, type Placed } from "./placed.js";
 import type { Validation } from "./runner.js";

@@ -1,9 +1,10 @@
 import type { FormError } from "../errors.js";
 import type { HandleBase, NamedFieldHandle, WriteOptions } from "../handle.js";
 import type { DeepReadonly } from "../value.js";
-import { isPlainObject, own, sameEntries } from "./equality.js";
-import type { FormKey, FormState } from "./form-state.js";
+import { own, sameEntries } from "./equality.js";
+import { type FormKey, type FormState, listAt } from "./form-state.js";
 import { memo } from "./memo.js";
+import { errorList, written } from "./write.js";
 
 /** One field's part of the form state. It keeps its identity until its own contents change. */
 export interface FieldState<T, E = FormError> {
@@ -42,26 +43,8 @@ export type FieldHandles<V, E = FormError> = <K extends FormKey<V>>(key: K) => S
 
 type Loose = FieldState<unknown, unknown>;
 
-const none: readonly never[] = Object.freeze([]);
-
-const isUpdater = (value: unknown): value is (previous: unknown) => unknown => typeof value === "function";
-
-const isList = (errors: unknown): errors is readonly unknown[] => Array.isArray(errors);
-
-/** `patch` merged into `target`, or `target` itself when that changes nothing. */
-function merge(target: object | null | undefined, patch: object): object {
-  const merged = { ...target, ...patch };
-  return target && sameEntries(merged, target) ? target : merged;
-}
-
 const sameField = (a: Loose, b: Loose): boolean =>
   Object.is(a.value, b.value) && a.dirty === b.dirty && a.touched === b.touched && sameEntries(a.errors, b.errors);
-
-/** The errors at `key` of an `errors` record. `setErrors` put the list there. */
-function errorsAt(errors: object, key: string): readonly unknown[] {
-  const list = own(errors, key);
-  return isList(list) ? list : none;
-}
 
 /** True when both records are one object, or hold the same value at `key`. */
 const sameAt = (a: object, b: object, key: string): boolean => a === b || Object.is(own(a, key), own(b, key));
@@ -85,7 +68,7 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
     value: own(values, key),
     dirty: own(dirty, key) === true,
     touched: own(touched, key) === true,
-    errors: errorsAt(errors, key),
+    errors: listAt(errors, key),
   });
 
   // Runs for every field listener on every commit, so it makes no objects and
@@ -94,7 +77,7 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
     sameAt(now.values, previous.values, key) &&
     sameAt(now.dirty, previous.dirty, key) &&
     sameAt(now.touched, previous.touched, flag) &&
-    (sameAt(now.errors, previous.errors, key) || sameEntries(errorsAt(now.errors, key), errorsAt(previous.errors, key)));
+    (sameAt(now.errors, previous.errors, key) || sameEntries(listAt(now.errors, key), listAt(previous.errors, key)));
 
   const make = (key: string) => {
     // The last states handed out. Reads inside `run` go in `draft`, so that a
@@ -125,13 +108,10 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
           if (!unchanged(now, previous, key, flag)) listener();
         }),
       setValue(value: unknown, options?: WriteOptions & { readonly replace?: boolean }) {
-        const previous = own(state.get().values, key);
-        const next = isUpdater(value) ? value(previous) : value;
-        const merges = options?.replace !== true && isPlainObject(next) && (previous === undefined || previous === null || isPlainObject(previous));
-        state.setValue(key, merges ? merge(previous, next) : next, options);
+        state.setValue(key, written(own(state.get().values, key), value, options), options);
       },
       setTouched: (touched?: boolean) => state.setTouched(key, touched),
-      setErrors: (errors: unknown) => state.setErrors(key, isList(errors) ? errors : [errors]),
+      setErrors: (errors: unknown) => state.setErrors(key, errorList(errors)),
     };
   };
 
