@@ -1,5 +1,5 @@
 /** The part of a 0.3 form this needs. Structural, because core doesn't export those forms yet. */
-export interface SubmitTarget<Call extends readonly unknown[]> {
+export interface SubmitTarget<Call extends readonly [unknown?]> {
   readonly submit: (...call: Call) => Promise<unknown>;
 }
 
@@ -25,11 +25,11 @@ export interface WebSubmitProps {
 }
 
 /** What to submit with when no button made with `submitProps` was used. */
-export type WebSubmitOptions<Call extends readonly unknown[]> = [] extends Call
+export type WebSubmitOptions<Call extends readonly [unknown?]> = [] extends Call
   ? [options?: { readonly fallback?: Call[0] }]
   : [options: { readonly fallback: Call[0] }];
 
-export interface WebSubmit<Call extends readonly unknown[]> {
+export interface WebSubmit<Call extends readonly [unknown?]> {
   readonly formProps: WebFormProps;
   /** Takes what the form's `submit` takes. The form gets the same objects, not copies. */
   readonly submitProps: (...call: Call) => WebSubmitProps;
@@ -55,13 +55,13 @@ export interface WebSubmit<Call extends readonly unknown[]> {
  * form submits with `fallback`. It is required when the form's `submit` needs
  * arguments. Otherwise leaving it out submits with the form's own defaults.
  *
- * The outcome is in the form's `status`. A submit while another is pending
- * joins that one and its arguments are ignored, as with `form.submit`.
+ * The outcome is in the form's `status`. The default engine
+ * joins a pending submission and ignores the new arguments.
  *
  * Call this once for each mounted form, not on every render, because it holds
  * the buttons' arguments. `submitProps` can be called on every render.
  */
-export function webSubmit<Call extends readonly unknown[]>(
+export function webSubmit<Call extends readonly [unknown?]>(
   form: SubmitTarget<Call>,
   ...[options]: WebSubmitOptions<Call>
 ): WebSubmit<Call> {

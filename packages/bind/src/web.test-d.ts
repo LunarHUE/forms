@@ -17,6 +17,7 @@ interface SaveArguments {
 }
 type Command = { action: "draft" } | { action: "schedule"; at: Date };
 
+declare const multi: { submit: (action: string, notify: boolean) => Promise<void> };
 declare const engine: SubmissionEngine;
 const define = pipe(defineForm, withSubmission<SaveArguments>());
 const defaultValues = { title: "" };
@@ -65,6 +66,11 @@ describe("webSubmit", () => {
     web.submitProps({ action: "schedule", at: new Date(0) });
     // @ts-expect-error `at` is missing.
     web.submitProps({ action: "schedule" });
+  });
+
+  it("refuses targets whose fallback would need multiple arguments", () => {
+    // @ts-expect-error A fallback supplies at most one argument.
+    webSubmit(multi, { fallback: "draft" });
   });
 
   it("takes no arguments for an ordinary form", () => {
