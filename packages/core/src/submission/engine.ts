@@ -25,6 +25,13 @@ export interface SubmissionHooks<V, O, I, E, R, P> {
   }): R | Promise<R>;
   place?(input: V, errors: E): P;
   refused?(): boolean;
+  /**
+   * Called when an attempt starts and again after it has settled. If the
+   * `submitting` call throws, the attempt fails with that error before `prepare`
+   * runs, unless the call had already cancelled it. A throw from a later call
+   * can't change the settlement. `cancel` rethrows it after aborting. Otherwise
+   * it is dropped, so a listener that needs its own errors reported must catch them.
+   */
   publish(state: { readonly status: "submitting"; readonly intent: I } | Settlement<I, R>): void;
 }
 
@@ -70,7 +77,11 @@ export function createSubmissionEngine<V, O, I, E, R, P = void>(hooks: Submissio
       if (active !== run) return;
       finish(run, rejected || hooks.refused?.() ? { status: "rejected", intent } : { status: "succeeded", intent, result });
     } catch (error) {
-      finish(run, { status: "failed", intent, error });
+      try {
+        finish(run, { status: "failed", intent, error });
+      } catch {
+        // The promise already holds `error`. Nothing awaits this call, so a throwing listener stops here.
+      }
     }
   }
 
