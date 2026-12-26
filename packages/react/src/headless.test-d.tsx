@@ -1,6 +1,7 @@
 import { expectTypeOf, test } from "vitest";
 import { defineForm } from "../../core/src/define/definition.js";
 import { fieldRows } from "../../core/src/define/field-rows.js";
+import { fieldTiming, type TimedHandle } from "../../core/src/define/field-timing.js";
 import type { SubmitStatus } from "../../core/src/define/headless.js";
 import { pipe } from "../../core/src/define/pipe.js";
 import { withFields } from "../../core/src/define/with-fields.js";
@@ -9,8 +10,11 @@ import type { ArrayRows } from "../../core/src/fields/array-rows.js";
 import { each } from "../../core/src/fields/each.js";
 import { field } from "../../core/src/fields/field.js";
 import type { RowList } from "../../core/src/fields/rows.js";
+import { schemaField } from "../../core/src/fields/schema.js";
 import type { FieldState, StateHandle } from "../../core/src/internal/field-handle.js";
+import type { StandardSchemaV1 } from "../../core/src/standard-schema.js";
 import { createSubmissionEngine } from "../../core/src/submission/engine.js";
+import type { FieldsetResult } from "../../core/src/validation/fieldset.js";
 import { useFieldsForm, useFieldState, useHeadlessForm, useRows, useSubmitStatus } from "./test/headless.js";
 
 const engine = createSubmissionEngine;
@@ -27,6 +31,13 @@ const team = define(({ title }: { readonly title: string }) => ({
   defaultValues: { title },
   onSubmit: (values) => Promise.resolve(values.members.length),
 }));
+declare const toNumber: StandardSchemaV1<string, number>;
+const signup = define(({ name }: { readonly name: string }) => ({
+  fields: { name: field(""), age: schemaField(toNumber, ""), members: fields.members },
+  defaultValues: { name },
+  onSubmit: (values) => Promise.resolve(values.age),
+}));
+type Validated<Output> = FieldsetResult<Output> | Promise<FieldsetResult<Output>>;
 interface Member {
   id: number;
   email: string;
@@ -78,8 +89,33 @@ function Team() {
   return null;
 }
 
+function Signup() {
+  const form = useFieldsForm({ definition: signup, engine, timing: fieldTiming() }, { name: "Ada" });
+  expectTypeOf(form.field("age")).toEqualTypeOf<TimedHandle<string>>();
+  expectTypeOf(useFieldState(form.field("age"))).toEqualTypeOf<FieldState<string, FieldsetError>>();
+  expectTypeOf(useSubmitStatus(form)).toEqualTypeOf<SubmitStatus<number>>();
+  expectTypeOf(form.validate(["age"])).toEqualTypeOf<Validated<{ age: number }>>();
+  // @ts-expect-error There is no such field.
+  void form.validate(["agee"]);
+  // @ts-expect-error The age is edited as a string.
+  form.field("age").setValue(1);
+  // @ts-expect-error The form was mounted without rows.
+  void form.rows;
+  const both = useFieldsForm({ definition: signup, engine, rows: fieldRows(), timing: fieldTiming() }, { name: "Ada" });
+  expectTypeOf(both.rows("members")).toEqualTypeOf<ArrayRows<Member>>();
+  expectTypeOf(both.field("name")).toEqualTypeOf<TimedHandle<string>>();
+  expectTypeOf(both.validate(["name"])).toEqualTypeOf<Validated<{ name: string }>>();
+  const untimed = useFieldsForm({ definition: signup, engine }, { name: "Ada" });
+  expectTypeOf(untimed).not.toHaveProperty("validate");
+  expectTypeOf(untimed.field("name")).not.toHaveProperty("handleBlur");
+  // @ts-expect-error The definition needs its props.
+  useFieldsForm({ definition: signup, engine, timing: fieldTiming() });
+  return null;
+}
+
 test("components keep a definition's types and props", () => {
   expectTypeOf(Contact).toBeFunction();
   expectTypeOf(Plain).toBeFunction();
   expectTypeOf(Team).toBeFunction();
+  expectTypeOf(Signup).toBeFunction();
 });

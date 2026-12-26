@@ -3,8 +3,15 @@ import { useSyncExternalStore } from "#lunarhue/react";
 // Relative, because core doesn't export the 0.3 form yet.
 import type { ResolveArgs } from "../../../core/src/define/definition.js";
 import type { RowsForm } from "../../../core/src/define/field-rows.js";
-import { type HeadlessForm, mountForm, type MountFormOptions, type SubmitStatus } from "../../../core/src/define/headless.js";
-import { type FieldsetError, type MountFieldRowsOptions, mountFields, type MountFieldsOptions } from "../../../core/src/define/with-output.js";
+import { type HeadlessForm, type MountedForm, mountForm, type MountFormOptions, type SubmitStatus } from "../../../core/src/define/headless.js";
+import type { Timed } from "../../../core/src/define/field-timing.js";
+import {
+  type FieldsetError,
+  type MountFieldRowsOptions,
+  mountFields,
+  type MountFieldsOptions,
+  type MountTimedOptions,
+} from "../../../core/src/define/with-output.js";
 import type { ArrayRows } from "../../../core/src/fields/array-rows.js";
 import type { Fieldset, FieldsetInput } from "../../../core/src/fields/fieldset.js";
 import type { RowList } from "../../../core/src/fields/rows.js";
@@ -78,7 +85,18 @@ export function useHeadlessForm<V extends object, Props, Result>(
   return useConnection(options.engine, (engine) => mountForm({ ...options, engine }, ...props));
 }
 
-/** `mountFields` for a component. With `rows: fieldRows()` the form has `rows`. */
+/**
+ * `mountFields` for a component. With `rows: fieldRows()` the form has `rows`.
+ * With `timing: fieldTiming()` it has `validate`, and its handles `handleBlur`.
+ */
+export function useFieldsForm<F extends Fieldset, Props, Result>(
+  options: MountFieldRowsOptions<F, Props, Result> & MountTimedOptions<F, Props, Result>,
+  ...props: ResolveArgs<Props>
+): Timed<F, RowsForm<F, Result>>["form"];
+export function useFieldsForm<F extends Fieldset, Props, Result>(
+  options: MountTimedOptions<F, Props, Result>,
+  ...props: ResolveArgs<Props>
+): Timed<F, MountedForm<FieldsetInput<F>, Result, FieldsetError>>["form"];
 export function useFieldsForm<F extends Fieldset, Props, Result>(
   options: MountFieldRowsOptions<F, Props, Result>,
   ...props: ResolveArgs<Props>
