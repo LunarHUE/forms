@@ -28,6 +28,10 @@ export interface FeaturePlan<Form extends object, Features extends object> {
   readonly features: readonly PlannedFeature[];
 }
 
+/** The features of a form that has none. */
+// oxlint-disable-next-line typescript/no-empty-object-type
+export type NoFeatures = {};
+
 /** Names that would make the form thenable or hide a member every object has. */
 export type BuiltInName = "then" | "__proto__" | keyof typeof Object.prototype;
 
@@ -40,11 +44,16 @@ const isBuiltIn = (name: string): boolean => name === "then" || name in Object.p
  */
 export function featurePlan<Form extends object>(
   reserved: { readonly [K in keyof Form]-?: true },
-  // The empty object says no feature is installed yet.
-  // oxlint-disable-next-line typescript/no-empty-object-type
-): FeaturePlan<Form, {}> {
-  return Object.freeze({ reserved: Object.freeze(Object.keys(reserved)), features: Object.freeze([]) });
+): FeaturePlan<Form, NoFeatures> {
+  return emptyPlan(Object.keys(reserved));
 }
+
+/** `featurePlan` for a form that is already made. It reserves every member the form has. */
+export function featurePlanOf<Form extends object>(form: Form): FeaturePlan<Form, NoFeatures> {
+  return emptyPlan(Object.keys(form));
+}
+
+const emptyPlan = (reserved: readonly string[]) => Object.freeze({ reserved: Object.freeze(reserved), features: Object.freeze([]) });
 
 /** Returns `plan` with `feature` at the end. Throws when its name is taken or a requirement isn't planned before it. */
 export function addFeature<Form extends object, Features extends object>(

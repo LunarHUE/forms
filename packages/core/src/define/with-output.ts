@@ -1,4 +1,5 @@
 import type { FormError } from "../errors.js";
+import type { NoFeatures } from "../features/plan.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
 import type { FormState } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
@@ -8,7 +9,7 @@ import { validateFieldset, type CheckSiblings, type FieldsetPath, type FieldsetR
 import { currentPath, toError } from "../validation/fieldset-issues.js";
 import type { DefinitionTypes, ResolveArgs, ResolvedDefinition, SubmitContext } from "./definition.js";
 import type { ConfigOption, OptionsFor } from "./extension.js";
-import { mountForm, type MountedForm, type ValidateContext } from "./headless.js";
+import { mountHeadless, type Featured, type FeaturesOption, type LooseFeatures, type MountedForm, type ValidateContext } from "./headless.js";
 import type { FieldRowsSource, RowsForm } from "./field-rows.js";
 import type { FieldTimingSource, StartSubmit, Timed } from "./field-timing.js";
 import type { FieldsConfig, FieldsDefine, FieldsOption } from "./with-fields.js";
@@ -118,6 +119,9 @@ export interface MountTimedOptions<F extends Fieldset, Props, Result> extends Mo
   readonly timing: FieldTimingSource;
 }
 
+/** The form inside `mountFields`, where its call and its intent are unknown. */
+type LooseForm<F extends Fieldset, Result> = MountedForm<FieldsetInput<F>, Result, FieldsetError, unknown, unknown[]>["form"];
+
 /** Validates one submission's input and puts the issues on the top-level fields they are in. */
 function checkOutput<F extends Fieldset>(
   form: Pick<FormState<FieldsetInput<F>>, "get" | "run" | "update">,
@@ -173,48 +177,59 @@ function checkOutput<F extends Fieldset>(
  * With `withSubmission` or `withReject` after `withOutput`, `submit` and
  * `onSubmit`'s context get what they add, as in `mountForm`.
  * With `timing: fieldTiming()` it also checks fields on edits and blurs.
+ * `features` works as in `mountForm`. The features get the whole form, with
+ * its `rows` and timed handles, and are cleaned up before those are disposed.
  */
-export function mountFields<F extends Fieldset, Props, Result, Intent, Call extends readonly unknown[]>(
-  options: MountFieldRowsSubmissionOptions<F, Props, Result, Intent, Call> & { readonly timing: FieldTimingSource },
+export function mountFields<F extends Fieldset, Props, Result, Intent, Call extends readonly unknown[], Features extends object = NoFeatures>(
+  options: MountFieldRowsSubmissionOptions<F, Props, Result, Intent, Call> & { readonly timing: FieldTimingSource } &
+    FeaturesOption<Timed<F, RowsForm<F, Result, Intent, Call>>, Features>,
   ...props: ResolveArgs<Props>
-): Timed<F, RowsForm<F, Result, Intent, Call>>;
-export function mountFields<F extends Fieldset, Props, Result, Intent, Call extends readonly unknown[]>(
-  options: MountFieldsSubmissionOptions<F, Props, Result, Intent, Call> & { readonly timing: FieldTimingSource },
+): Featured<Timed<F, RowsForm<F, Result, Intent, Call>>, Features>;
+export function mountFields<F extends Fieldset, Props, Result, Intent, Call extends readonly unknown[], Features extends object = NoFeatures>(
+  options: MountFieldsSubmissionOptions<F, Props, Result, Intent, Call> & { readonly timing: FieldTimingSource } &
+    FeaturesOption<Timed<F, MountedForm<FieldsetInput<F>, Result, FieldsetError, Intent, Call>>, Features>,
   ...props: ResolveArgs<Props>
-): Timed<F, MountedForm<FieldsetInput<F>, Result, FieldsetError, Intent, Call>>;
-export function mountFields<F extends Fieldset, Props, Result, Intent, Call extends readonly unknown[]>(
-  options: MountFieldRowsSubmissionOptions<F, Props, Result, Intent, Call>,
+): Featured<Timed<F, MountedForm<FieldsetInput<F>, Result, FieldsetError, Intent, Call>>, Features>;
+export function mountFields<F extends Fieldset, Props, Result, Intent, Call extends readonly unknown[], Features extends object = NoFeatures>(
+  options: MountFieldRowsSubmissionOptions<F, Props, Result, Intent, Call> &
+    FeaturesOption<RowsForm<F, Result, Intent, Call>, Features>,
   ...props: ResolveArgs<Props>
-): RowsForm<F, Result, Intent, Call>;
-export function mountFields<F extends Fieldset, Props, Result, Intent, Call extends readonly unknown[]>(
-  options: MountFieldsSubmissionOptions<F, Props, Result, Intent, Call>,
+): Featured<RowsForm<F, Result, Intent, Call>, Features>;
+export function mountFields<F extends Fieldset, Props, Result, Intent, Call extends readonly unknown[], Features extends object = NoFeatures>(
+  options: MountFieldsSubmissionOptions<F, Props, Result, Intent, Call> &
+    FeaturesOption<MountedForm<FieldsetInput<F>, Result, FieldsetError, Intent, Call>, Features>,
   ...props: ResolveArgs<Props>
-): MountedForm<FieldsetInput<F>, Result, FieldsetError, Intent, Call>;
-export function mountFields<F extends Fieldset, Props, Result>(
-  options: MountFieldRowsOptions<F, Props, Result> & MountTimedOptions<F, Props, Result>,
+): Featured<MountedForm<FieldsetInput<F>, Result, FieldsetError, Intent, Call>, Features>;
+export function mountFields<F extends Fieldset, Props, Result, Features extends object = NoFeatures>(
+  options: MountFieldRowsOptions<F, Props, Result> & MountTimedOptions<F, Props, Result> &
+    FeaturesOption<Timed<F, RowsForm<F, Result>>, Features>,
   ...props: ResolveArgs<Props>
-): Timed<F, RowsForm<F, Result>>;
-export function mountFields<F extends Fieldset, Props, Result>(
-  options: MountTimedOptions<F, Props, Result>,
+): Featured<Timed<F, RowsForm<F, Result>>, Features>;
+export function mountFields<F extends Fieldset, Props, Result, Features extends object = NoFeatures>(
+  options: MountTimedOptions<F, Props, Result> &
+    FeaturesOption<Timed<F, MountedForm<FieldsetInput<F>, Result, FieldsetError>>, Features>,
   ...props: ResolveArgs<Props>
-): Timed<F, MountedForm<FieldsetInput<F>, Result, FieldsetError>>;
-export function mountFields<F extends Fieldset, Props, Result>(
-  options: MountFieldRowsOptions<F, Props, Result>,
+): Featured<Timed<F, MountedForm<FieldsetInput<F>, Result, FieldsetError>>, Features>;
+export function mountFields<F extends Fieldset, Props, Result, Features extends object = NoFeatures>(
+  options: MountFieldRowsOptions<F, Props, Result> &
+    FeaturesOption<RowsForm<F, Result>, Features>,
   ...props: ResolveArgs<Props>
-): RowsForm<F, Result>;
-export function mountFields<F extends Fieldset, Props, Result>(
-  options: MountFieldsOptions<F, Props, Result>,
+): Featured<RowsForm<F, Result>, Features>;
+export function mountFields<F extends Fieldset, Props, Result, Features extends object = NoFeatures>(
+  options: MountFieldsOptions<F, Props, Result> &
+    FeaturesOption<MountedForm<FieldsetInput<F>, Result, FieldsetError>, Features>,
   ...props: ResolveArgs<Props>
-): MountedForm<FieldsetInput<F>, Result, FieldsetError>;
+): Featured<MountedForm<FieldsetInput<F>, Result, FieldsetError>, Features>;
 // As in `mountForm`, the call and its intent are unknown in here.
 export function mountFields<F extends Fieldset, Props, Result>(
-  { definition, engine, rows, timing }: Pick<MountFieldsOptions<F, Props, Result>, "engine" | "rows" | "timing"> & {
+  { definition, engine, rows, timing, features }: Pick<MountFieldsOptions<F, Props, Result>, "engine" | "rows" | "timing"> & {
     readonly definition: { readonly resolve: (...props: ResolveArgs<Props>) => ResolvedOutput<ConfigOption, F, Props, Result, never> };
+    readonly features?: LooseFeatures | undefined;
   },
   ...props: ResolveArgs<Props>
 ): MountedForm<FieldsetInput<F>, Result, FieldsetError, unknown, unknown[]> {
-  // Resolved here and not by `mountForm`, because the checks need this instance's fields.
-  // `mountForm` finds a submission step's part in it, whatever this type says.
+  // Resolved here and not by `mountHeadless`, because the checks need this instance's fields.
+  // `mountHeadless` finds a submission step's part in it, whatever this type says.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const resolved = definition.resolve(...props) as ResolvedOutput<ConfigOption, F, Props, Result> & {
     readonly "~submission"?: Partial<RowErrorsWiring<F>>;
@@ -224,16 +239,22 @@ export function mountFields<F extends Fieldset, Props, Result>(
   const keep = resolved["~submission"]?.wrapState;
   // Outside the rows, which clear or move user errors first, and inside the checks.
   const wrapRest = keep && timed ? (state: FormState<FieldsetInput<F>>) => timed.wrapState(keep(state)) : (keep ?? timed?.wrapState);
-  const mounted: MountedForm<FieldsetInput<F>, Result, FieldsetError, unknown, unknown[]> = mountForm(
+  return mountHeadless(
     {
       definition: { resolve: () => resolved },
       engine,
       validate: (form, context) => checkOutput(form, resolved.fields, context, timed?.startSubmit),
       // The checks run after the rows moved the issues, and also on what the rows write.
       wrapState: tracked ? (state) => tracked.wrapState(state, wrapRest) : wrapRest,
+      // Before the features, so that they get the form the caller gets.
+      extend(form: LooseForm<F, Result>) {
+        // `mountHeadless` disposes the plain form itself.
+        const plain = { form, dispose() {} };
+        const extended = timed ? timed.extend(plain) : plain;
+        return tracked ? tracked.extend(extended) : extended;
+      },
+      features,
     },
     ...props,
   );
-  const extended = timed ? timed.extend(mounted) : mounted;
-  return tracked ? tracked.extend(extended) : extended;
 }

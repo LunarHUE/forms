@@ -1,5 +1,5 @@
 import type { FormError } from "../errors.js";
-import { featurePlan } from "../features/plan.js";
+import { featurePlanOf, type FeaturePlan, type NoFeatures } from "../features/plan.js";
 import { equalValues } from "../internal/equality.js";
 import { createFieldHandles, type FieldHandles } from "../internal/field-handle.js";
 import { createFormState, type FormState } from "../internal/form-state.js";
@@ -122,8 +122,44 @@ export type MountedForm<V, Result, E = FormError, Intent = undefined, Call exten
   "form" | "dispose"
 >;
 
+/** The option that installs features on a form. `M` is what the mount function returns without it. */
+export interface FeaturesOption<M extends { readonly form: object }, Features extends object> {
+  /**
+   * Adds features to the plan it gets. It is called once for each instance,
+   * with that instance's form, so a feature can take the form as an argument.
+   * Its fields, submission and rows work, but the features aren't on it yet.
+   * Each feature's API is then at `form[name]`.
+   *
+   * Has no default, so a form without features doesn't ship any.
+   */
+  readonly features?: ((plan: FeaturePlan<M["form"], NoFeatures>, form: M["form"]) => FeaturePlan<M["form"], Features>) | undefined;
+}
+
+/** `M`, what a mount function returns, with the features' APIs on its form. Without features it is `M` itself. */
+export type Featured<M extends { readonly form: object }, Features extends object> = [keyof Features] extends [never]
+  ? M
+  : Omit<M, "form"> & { readonly form: M["form"] & Features };
+
 interface Wired<V extends object> {
   readonly "~submission": SubmissionWiring<V, unknown, unknown[]>;
+}
+
+type LooseForm<V, Result> = HeadlessForm<V, Awaited<Result>, FormError, unknown, unknown[]>;
+
+/** Any `features` option. Its parameters depend on the form that the overloads give. */
+export type LooseFeatures = (plan: never, form: never) => FeaturePlan<object, object>;
+
+/** What `mountHeadless` takes. The call and its intent are unknown in it. Only the overloads tie them to the definition. */
+interface MountHeadlessOptions<V extends object, Output, Props, Result, Form extends object>
+  extends Pick<FormSource<V, Output, Props, Result>, "engine" | "wrapState"> {
+  readonly definition: { readonly resolve: (...props: ResolveArgs<Props>) => ResolvedDefinition<V, Output, Props, Result, never> };
+  readonly validate?: ValidateForm<V, Output, true> | undefined;
+  /**
+   * Makes the form that features are installed on from the plain one. Its
+   * `dispose` runs once, after the features' cleanups.
+   */
+  readonly extend: (form: LooseForm<V, Result>) => { readonly form: Form; dispose?(this: void): void };
+  readonly features?: LooseFeatures | undefined;
 }
 
 const idle = { status: "idle" } as const;
@@ -168,40 +204,68 @@ const idle = { status: "idle" } as const;
  *
  * A definition made with `withSubmission` adds arguments to `submit`, and
  * `intent` and `reject` to `onSubmit`'s context. Any engine works with it.
+ *
+ * `features` adds features made with `feature`:
+ *
+ * ```ts
+ * const { form, dispose } = mountForm({
+ *   definition,
+ *   engine,
+ *   features: (plan, form) => pipe(plan, history(form), shortcuts("z")),
+ * });
+ * form.history.undo();
+ * ```
+ *
+ * `dispose` cancels the submission, then runs the features' cleanups. If a
+ * setup throws, that also happens, and `mountForm` throws the setup's error.
  */
-export function mountForm<V extends object, Props, Result, Intent, Call extends readonly unknown[]>(
-  options: MountSubmissionOptions<V, Props, Result, Intent, Call>,
+export function mountForm<V extends object, Props, Result, Intent, Call extends readonly unknown[], Features extends object = NoFeatures>(
+  options: MountSubmissionOptions<V, Props, Result, Intent, Call> &
+    FeaturesOption<MountedForm<V, Result, FormError, Intent, Call>, Features>,
   ...props: ResolveArgs<Props>
-): MountedForm<V, Result, FormError, Intent, Call>;
-export function mountForm<V extends object, Output, Props, Result, Intent, Call extends readonly unknown[]>(
-  options: MountSubmissionTransformOptions<V, Output, Props, Result, Intent, Call>,
+): Featured<MountedForm<V, Result, FormError, Intent, Call>, Features>;
+export function mountForm<V extends object, Output, Props, Result, Intent, Call extends readonly unknown[], Features extends object = NoFeatures>(
+  options: MountSubmissionTransformOptions<V, Output, Props, Result, Intent, Call> &
+    FeaturesOption<MountedForm<V, Result, FormError, Intent, Call>, Features>,
   ...props: ResolveArgs<Props>
-): MountedForm<V, Result, FormError, Intent, Call>;
-export function mountForm<V extends object, Props, Result>(
-  options: MountFormOptions<V, Props, Result>,
+): Featured<MountedForm<V, Result, FormError, Intent, Call>, Features>;
+export function mountForm<V extends object, Props, Result, Features extends object = NoFeatures>(
+  options: MountFormOptions<V, Props, Result> & FeaturesOption<MountedForm<V, Result>, Features>,
   ...props: ResolveArgs<Props>
-): MountedForm<V, Result>;
+): Featured<MountedForm<V, Result>, Features>;
+export function mountForm<V extends object, Output, Props, Result, Features extends object = NoFeatures>(
+  options: MountTransformOptions<V, Output, Props, Result> & FeaturesOption<MountedForm<V, Result>, Features>,
+  ...props: ResolveArgs<Props>
+): Featured<MountedForm<V, Result>, Features>;
 export function mountForm<V extends object, Output, Props, Result>(
-  options: MountTransformOptions<V, Output, Props, Result>,
-  ...props: ResolveArgs<Props>
-): MountedForm<V, Result>;
-// In here the call and its intent are unknown. Only the overloads tie them to the definition.
-export function mountForm<V extends object, Output, Props, Result>(
-  { definition, engine, validate, wrapState }: Pick<FormSource<V, Output, Props, Result>, "engine" | "wrapState"> & {
-    readonly definition: { readonly resolve: (...props: ResolveArgs<Props>) => ResolvedDefinition<V, Output, Props, Result, never> };
-    readonly validate?: ValidateForm<V, Output, true> | undefined;
-  },
+  options: Omit<MountHeadlessOptions<V, Output, Props, Result, LooseForm<V, Result>>, "extend">,
   ...props: ResolveArgs<Props>
 ): MountedForm<V, Result, FormError, unknown, unknown[]> {
-  type Form = HeadlessForm<V, Awaited<Result>, FormError, unknown, unknown[]>;
+  return mountHeadless({ ...options, extend: (form) => ({ form }) }, ...props);
+}
+
+/** Makes the form of `mountForm`, or with `extend` that of another mount function. */
+export function mountHeadless<V extends object, Output, Props, Result, Form extends object>(
+  { definition, engine, validate, wrapState, extend, features }: MountHeadlessOptions<V, Output, Props, Result, Form>,
+  ...props: ResolveArgs<Props>
+): { readonly form: Form; dispose(this: void): void } {
   type Status = SubmitStatus<Awaited<Result>, unknown>;
+  let release: (() => void) | undefined;
   const { form, dispose } = mount(
     {
       // `mount` adds `intent` and `reject` to the handler's context when the hooks have `place`.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
       definition: definition as FormSource<V, Output, Props, Result>["definition"],
       engine,
-      features: featurePlan<Form>({ field: true, get: true, subscribe: true, run: true, status: true, submit: true, reset: true }),
+      features: (made: Form, onCleanup): FeaturePlan<Form, object> => {
+        // First, since the cleanups run in reverse.
+        if (release) onCleanup(release);
+        // The overloads typed the option for the form that `extend` returns.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+        const add = features as ((plan: FeaturePlan<Form, NoFeatures>, form: Form) => FeaturePlan<Form, object>) | undefined;
+        const plan = featurePlanOf(made);
+        return add ? add(plan, made) : plan;
+      },
       createStore: (resolved: ResolvedDefinition<V, Output, Props, Result> & Partial<Wired<V>>) => {
         const { defaultValues, "~submission": wiring } = resolved;
         const created = createFormState(defaultValues, equalValues);
@@ -252,8 +316,8 @@ export function mountForm<V extends object, Output, Props, Result>(
           },
         };
       },
-      createForm: ({ state, status, run, refuseInRun, wiring, field }, submission): Form => {
-        return {
+      createForm: ({ state, status, run, refuseInRun, wiring, field }, submission) => {
+        const plain: LooseForm<V, Result> = {
           field,
           get: state.get,
           subscribe: state.subscribe,
@@ -285,6 +349,9 @@ export function mountForm<V extends object, Output, Props, Result>(
             if (thrown) throw thrown.error;
           },
         };
+        const extended = extend(plain);
+        release = extended.dispose;
+        return extended.form;
       },
     },
     ...props,
