@@ -7,6 +7,7 @@ import { own } from "../internal/equality.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { DeepReadonly, PlatformAbortSignal } from "../value.js";
 import { checkField, type CheckFailure, type FieldReads } from "./check.js";
+import type { DependencyName } from "./dependencies.js";
 import type { AsyncField, CheckWaits, StartedChecks } from "./validate-async.js";
 
 /** Where something went wrong, from the root of the fieldset. A schema may report symbols, which `Path` leaves out. */
@@ -93,17 +94,26 @@ type CheckReads<F, Group> = unknown extends FieldReads<F>
     ? unknown
     : FieldError<`This check reads "${Unreadable<FieldReads<F>, FieldsetInput<Group>>}", which isn't beside its field or has another type.`>;
 
+/** The names `F` depends on that aren't beside it. */
+type MissingName<F, Group> = Exclude<DependencyName<F>, `${keyof Group & (string | number)}`>;
+
+/** `CheckReads`, once every name is known to be in the group. A name typed as `string` could be any of them, so it passes. */
+type CheckField<F, Group> = {} extends Record<MissingName<F, Group>, true>
+  ? CheckReads<F, Group>
+  : FieldError<`There is no field "${MissingName<F, Group>}" beside this one to depend on.`>;
+
 /**
- * Changes nothing in an intersection with `T` when every check in `T`, rows
- * included, finds what it reads beside its own field. A fieldset without known
- * names passes, which also ends the recursion for the plain `Fieldset` type.
- * A generic caller has to put this on its own parameter.
+ * Changes nothing in an intersection with `T` when every field in `T`, rows
+ * included, finds what it depends on and what its checks read beside it. A
+ * fieldset without known names passes, which also ends the recursion for the
+ * plain `Fieldset` type. A generic caller has to put this on its own
+ * parameter.
  */
 export type CheckSiblings<T> = string extends keyof T
   ? unknown
   : {
       readonly [K in keyof T]: T[K] extends Field<unknown>
-        ? CheckReads<T[K], T> & (T[K] extends EachField<infer Row> ? { readonly row: CheckSiblings<Row> } : unknown)
+        ? CheckField<T[K], T> & (T[K] extends EachField<infer Row> ? { readonly row: CheckSiblings<Row> } : unknown)
         : CheckSiblings<T[K]>;
     };
 
