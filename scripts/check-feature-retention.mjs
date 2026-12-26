@@ -228,6 +228,30 @@ for (const [use, connected] of [["feature({ name: \"log\", setup: () => 1 })()",
   assert.equal(modules.some(id => id.endsWith("/features/connection.js")), connected, `${connected ? "with" : "without"} connection()`);
 }
 
+// `autosave` finds the journal and the connection by name, and the form's owner picks the engine. It brings none of them.
+for (const provider of [undefined, "ownJournal(), ownConnection()", "journal(), connection()"]) {
+  const { modules } = await bundle("autosave", `
+    import { mountForm } from "../packages/core/dist/esm/define/headless.js";
+    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
+    import { autosave } from "../packages/core/dist/esm/features/autosave.js";
+    import { connection } from "../packages/core/dist/esm/features/connection.js";
+    import { feature } from "../packages/core/dist/esm/features/feature.js";
+    import { journal } from "../packages/core/dist/esm/features/journal.js";
+    import { quietSaves } from "../packages/core/dist/esm/submission/quiet-saves.js";
+
+    const ownJournal = /* @__PURE__ */ feature({ name: "journal", setup: () => globalThis.ownJournal() });
+    const ownConnection = /* @__PURE__ */ feature({ name: "connection", setup: () => globalThis.ownConnection() });
+    export const mount = options => mountForm({
+      ...options,
+      ${provider ? `features: (plan, form) => pipe(plan, ${provider}, autosave(form, () => form.submit())),` : ""}
+    });
+  `);
+  const has = (name) => modules.some((id) => id.endsWith(`/${name}.js`));
+  assert.equal(has("features/autosave"), provider !== undefined, `${provider} build, autosave`);
+  for (const name of ["features/journal", "features/connection"]) assert.equal(has(name), provider === "journal(), connection()", `${provider} build, ${name} of autosave`);
+  assert.ok(!has("submission/quiet-saves") && !has("submission/engine"), `${provider} build, engines of autosave`);
+}
+
 async function bundle(name, source) {
   const input = join(import.meta.dir, `${name}-consumer.js`);
   const result = await build({
