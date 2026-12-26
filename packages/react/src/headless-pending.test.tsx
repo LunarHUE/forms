@@ -8,10 +8,11 @@ import { withOutput } from "../../core/src/define/with-output.js";
 import { field } from "../../core/src/fields/field.js";
 import { createSubmissionEngine } from "../../core/src/submission/engine.js";
 import { validateAsync } from "../../core/src/validation/validate-async.js";
-import { useFieldPending, useFieldsForm, useFieldState } from "./test/headless.js";
+import { useFieldPending } from "./index.js";
+import { useFieldsForm, useFieldState } from "./test/headless.js";
 import { type Commits, settle, useCommits } from "./test/helpers.js";
 
-// The pending state of timed checks, through the adapter in test/headless.tsx.
+// The pending state of timed checks, through `useFieldPending` and the adapter in test/headless.tsx.
 
 const answers: (() => void)[] = [];
 const ask = validateAsync((_value: string) =>
