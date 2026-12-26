@@ -8,6 +8,7 @@ interface Form {
   reset(): void;
 }
 declare const made: Form;
+declare const choice: "history" | "dirty";
 const base = featurePlan<Form>({ id: true, reset: true });
 
 interface Undoable {
@@ -111,6 +112,8 @@ describe("feature types", () => {
     feature({ name: "then", setup: () => ({}) });
     // @ts-expect-error Every object has toString.
     feature({ name: "toString", setup: () => ({}) });
+    // @ts-expect-error One installation cannot supply both keys of a union.
+    feature({ name: choice, setup: () => ({}) });
     const wide: string = "history";
     // @ts-expect-error A wide name would type every key of the form.
     feature({ name: wide, setup: () => ({}) });
