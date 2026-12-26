@@ -97,7 +97,8 @@ export interface MountFieldsOptions<F extends Fieldset, Props, Result> {
   readonly engine: SubmissionEngine;
   /**
    * Pass `fieldRows()` to give the form `rows`, which tracks each top-level
-   * `each` field. Has no default, so a form without it doesn't ship that code.
+   * `each` field, and to keep errors on their rows at any depth when rows move.
+   * Has no default, so a form without it doesn't ship that code.
    */
   readonly rows?: FieldRowsSource | undefined;
   /**

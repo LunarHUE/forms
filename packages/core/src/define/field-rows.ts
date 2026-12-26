@@ -1,10 +1,12 @@
 import { createArrayRows, type ArrayRows } from "../fields/array-rows.js";
 import type { EachField } from "../fields/each.js";
 import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
-import type { Row } from "../fields/rows.js";
+import type { Row, RowList } from "../fields/rows.js";
 import { own, sameEntries } from "../internal/equality.js";
+import { createRowFinder } from "../internal/find-row.js";
 import { listAt, type FormState } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
+import type { FieldsetPath } from "../validation/fieldset.js";
 import type { MountedForm } from "./headless.js";
 import type { FieldsetError } from "./with-output.js";
 
@@ -52,13 +54,30 @@ type RowsState = FormState<Record<string, AnyRow[]>, FieldsetError>;
 
 const isEachField = (node: object): node is EachField => own(node, "~each") === true;
 
-/** How a `run` got to a list of rows, so that going back to the committed rows puts back their issues. */
+const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
+
+/** Whether `node` is an `each` field or a group with one somewhere in it. */
+const holdsRows = (node: object): boolean =>
+  isEachField(node) || (own(node, "~field") !== true && Object.values(node).some((child) => isObject(child) && holdsRows(child)));
+
+/**
+ * Whether two values of `node` have the same arrays of rows. A write through a
+ * handle always copies a group, so its arrays tell, not the group itself.
+ */
+const sameRows = (node: object, a: unknown, b: unknown): boolean =>
+  Object.is(a, b) ||
+  (own(node, "~field") !== true &&
+    isObject(a) &&
+    isObject(b) &&
+    Object.entries(node).every(([key, child]) => !isObject(child) || !holdsRows(child) || sameRows(child, own(a, key), own(b, key))));
+
+/** How a `run` got to a field's value, so that going back to the committed one puts back its issues. */
 interface Departure {
-  /** The rows of the last commit. */
-  readonly from: readonly Row[];
-  /** The issues when the rows first changed. Undefined once something else changed the issues after that. */
+  /** The committed value. An array is its `RowList`, which is the same again only for the same array. */
+  readonly from: unknown;
+  /** The issues when the value first changed. Undefined once something else changed the issues after that. */
   readonly issues: readonly FieldsetError[] | undefined;
-  /** The issues left after the latest change of rows. Other issues mean that something else changed them. */
+  /** The issues left after the latest change of the value. Other issues mean that something else changed them. */
   readonly left: readonly FieldsetError[];
 }
 
@@ -66,28 +85,84 @@ interface Departure {
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion
 const errorsAt = (record: object, key: string) => listAt(record, key) as readonly FieldsetError[];
 
-/** Moves the errors at `key` that name a row by its index to where the row is now, and drops those of removed rows. */
-function followRows(
-  form: RowsState,
-  key: string,
-  before: readonly Row[],
-  after: readonly Row[],
-): void {
-  const indexes = new Map(after.map((row, index) => [row, index]));
-  const follow = (errors: readonly FieldsetError[]) =>
-    errors.flatMap((error): readonly FieldsetError[] => {
-      const { path = [] } = error;
-      const [name, from, ...rest] = path;
-      if (name !== key || typeof from !== "number") return [error];
-      const row = before[from];
-      const to = row && indexes.get(row);
-      if (to === undefined) return [];
-      return to === from ? [error] : [{ ...error, path: [key, to, ...rest] }];
-    });
+/**
+ * The index in `after` of the row at `index` of a nested array, or undefined
+ * when it is gone or its key repeats. Without `keyOf` a row is its object. A
+ * new object in its place is then the same row after an edit.
+ */
+function findNestedRow(find: ReturnType<typeof createRowFinder>, before: readonly unknown[], after: readonly unknown[], index: number, keyOf: unknown) {
+  const to = find(before, after, index, keyOf);
+  if (to !== -1) return to;
+  return !keyOf && index < after.length && find(after, before, index, undefined) === -1 ? index : undefined;
+}
+
+/**
+ * `path` with the indexes of nested rows from segment `at` on as they are in
+ * `after`, or undefined when one of those rows is gone. `node` declares
+ * `before` and `after`, the values that segment `at` is read from.
+ */
+function followNested(
+  find: ReturnType<typeof createRowFinder>,
+  node: unknown,
+  path: FieldsetPath,
+  at: number,
+  before: unknown,
+  after: unknown,
+): FieldsetPath | undefined {
+  const segment = path[at];
+  // An unchanged part has all its rows where they were.
+  if (segment === undefined || Object.is(before, after) || !isObject(node) || !isObject(before) || !isObject(after)) return path;
+  if (isEachField(node)) {
+    if (typeof segment !== "number" || !Array.isArray(before) || !Array.isArray(after)) return path;
+    const to = findNestedRow(find, before, after, segment, node.keyOf);
+    if (to === undefined) return undefined;
+    const moved = to === segment ? path : [...path.slice(0, at), to, ...path.slice(at + 1)];
+    return followNested(find, node.row, moved, at + 1, before[segment], after[to]);
+  }
+  // The rest of a path into any other field is about its value, which has no rows.
+  if (own(node, "~field") === true) return path;
+  const name = String(segment);
+  return followNested(find, own(node, name), path, at + 1, own(before, name), own(after, name));
+}
+
+/**
+ * Moves the errors at `key` that name a row by its index to where the row is
+ * now, and drops those of removed rows. A top-level array comes as its
+ * `RowList`s, whose rows tell more than its keys do.
+ */
+function followRows(form: RowsState, key: string, node: object, before: unknown, after: unknown, lists?: readonly [RowList<AnyRow>, RowList<AnyRow>]): void {
   const { errors, issues } = form.get();
+  const all = errorsAt(errors, key);
+  const [was, is] = lists ?? [];
+  // Most edits are of a value beside or in a row, and leave every index as it was.
+  const kept = was && isEachField(node) ? was.rows === is?.rows && !Object.values(node.row).some(holdsRows) : sameRows(node, before, after);
+  if (all.length === 0 || kept) return;
+  const find = createRowFinder();
+  // An edit that moves no row makes no index.
+  const indexes = was && is && was.rows !== is.rows ? new Map(is.rows.map((row, index) => [row, index])) : undefined;
+  const newPath = (path: FieldsetPath): FieldsetPath | undefined => {
+    const [name, from] = path;
+    if (name !== key) return path;
+    if (!was || !is || !isEachField(node)) return followNested(find, node, path, 1, before, after);
+    if (typeof from !== "number") return path;
+    const row = was.rows[from];
+    const to = indexes ? row && indexes.get(row) : from;
+    if (to === undefined) return undefined;
+    const moved = to === from ? path : [key, to, ...path.slice(2)];
+    return followNested(find, node.row, moved, 2, was.items[from], is.items[to]);
+  };
+  const follow = (list: readonly FieldsetError[]) =>
+    list.flatMap((error): readonly FieldsetError[] => {
+      const { path = [] } = error;
+      const next = newPath(path);
+      if (!next) return [];
+      return next === path ? [error] : [{ ...error, path: next }];
+    });
   const found = errorsAt(issues, key);
-  setIssues(form, key, follow(found));
-  form.setErrors(key, follow(errorsAt(errors, key).slice(found.length)));
+  const user = all.slice(found.length);
+  const [nextFound, nextUser] = [follow(found), follow(user)];
+  if (!sameEntries(nextFound, found)) setIssues(form, key, nextFound);
+  if (!sameEntries(nextUser, user)) form.setErrors(key, nextUser);
 }
 
 /**
@@ -102,10 +177,14 @@ function followRows(
  * same commit, and goes away with it. The array's own errors stay. An edit of a
  * row keeps its issues until the next validation, as for any field. A `run`
  * that removes rows and then sets the array it started with keeps the issues
- * too, unless they were changed in between. User errors stay cleared.
+ * too, unless they were changed in between. The same goes for the arrays in a
+ * group. User errors stay cleared.
  *
- * An `each` inside a group or inside another row isn't tracked here. The
- * submission validator follows those nested keys separately.
+ * Errors of rows in an `each` inside a group or another row move and go away
+ * the same way, matched by that field's `keyOf`. Those rows have no identity
+ * here, so `rows` doesn't return them, and two may have the same key. The
+ * errors of those two stay only while their object and index do. Without
+ * `keyOf` a nested row is its object, and a new object in its place is an edit.
  *
  * ```ts
  * const members = each(member, { keyOf: (row) => row.id });
@@ -119,37 +198,44 @@ function followRows(
 export function fieldRows({ onStale }: FieldRowsOptions = {}): FieldRowsSource {
   return <F extends Fieldset>(fields: F): FieldRowsConnection<F> => {
     const arrays = new Map<string, ArrayRows<AnyRow>>();
+    /** The top-level fields that have rows at any depth. */
+    const tracked = new Map(Object.entries(fields).filter(([, node]) => holdsRows(node)));
     let unsubscribe: (() => void) | undefined;
     return {
       wrapState(given, wrapRest = (state) => state) {
-        // Every key used below is an `each` field's, whose value is an array.
+        // `arrays` has only the keys of `each` fields, whose values are arrays.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         const state = given as unknown as RowsState;
-        // By the rows a `run` got to. A nested `run` that throws goes back to
-        // earlier rows, and so to their entry. The committed rows have none.
-        let departures = new WeakMap<readonly Row[], Departure>();
+        // By the value a `run` got to. A nested `run` that throws goes back to
+        // an earlier value, and so to its entry. The committed one has none.
+        let departures = new WeakMap<object, Departure>();
         // Before `createArrayRows` subscribes, since `onStale` may write to the form.
-        unsubscribe = state.subscribe(() => { departures = new WeakMap<readonly Row[], Departure>(); });
+        unsubscribe = state.subscribe(() => { departures = new WeakMap<object, Departure>(); });
         const following: RowsState = {
           ...state,
           setValue(key, value, options) {
-            const rows = arrays.get(key);
-            if (!rows) {
+            const node = tracked.get(key);
+            // A loose write can leave null in place of a group, which has no rows to follow.
+            if (!node || !isObject(value)) {
               state.setValue(key, value, options);
               return;
             }
+            const rows = arrays.get(key);
+            const read = (): unknown => own(state.get().values, key);
             // One transaction, so nobody sees the new rows with the old indexes.
             state.run(() => {
-              const before = rows.get().rows;
+              const [before, was] = [read(), rows?.get()];
               state.setValue(key, value, options);
-              const after = rows.get().rows;
-              if (after === before) return;
+              const [after, is] = [read(), rows?.get()];
+              const [old, now] = [was ?? before, is ?? after];
+              if (now === old || !isObject(old) || !isObject(now)) return;
               const current = errorsAt(state.get().issues, key);
-              const { from, issues, left } = departures.get(before) ?? { from: before, issues: current, left: current };
+              const { from, issues, left } = departures.get(old) ?? { from: old, issues: current, left: current };
               const known = sameEntries(current, left) ? issues : undefined;
-              followRows(state, key, before, after);
-              if (after !== from) departures.set(after, { from, issues: known, left: errorsAt(state.get().issues, key) });
-              else if (known) setIssues(state, key, known);
+              followRows(state, key, node, before, after, was && is && [was, is]);
+              const followed = errorsAt(state.get().issues, key);
+              if (!sameRows(node, now, from)) departures.set(now, { from, issues: known, left: followed });
+              else if (known && !sameEntries(known, followed)) setIssues(state, key, known);
             });
           },
         };
