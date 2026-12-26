@@ -53,6 +53,9 @@ jobs:
       # Builds a few real forms from source and prints their sizes, with no limits.
       - if: steps.setup.outputs.docs-only != 'true'
         run: bun run size:forms
+      # Keep source comparisons stable and record the consumer baseline separately.
+      - if: steps.setup.outputs.docs-only != 'true'
+        run: bun run size:forms --built
       # Builds the comparison apps in examples/compare and fails when their
       # sizes differ from the committed sizes.json.
       - if: steps.setup.outputs.docs-only != 'true'
