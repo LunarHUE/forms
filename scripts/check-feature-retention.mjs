@@ -48,7 +48,7 @@ for (const provider of [undefined, "replacement()", "journal()"]) {
   assert.equal(code.includes("replacementJournal"), provider === "replacement()", `${provider} build, replacement journal`);
 }
 
-// The real `history` imports only the journal's types, so another journal keeps `journal` out of the bundle.
+// The real `history` imports only the journal's types, so another journal keeps `journal` out of the bundle. The same goes for the rows.
 for (const provider of [undefined, "replacement()", "journal()"]) {
   const { modules } = await bundle("history", `
     import { defineForm } from "../packages/core/dist/esm/define/definition.js";
@@ -70,6 +70,7 @@ for (const provider of [undefined, "replacement()", "journal()"]) {
   const has = (name) => modules.some((id) => id.endsWith(`/features/${name}.js`));
   assert.equal(has("history"), provider !== undefined, `${provider} build, history`);
   assert.equal(has("journal"), provider === "journal()", `${provider} build, journal of history`);
+  assert.ok(!modules.some((id) => /\/(field|array)-rows\.js$/.test(id)), "history brings no rows");
 }
 
 // `rebase` is imported every time. It finds no journal and brings none, and only it brings the planner and the baseline's rows.
