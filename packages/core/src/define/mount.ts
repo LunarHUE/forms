@@ -53,7 +53,7 @@ export interface Mounted<Form, Intent, Result> {
   readonly form: Form;
   readonly submission: Submission<Intent, Result>;
   /** Cancels the pending submission and refuses later ones. Safe to call again. */
-  dispose(): void;
+  dispose(this: void): void;
 }
 
 /**
