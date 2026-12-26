@@ -28,7 +28,7 @@ describe("fieldTiming", () => {
     expectTypeOf(form.validate(["due"])).toEqualTypeOf<Validated<{ due: Date }>>();
     expectTypeOf(form.validate()).toEqualTypeOf<Validated<{ name: string; due: Date; lines: { id: number; due: Date }[] }>>();
     // @ts-expect-error There is no such field.
-    form.validate(["nam"]);
+    void form.validate(["nam"]);
     expectTypeOf(form.submit()).toEqualTypeOf<Promise<Settlement<undefined, Date>>>();
   });
 
