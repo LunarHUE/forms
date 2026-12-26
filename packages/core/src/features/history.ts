@@ -116,7 +116,7 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
   };
   return {
     api,
-    stop() {
+    stop(this: void) {
       unsubscribe();
       clear();
     },
