@@ -1,6 +1,7 @@
 import type { FormError } from "../errors.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
 import { hasOwn, own } from "../internal/equality.js";
+import { findRow } from "../internal/find-row.js";
 import type { FormState } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
 import type { SubmissionEngine } from "../submission/engine.js";
@@ -94,19 +95,6 @@ const toError = (found: FieldsetIssue): FieldsetError =>
 
 const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
 
-/** Where the row at `index` of `before` is in `after`, or undefined when that isn't certain. */
-function findRow(before: readonly unknown[], after: readonly unknown[], index: number, keyOf: unknown): number | undefined {
-  const row = before[index];
-  // The very same row at the same index, so the issue is still true even if the array holds it twice.
-  if (Object.is(row, after[index])) return index;
-  // Without `keyOf` only the row object itself tells an edited row from another one.
-  const identify = (item: unknown): unknown => (typeof keyOf === "function" ? keyOf(item) : item);
-  const id = identify(row);
-  const find = (rows: readonly unknown[]) => rows.flatMap((item, at) => (isObject(item) && identify(item) === id ? [at] : []));
-  const [at, ...others] = find(after);
-  return others.length === 0 && find(before).length === 1 ? at : undefined;
-}
-
 /**
  * The path in `after` of an issue found in `before`, or undefined when an edit
  * may have made it stale. It follows a row to its new index. An issue about a
@@ -135,7 +123,7 @@ function currentPath(fields: Fieldset, { source, path }: FieldsetIssue, before: 
       at++;
       const index = Number(path[at]);
       const next = findRow(was, is, index, own(node, "keyOf"));
-      if (next === undefined) return undefined;
+      if (next === undefined || next < 0) return undefined;
       current[at] = next;
       [group, before, after] = [own(node, "row"), was[index], is[next]];
     } else {

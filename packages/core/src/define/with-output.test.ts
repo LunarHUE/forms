@@ -287,6 +287,7 @@ describe("edits while validation is pending", () => {
     expect(await editRows(keyed, [a], [c, { ...a }, { ...a }])).toEqual([]);
     // The object is still at index 0, so its errors are true there.
     expect(await editRows(each(row), [a, a], [a])).toEqual([nameAt(0), noteAt(0)]);
+    expect(await editRows(keyed, [a, { ...a }], [a, { ...a }, c])).toEqual([nameAt(0), noteAt(0)]);
   });
 
   it("drop an array's own errors when anything in it changes, and keep them when nothing does", async () => {
