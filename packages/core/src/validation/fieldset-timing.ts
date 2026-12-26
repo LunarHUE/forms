@@ -1,0 +1,154 @@
+import type { FieldsetError } from "../define/with-output.js";
+import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
+import { own } from "../internal/equality.js";
+import { setIssues } from "../internal/issues.js";
+import type { ValidateTiming } from "../validator.js";
+import type { FieldRecord } from "./check.js";
+import { createEditSelector } from "./dependencies.js";
+import {
+  validateFieldset,
+  type CheckSiblings,
+  type FieldsetFailure,
+  type FieldsetIssue,
+  type FieldsetResult,
+  type ScopedOutput,
+} from "./fieldset.js";
+import { createTimedWrites, markChecked, type TimedForm, type TimedWrites } from "./timing.js";
+
+export interface FieldsetTimingOptions {
+  /** What first checks a field, as in 0.2. Defaults to `"blur"`. After that, every edit does. */
+  readonly on?: ValidateTiming | undefined;
+  /**
+   * Gets what a check or schema threw after an edit or a blur, which return
+   * nothing. `validate` returns it instead. Without this, it is dropped until
+   * then. When it throws for a synchronous check, it undoes the edit or blur.
+   */
+  readonly onFailure?: ((failures: readonly FieldsetFailure[]) => void) | undefined;
+}
+
+/** The writes and checks of one form whose fields are a fieldset, timed. A nested group or an array is one field here. */
+export interface FieldsetTiming<T extends Fieldset> extends TimedWrites<FieldsetInput<T>> {
+  /**
+   * Validates every field, as a submit does, or exactly the top-level ones in
+   * `keys`, such as a wizard step's. Each has then had its first check. Only a
+   * `valid` result has an output, and only for the fields in scope.
+   *
+   * The result is a promise only when a schema returned one. It is then
+   * `cancelled` if a field in scope, or one it depends on, was edited, checked
+   * again or reset before it settled, or if the `run` around it threw.
+   */
+  validate(this: void): FieldsetResult<FieldsetOutput<T>> | Promise<FieldsetResult<FieldsetOutput<T>>>;
+  validate<const Keys extends readonly (keyof T & string)[]>(
+    this: void,
+    keys: Keys,
+  ): FieldsetResult<ScopedOutput<T, Keys>> | Promise<FieldsetResult<ScopedOutput<T, Keys>>>;
+}
+
+// The errors `mountFields` makes, so a field has the same ones before and after a submit.
+const toError = (found: FieldsetIssue): FieldsetError =>
+  found.source === "schema" ? { message: found.issue.message, path: found.path } : { ...found.error, path: found.path };
+
+/**
+ * `createValidationTiming` for fields with conditions, schemas, nested groups
+ * or rows. Every check is a `validateFieldset` of the top-level fields in
+ * scope, so a field gets the issues that a submit of the same values gives it.
+ * An edit also checks the fields whose checks or conditions read the edited one.
+ *
+ * Synchronous issues are in the same commit as the edit, blur or `validate`.
+ * For an asynchronous schema, the field keeps the issues it had until the
+ * schema settles, and only its latest check writes. Fields that depend on an
+ * edited one are checked one by one, so a slow schema holds up its own field
+ * alone. A `validate` writes once everything in its scope has settled.
+ *
+ * A late result never writes to a field that was reset or checked again. If
+ * the form was written without `edit`, a result about the old value clears
+ * the field's issues. A `run` that throws brings back the check it superseded.
+ *
+ * **Thrown checks.** A check, condition or schema that throws or rejects says
+ * nothing about the value, so it isn't an issue on the field, unlike in
+ * `createValidationTiming`. As when a submit fails, the fields in that check's
+ * scope keep the issues they had, even if other checks found new ones.
+ * `validate` returns `failed` with what was thrown. An edit is kept, and
+ * `onFailure` gets it.
+ *
+ * ```ts
+ * const steps = [["name", "address"], ["members"]] as const;
+ * const timing = createFieldsetTiming(form, fields);
+ * timing.edit("name", "Ada");
+ * timing.blur("name");
+ * const result = await timing.validate(steps[0]);
+ * if (result.status === "valid") next(result.output.address);
+ * ```
+ */
+export function createFieldsetTiming<T extends Fieldset>(
+  form: TimedForm<FieldsetInput<NoInfer<T>>>,
+  fieldset: T & CheckSiblings<T>,
+  { on, onFailure }: FieldsetTimingOptions = {},
+): FieldsetTiming<T> {
+  type Key = keyof T & string;
+  type Result = FieldsetResult<ScopedOutput<T, readonly Key[]>>;
+  const { aside: checked, run } = form;
+  // A group declares no dependencies, so it passes for a field without any. `CheckSiblings` checked the names.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const affected = createEditSelector<FieldRecord>(fieldset as unknown as FieldRecord);
+
+  /** Validates `keys`, which have been marked as checked, and writes their issues. */
+  const check = (keys: readonly Key[]): Result | Promise<Result> => {
+    // The snapshot is only typed deeply readonly. Checks take the plain input.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const input = form.get().values as FieldsetInput<T>;
+    const result = validateFieldset<T, readonly Key[]>(fieldset, input, { keys });
+    const mark = result instanceof Promise ? {} : undefined;
+    // Supersedes the earlier checks. A synchronous one only copies the record if there may be any.
+    if (mark || keys.some((key) => checked.current?.get(key))) markChecked(form, keys, mark);
+
+    const finish = (settled: Result): Result =>
+      run(() => {
+        const values: object = form.get().values;
+        const changed = Object.keys(fieldset).filter((key) => !Object.is(own(values, key), own(input, key)));
+        const stale = affected(changed);
+        const found = settled.status === "invalid" ? settled.issues : [];
+        let current = true;
+        for (const key of keys) {
+          if (!checked.current?.has(key) || checked.current.get(key) !== mark) {
+            current = false;
+            continue;
+          }
+          const outdated = stale.includes(key);
+          if (outdated) current = false;
+          else if (settled.status === "failed") continue;
+          const issues = outdated ? [] : found.filter(({ path }) => path[0] === key);
+          setIssues<Record<string, unknown>>(form, key, issues.map(toError));
+        }
+        return current ? settled : { status: "cancelled" };
+      });
+    return result instanceof Promise ? result.then(finish) : finish(result);
+  };
+
+  const report = (result: Result) => {
+    if (result.status === "failed") onFailure?.(result.failures);
+  };
+
+  const validate = (keys: readonly Key[] = Object.keys(fieldset)) =>
+    run(() => {
+      markChecked(form, keys);
+      return check(keys);
+    });
+
+  return {
+    ...createTimedWrites<FieldsetInput<T>, Key>(form, fieldset, {
+      on,
+      affected,
+      check: (keys) => {
+        for (const key of keys) {
+          const result = check([key]);
+          if (result instanceof Promise) void result.then(report);
+          else report(result);
+        }
+      },
+    }),
+    // The output has what is in `keys`, which the overloads say and `Partial` doesn't.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    validate: validate as FieldsetTiming<T>["validate"],
+  };
+}
