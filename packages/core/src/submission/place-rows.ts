@@ -3,6 +3,7 @@ import type { EachField } from "../fields/each.js";
 import type { Field } from "../fields/field.js";
 import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
 import { hasOwn, own } from "../internal/equality.js";
+import { findRow } from "../internal/find-row.js";
 import type { FormKey, FormState } from "../internal/form-state.js";
 import type { DeepReadonly } from "../value.js";
 import { placeErrors, type SubmittedErrors } from "./place.js";
@@ -28,7 +29,7 @@ export type UnappliedRowErrors<E = PathError> =
       readonly name: string;
       /**
        * - `removed`: no current row has the submitted row's key.
-       * - `ambiguous`: the array changed, and its keys don't tell which row it is.
+       * - `ambiguous`: the row changed or moved, and its key doesn't tell which one it is.
        * - `unknown`: the form has no such field, or the submitted array no such row.
        */
       readonly reason: "removed" | "ambiguous" | "unknown";
@@ -53,23 +54,6 @@ const listOf = <E>(errors: Many<E>): readonly E[] => (isList(errors) ? errors : 
 /** The value at `key`, or undefined when an edit left no object to read it from. */
 const read = (value: unknown, key: string): unknown => (typeof value === "object" && value !== null ? own(value, key) : undefined);
 
-/** The current index of the row that was submitted at `index`. */
-function follow(field: EachField, submitted: readonly unknown[], current: unknown, index: number): number | "removed" | "ambiguous" {
-  // Nothing moved, so the index is right even if two rows share a key.
-  if (submitted === current) return index;
-  const rows: readonly unknown[] = Array.isArray(current) ? current : [];
-  // Rows are never mutated, so without `keyOf` the same object is still the same row.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const keyOf = (field.keyOf ?? ((row) => row)) as (row: unknown) => unknown;
-  const key = keyOf(submitted[index]);
-  const matches = (row: unknown) => keyOf(row) === key;
-  if (submitted.filter(matches).length !== 1) return "ambiguous";
-  const at = rows.findIndex(matches);
-  // Without `keyOf` an edited row looks the same as a removed one.
-  if (at < 0) return field.keyOf ? "removed" : "ambiguous";
-  return rows.slice(at + 1).some(matches) ? "ambiguous" : at;
-}
-
 /** Finds the field that `name` had in `input` in the current `values`. */
 function locate(fields: Fieldset, input: unknown, values: unknown, name: string): Target {
   const path: (string | number)[] = [];
@@ -87,8 +71,10 @@ function locate(fields: Fieldset, input: unknown, values: unknown, name: string)
     } else {
       // `length` is an own key too, so look for digits.
       if (!isEachField(node) || !Array.isArray(submitted) || !/^\d+$/.test(segment) || !hasOwn(submitted, segment)) return "unknown";
-      const at = follow(node, submitted, current, Number(segment));
-      if (typeof at === "string") return at;
+      const at = findRow(submitted, Array.isArray(current) ? current : [], Number(segment), node.keyOf);
+      if (at === undefined) return "ambiguous";
+      // Without `keyOf` an edited row looks the same as a removed one.
+      if (at < 0) return node.keyOf ? "removed" : "ambiguous";
       node = node.row;
       path.push(at);
       submitted = read(submitted, segment);
@@ -110,6 +96,7 @@ function locate(fields: Fieldset, input: unknown, values: unknown, name: string)
  *
  * Rows match by `keyOf`. Without it only a row object that is still the same
  * one matches, so editing any field of a row makes its errors `ambiguous`.
+ * A row object that is still at its submitted index matches even if its key repeats.
  *
  * The form keeps errors by top-level field. A nested error goes on the one it
  * is in, as a copy with its current `path`. All of them land in one commit and
