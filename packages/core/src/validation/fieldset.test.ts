@@ -210,6 +210,7 @@ describe("cancellation", () => {
       const controller = new AbortController();
       const slow = deferred<string>();
       const result = validateFieldset({ slow: schemaField(slow.schema) }, { slow: "" }, { signal: controller.signal });
+      if (!(result instanceof Promise)) throw new Error("Expected the deferred schema to still be pending.");
       controller.abort();
       finish(slow);
       return result;
