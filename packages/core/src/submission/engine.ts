@@ -1,0 +1,106 @@
+import type { PlatformAbortSignal } from "../value.js";
+
+declare const AbortController: new () => { readonly signal: PlatformAbortSignal; abort(): void };
+
+/** The outcome belongs to one attempt, even if a reset has already made the form idle. */
+export type Settlement<I, R> =
+  | { readonly status: "invalid"; readonly reason: "validation"; readonly intent: I }
+  | { readonly status: "cancelled" | "rejected"; readonly intent: I }
+  | { readonly status: "failed"; readonly intent: I; readonly error: unknown }
+  | { readonly status: "succeeded"; readonly intent: I; readonly result: R };
+
+interface Snapshot<V, O> {
+  readonly input: V;
+  readonly output: O;
+}
+
+export interface SubmissionHooks<V, O, I, E, R, P> {
+  /** Capture the submitted input and validate it. Undefined means validation failed. */
+  prepare(signal: PlatformAbortSignal, intent: I): Snapshot<V, O> | undefined | Promise<Snapshot<V, O> | undefined>;
+  execute(output: O, context: {
+    readonly input: V;
+    readonly intent: I;
+    readonly signal: PlatformAbortSignal;
+    reject(errors?: E): P | undefined;
+  }): R | Promise<R>;
+  place?(input: V, errors: E): P;
+  refused?(): boolean;
+  publish(state: { readonly status: "submitting"; readonly intent: I } | Settlement<I, R>): void;
+}
+
+/** One engine per mounted form. Stores own validation, error placement and notifications. */
+export function createSubmissionEngine<V, O, I, E, R, P = void>(hooks: SubmissionHooks<V, O, I, E, R, P>) {
+  type Result = Settlement<I, R>;
+  interface Run {
+    readonly controller: InstanceType<typeof AbortController>;
+    readonly promise: Promise<Result>;
+    readonly intent: I;
+    readonly resolve: (result: Result) => void;
+  }
+  let active: Run | undefined;
+
+  function finish(run: Run, result: Result) {
+    if (active !== run) return;
+    active = undefined;
+    run.resolve(result);
+    hooks.publish(result);
+  }
+
+  async function execute(run: Run) {
+    const { intent, controller: { signal } } = run;
+    try {
+      hooks.publish({ status: "submitting", intent });
+      if (active !== run) return;
+      const snapshot = await hooks.prepare(signal, intent);
+      if (active !== run) return;
+      if (!snapshot) {
+        finish(run, { status: "invalid", reason: "validation", intent });
+        return;
+      }
+      let rejected = false;
+      const { input, output } = snapshot;
+      const result = await hooks.execute(output, {
+        input, intent, signal,
+        reject(errors) {
+          if (active !== run) return;
+          rejected = true;
+          if (errors !== undefined) return hooks.place?.(input, errors);
+        },
+      });
+      if (active !== run) return;
+      finish(run, rejected || hooks.refused?.() ? { status: "rejected", intent } : { status: "succeeded", intent, result });
+    } catch (error) {
+      finish(run, { status: "failed", intent, error });
+    }
+  }
+
+  return {
+    submit(intent: I): Promise<Result> {
+      if (active) return active.promise;
+      let resolve!: (result: Result) => void;
+      const promise = new Promise<Result>((done) => { resolve = done; });
+      // Install the run before notifying listeners. A listener may immediately submit or reset.
+      const run = { controller: new AbortController(), intent, promise, resolve };
+      active = run;
+      void execute(run);
+      return promise;
+    },
+    cancel() {
+      const run = active;
+      if (!run) return;
+      try {
+        finish(run, { status: "cancelled", intent: run.intent });
+      } finally {
+        run.controller.abort();
+      }
+    },
+  };
+}
+
+/** Pass the selected factory to the mount site. No fallback imports are needed. */
+export type SubmissionEngine = <V, O, I, E, R, P>(
+  hooks: SubmissionHooks<V, O, I, E, R, P>,
+) => {
+  submit(intent: I): Promise<Settlement<I, R>>;
+  cancel(): void;
+};
