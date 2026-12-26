@@ -30,4 +30,4 @@ const wrapped = pipe(define, identity, identity);
 wrapped({ defaultValues: { email: "" } }).email.toUpperCase();
 wrapped({ defaultValues: { age: 1 } }).age.toFixed();
 // @ts-expect-error Each invocation infers its own values.
-wrapped({ defaultValues: { email: "" } }).age;
+void wrapped({ defaultValues: { email: "" } }).age;
