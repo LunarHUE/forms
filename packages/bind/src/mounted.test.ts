@@ -16,7 +16,7 @@ import { each } from "../../core/src/fields/each.js";
 import { field } from "../../core/src/fields/field.js";
 import { createSubmissionEngine as engine } from "../../core/src/submission/engine.js";
 import type { OutsideStore } from "./outside-store.js";
-import { signalStore } from "./solid-store.js";
+import { mountedSignalStore } from "./solid-store.js";
 import { zustandStore } from "./zustand-store.js";
 
 interface Profile {
@@ -32,10 +32,10 @@ const profile = defineForm({ defaultValues: defaults, onSubmit: () => {} });
 /** What the shared tests need of a real store. */
 interface Outside<T> {
   readonly store: OutsideStore<T>;
-  read(): T;
-  change(value: T): void;
+  readonly read: () => T;
+  readonly change: (value: T) => void;
   /** Lets the store tell its listeners. */
-  settle(): void;
+  readonly settle: () => void;
 }
 
 function zustandOutside<T extends object>(start: T): Outside<T> {
@@ -47,7 +47,7 @@ function solidOutside<T extends object>(start: T): Outside<T> {
   // `createSignal` takes a function for a computed signal, which `start` isn't.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const [read, write] = createSignal<T>(start as Exclude<T, Function>);
-  return { store: signalStore(read, write), read, change: (value) => { write(() => value); }, settle: flush };
+  return { store: mountedSignalStore(read, write), read, change: (value) => { write(() => value); }, settle: flush };
 }
 
 const stores = [
@@ -400,7 +400,7 @@ describe("a Zustand slice", () => {
 describe("Solid's batching", () => {
   function connected(mode: Mode = "bind") {
     const [get, setSignal] = createSignal(ada);
-    const made = mounted(signalStore(get, setSignal), mode);
+    const made = mounted(mountedSignalStore(get, setSignal), mode);
     made.form.connection.connect();
     flush();
     return { ...made, read: get, setSignal };
@@ -431,7 +431,7 @@ describe("Solid's batching", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     onTestFinished(() => { warn.mockRestore(); error.mockRestore(); });
     const [get, setSignal] = createSignal(ada);
-    const { form } = mounted(signalStore(get, setSignal), "bind", "form");
+    const { form } = mounted(mountedSignalStore(get, setSignal), "bind", "form");
     const dispose = createRoot((disposeRoot) => {
       createMemo(() => { form.connection.connect(); });
       createEffect(() => {}, () => { form.field("name").setValue("effect"); });
@@ -447,32 +447,68 @@ describe("Solid's batching", () => {
     expect(error).not.toHaveBeenCalled();
   });
 
-  // Known gaps. `set` sends the form's whole value, and `get` returns the old
-  // one until the flush, so the binding can't see a signal write that is pending.
-  it.fails("merges an edit with a signal write that is pending", () => {
-    const { form, read, setSignal } = connected("bindRebase");
+  it.each<Mode>(["bind", "bindRebase"])("merges an edit into a signal write that is pending, with %s", (mode) => {
+    const { form, read, set, setSignal, log } = connected(mode);
     setSignal(grace);
     form.field("name").setValue("mine");
+    const merged = { name: "mine", email: "grace@x" };
+    expect(form.get().values).toEqual(merged);
     flush();
-    expect(read().email).toBe("grace@x");
+    expect(read()).toEqual(merged);
+    // `bind` keeps the baseline, so both fields differ from it.
+    const { baseline, dirty } = form.get();
+    expect({ baseline, dirty }).toEqual(mode === "bind" ? { baseline: ada, dirty: { name: true, email: true } } : { baseline: grace, dirty: { name: true } });
+    // The edit, and the outside change. The merged value went out once and didn't come back.
+    expect(log).toHaveLength(2);
+    expect(set).toHaveBeenCalledTimes(1);
   });
 
-  // The signal ends on the value it had, so Solid runs no effect.
-  it.fails("takes a signal write that puts the old value back before the flush", () => {
-    const { form, read, setSignal } = connected();
+  it("merges each of several edits and signal writes in one flush", () => {
+    const { form, read, setSignal } = connected("bindRebase");
     form.field("name").setValue("mine");
-    setSignal(ada);
+    setSignal((value) => ({ ...value, email: "server@x" }));
+    form.field("name").setValue("mine too");
+    setSignal((value) => ({ ...value, email: "newer@x" }));
     flush();
+    expect(read()).toEqual({ name: "mine too", email: "newer@x" });
     expect(form.get().values).toEqual(read());
   });
 
-  it("is back in step after that with the signal's next change", () => {
-    const { form, setSignal } = connected();
-    form.field("name").setValue("mine");
+  it.each<Mode>(["bind", "bindRebase"])("follows a signal that goes back to its old value before the flush, with %s", (mode) => {
+    const { form, read, set, setSignal, log } = connected(mode);
+    form.field("email").setValue("mine@x");
     setSignal(ada);
     flush();
+    expect(read()).toBe(ada);
+    // `bindRebase` keeps the edit, as it does for any outside change.
+    const kept = mode === "bind" ? ada : { ...ada, email: "mine@x" };
+    expect(form.get()).toMatchObject({ values: kept, baseline: ada });
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(log).toHaveLength(mode === "bind" ? 2 : 1);
+
+    setSignal(grace);
+    flush();
+    expect(form.get().values).toEqual(mode === "bind" ? grace : { ...grace, email: "mine@x" });
+    expect(read()).toBe(grace);
+    form.field("name").setValue("next");
+    flush();
+    expect(read()).toEqual(form.get().values);
+    expect(set).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads a pending write without writing, for a signal that never compares equal", () => {
+    const [get, setSignal] = createSignal(ada, { equals: false });
+    const { form, set, notified } = mounted(mountedSignalStore(get, setSignal));
+    form.connection.connect();
+    flush();
+    notified.mockClear();
     setSignal(grace);
     flush();
     expect(form.get().values).toEqual(grace);
+    form.field("name").setValue("mine");
+    flush();
+    expect(get()).toEqual({ ...grace, name: "mine" });
+    expect(notified).toHaveBeenCalledTimes(2);
+    expect(set).toHaveBeenCalledTimes(1);
   });
 });
