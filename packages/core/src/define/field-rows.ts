@@ -97,8 +97,8 @@ function followRows(
  * that removes rows and then sets the array it started with keeps the issues
  * too, unless they were changed in between. User errors stay cleared.
  *
- * An `each` inside a group or inside another row isn't tracked. Its `keyOf` is
- * never called, and the errors in it keep their index there.
+ * An `each` inside a group or inside another row isn't tracked here. The
+ * submission validator follows those nested keys separately.
  *
  * ```ts
  * const members = each(member, { keyOf: (row) => row.id });
@@ -112,6 +112,7 @@ function followRows(
 export function fieldRows({ onStale }: FieldRowsOptions = {}): FieldRowsSource {
   return <F extends Fieldset>(fields: F): FieldRowsConnection<F> => {
     const arrays = new Map<string, ArrayRows<AnyRow>>();
+    let unsubscribe: (() => void) | undefined;
     return {
       wrapState(given) {
         // Every key used below is an `each` field's, whose value is an array.
@@ -119,9 +120,9 @@ export function fieldRows({ onStale }: FieldRowsOptions = {}): FieldRowsSource {
         const state = given as unknown as RowsState;
         // By the rows a `run` got to. A nested `run` that throws goes back to
         // earlier rows, and so to their entry. The committed rows have none.
-        const departures = new Map<readonly Row[], Departure>();
+        let departures = new WeakMap<readonly Row[], Departure>();
         // Before `createArrayRows` subscribes, since `onStale` may write to the form.
-        state.subscribe(() => { departures.clear(); });
+        unsubscribe = state.subscribe(() => { departures = new WeakMap<readonly Row[], Departure>(); });
         const wrapped: RowsState = {
           ...state,
           setValue(key, value, options) {
@@ -159,6 +160,7 @@ export function fieldRows({ onStale }: FieldRowsOptions = {}): FieldRowsSource {
           try {
             dispose();
           } finally {
+            unsubscribe?.();
             for (const rows of arrays.values()) rows.dispose();
           }
         },
