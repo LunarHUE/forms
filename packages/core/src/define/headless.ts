@@ -123,6 +123,9 @@ export type MountedForm<V, Result, E = FormError, Intent = undefined, Call exten
   "form" | "dispose"
 >;
 
+/** `FormState`'s `update` for a mounted `Form`. */
+export type UpdateOf<Form> = Form extends { get(this: void): infer S } ? (this: void, change: Partial<S>) => void : never;
+
 /** The option that installs features on a form. `M` is what the mount function returns without it. */
 export interface FeaturesOption<M extends { readonly form: object }, Features extends object> {
   /**
@@ -131,9 +134,13 @@ export interface FeaturesOption<M extends { readonly form: object }, Features ex
    * Its fields, submission and rows work, but the features aren't on it yet.
    * Each feature's API is then at `form[name]`.
    *
+   * `update` writes any part of the form's state at once. It is for a feature
+   * such as `rebase` that writes what no form member does. Errors aren't moved
+   * or cleared for it. With `fieldTiming()`, changed values are then checked.
+   *
    * Has no default, so a form without features doesn't ship any.
    */
-  readonly features?: ((plan: FeaturePlan<M["form"], NoFeatures>, form: M["form"]) => FeaturePlan<M["form"], Features>) | undefined;
+  readonly features?: ((plan: FeaturePlan<M["form"], NoFeatures>, form: M["form"], update: UpdateOf<M["form"]>) => FeaturePlan<M["form"], Features>) | undefined;
 }
 
 /** `M`, what a mount function returns, with the features' APIs on its form. Without features it is `M` itself. */
@@ -148,7 +155,7 @@ interface Wired<V extends object> {
 type LooseForm<V, Result> = HeadlessForm<V, Awaited<Result>, FormError, unknown, unknown[]>;
 
 /** Any `features` option. Its parameters depend on the form that the overloads give. */
-export type LooseFeatures = (plan: never, form: never) => FeaturePlan<object, object>;
+export type LooseFeatures = (plan: never, form: never, update: never) => FeaturePlan<object, object>;
 
 /** What `mountHeadless` takes. The call and its intent are unknown in it. Only the overloads tie them to the definition. */
 interface MountHeadlessOptions<V extends object, Output, Props, Result, Form extends object>
@@ -252,6 +259,7 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
 ): { readonly form: Form; dispose(this: void): void } {
   type Status = SubmitStatus<Awaited<Result>, unknown>;
   let release: (() => void) | undefined;
+  let update: FormState<V>["update"];
   const { form, dispose } = mount(
     {
       // `mount` adds `intent` and `reject` to the handler's context when the hooks have `place`.
@@ -263,9 +271,9 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
         if (release) onCleanup(release);
         // The overloads typed the option for the form that `extend` returns.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        const add = features as ((plan: FeaturePlan<Form, NoFeatures>, form: Form) => FeaturePlan<Form, object>) | undefined;
+        const add = features as ((plan: FeaturePlan<Form, NoFeatures>, form: Form, write: typeof update) => FeaturePlan<Form, object>) | undefined;
         const plan = featurePlanOf(made);
-        return add ? add(plan, made) : plan;
+        return add ? add(plan, made, update) : plan;
       },
       createStore: (resolved: ResolvedDefinition<V, Output, Props, Result> & Partial<Wired<V>>) => {
         const { defaultValues, "~submission": wiring } = resolved;
@@ -365,6 +373,7 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
             if (thrown) throw thrown.error;
           },
         };
+        update = state.update;
         const extended = extend(plain);
         release = extended.dispose;
         return extended.form;

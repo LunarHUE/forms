@@ -182,7 +182,7 @@ type AddFeatures<V, Result, E = FormError> = FeaturesOption<MountedForm<V, Resul
 
 /** Gives `features` a form that batches its commits, like the one the component gets. */
 function batchFeatures<V, Result, E>(features: AddFeatures<V, Result, E>): AddFeatures<V, Result, E> {
-  return features && ((plan, form) => features(plan, { ...form, ...batchCommits(form) }));
+  return features && ((plan, form, update) => features(plan, { ...form, ...batchCommits(form) }, update));
 }
 
 /** Ties the form to the current owner and keeps whatever else it has, such as `rows` and its features. */

@@ -57,7 +57,7 @@ export interface BaselineRows<T> {
  * A function apart from `createArrayRows`, so only a form that rebases ships it.
  */
 export function createBaselineRows<V extends object, E, K extends ArrayKey<V>>(
-  form: FormState<V, E>,
+  form: Pick<FormState<V, E>, "get" | "subscribe" | "beforeWrite">,
   key: K,
   { "~tracking": tracking }: Pick<ArrayRows<ArrayItem<V, K>>, "~tracking">,
 ): BaselineRows<ArrayItem<V, K>> {
