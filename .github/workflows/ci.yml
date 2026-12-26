@@ -53,6 +53,10 @@ jobs:
         run: bun run test
       - if: steps.setup.outputs.docs-only != 'true'
         run: bun run build
+      - if: steps.setup.outputs.docs-only != 'true'
+        name: Record core runtime distributions
+        shell: bash
+        run: node benchmarks/runtime/run.mjs | tee -a "$GITHUB_STEP_SUMMARY"
       # check:package, check:consumer-types and size read the build output.
       - if: steps.setup.outputs.docs-only != 'true'
         run: bun run check:package
