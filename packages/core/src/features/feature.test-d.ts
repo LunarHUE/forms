@@ -43,7 +43,7 @@ describe("feature types", () => {
     const form = installFeatures(pipe(base, history({ limit: 5 }), dirty(), shortcuts("z", 1)), made);
     expectTypeOf(form.id).toEqualTypeOf<string>();
     expectTypeOf(form.history.limit).toEqualTypeOf<number>();
-    expectTypeOf(form.history.redo).toEqualTypeOf<() => void>();
+    expectTypeOf<typeof form.history.redo>().toEqualTypeOf<() => void>();
     expectTypeOf(form.dirty).toEqualTypeOf<{ changed: boolean }>();
     expectTypeOf(form.shortcuts).toEqualTypeOf<{ key: string; count: number }>();
     // @ts-expect-error Nothing installed it.
