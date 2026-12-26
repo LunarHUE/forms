@@ -458,7 +458,7 @@ describe("cancel", () => {
     const validated = timing.validate(["name"]);
     timing.cancel();
     expect([live(), timing.pending("name").get(), timing.pending("slow").get()]).toEqual([[], false, false]);
-    for (const { answer } of calls) answer("Old");
+    for (const call of calls) call.answer("Old");
     expect(await validated).toEqual({ status: "cancelled" });
     // The delay must not end in a check.
     await vi.advanceTimersByTimeAsync(300);
@@ -486,7 +486,7 @@ describe("cancel", () => {
     })).toThrow("stop");
     expect(form.get().values.name).toBe("a");
     expect([live(), timing.pending("name").get()]).toEqual([[], false]);
-    for (const { answer } of calls) answer("Old");
+    for (const call of calls) call.answer("Old");
     await settle();
     expect(form.get().issues).toEqual({});
     expect(told).toHaveBeenCalledOnce();
