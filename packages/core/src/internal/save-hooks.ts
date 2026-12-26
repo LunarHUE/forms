@@ -10,4 +10,4 @@ export type SaveHook = (input: object) => void;
 export const saveHooks = /* @__PURE__ */ new WeakMap<object, SaveHook>();
 
 /** The baselines that a save made. The values were like that once, so `history` keeps its steps. */
-export const savedBaselines = /* @__PURE__ */ new WeakSet<object>();
+export const savedBaselines = /* @__PURE__ */ new WeakSet();
