@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { field, validate } from "../fields/field.js";
 import { createSubmissionEngine, type SubmissionEngine } from "../submission/engine.js";
+import { validateFields } from "../validation/run.js";
 import { defineForm } from "./definition.js";
-import { mountForm } from "./headless.js";
+import { mountForm, type MountFormOptions } from "./headless.js";
 
 declare function setTimeout(run: () => void, ms: number): unknown;
 
@@ -270,5 +272,206 @@ describe("dispose", () => {
     expect(saves).toHaveLength(1);
     expect(statuses).toEqual(["submitting", "idle"]);
     expect(name.get().value).toBe("Grace");
+  });
+});
+
+interface Contact {
+  name: string;
+  email: string;
+}
+const error = (message: string) => ({ message });
+const required = (value: string) => (value ? undefined : error("Required"));
+const nameField = field("", validate(required));
+const checkName: MountFormOptions<Contact, undefined, string>["validate"] = (form) => validateFields(form, { name: nameField });
+
+/** Mounts a form with two empty fields that saves at once. */
+function mountContact(check: MountFormOptions<Contact, undefined, string>["validate"]) {
+  const onSubmit = vi.fn<(values: Contact, ctx: { readonly input: Contact }) => string>(() => "saved");
+  const { form, dispose } = mountForm({
+    definition: defineForm({ defaultValues: { name: "", email: "" }, onSubmit: (values: Contact, ctx) => onSubmit(values, ctx) }),
+    engine: createSubmissionEngine,
+    validate: check,
+  });
+  const statuses: string[] = [];
+  form.status.subscribe(({ status }) => void statuses.push(status));
+  return { form, dispose, onSubmit, statuses, name: form.field("name") };
+}
+
+describe("validate", () => {
+  it("settles as invalid without calling onSubmit, then submits once the values pass", async () => {
+    const fields = { name: nameField, email: field("", validate(required)) };
+    const { form, onSubmit, statuses, name } = mountContact((state) => validateFields(state, fields));
+    const heard = vi.fn<() => void>();
+    form.subscribe(heard);
+    const invalid = { status: "invalid", reason: "validation", intent: undefined };
+    expect(await form.submit()).toEqual(invalid);
+    expect(form.status.get()).toEqual(invalid);
+    expect(name.get().errors).toEqual([error("Required")]);
+    expect(form.get().issues).toEqual({ name: [error("Required")], email: [error("Required")] });
+    expect(heard).toHaveBeenCalledOnce();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    name.setValue("Ada");
+    form.field("email").setValue("a@b.c");
+    const { values } = form.get();
+    expect(await form.submit()).toEqual({ status: "succeeded", intent: undefined, result: "saved" });
+    expect(form.get().issues).toEqual({});
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(onSubmit.mock.calls[0]?.[0]).toBe(values);
+    expect(onSubmit.mock.calls[0]?.[1].input).toBe(values);
+    expect(statuses).toEqual(["submitting", "invalid", "submitting", "succeeded"]);
+  });
+
+  it("isn't blocked by user errors", async () => {
+    const { form, name } = mountContact((state) => validateFields(state, { email: field("") }));
+    name.setErrors([error("taken")]);
+    expect(await form.submit()).toMatchObject({ status: "succeeded" });
+    expect(name.get().errors).toEqual([error("taken")]);
+  });
+
+  it("counts a throwing check as invalid", async () => {
+    const { form, onSubmit, name } = mountContact((state) => validateFields(state, { name: field("", validate(stop)) }));
+    expect(await form.submit()).toMatchObject({ status: "invalid" });
+    expect(name.get().errors).toEqual([error("stop")]);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("fails and keeps the state when mapError throws, and can retry", async () => {
+    const failure = new Error("mapError");
+    let broken = true;
+    const { form, onSubmit, statuses } = mountContact((state) =>
+      validateFields(state, { name: nameField, email: field("", validate(() => (broken ? stop() : undefined))) }, {
+        mapError: () => {
+          throw failure;
+        },
+      }));
+    const before = form.get();
+    const settled = await form.submit();
+    expect(settled).toEqual({ status: "failed", intent: undefined, error: failure });
+    expect(settled).toHaveProperty("error", failure);
+    expect(form.get()).toBe(before);
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    broken = false;
+    form.field("name").setValue("Ada");
+    expect(await form.submit()).toMatchObject({ status: "succeeded" });
+    expect(statuses).toEqual(["submitting", "failed", "submitting", "succeeded"]);
+  });
+
+  it("fails when a state listener throws on the new issues, which stay", async () => {
+    const { form, onSubmit, name } = mountContact(checkName);
+    form.subscribe(stop);
+    expect(await form.submit()).toMatchObject({ status: "failed", error: new Error("stop") });
+    expect(name.get().errors).toEqual([error("Required")]);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("checks what a submitting listener wrote", async () => {
+    const { form, onSubmit, name } = mountContact(checkName);
+    form.status.subscribe(({ status }) => {
+      if (status === "submitting") name.setValue("Ada");
+    });
+    expect(await form.submit()).toMatchObject({ status: "succeeded" });
+    expect(onSubmit.mock.calls[0]?.[0]).toEqual({ name: "Ada", email: "" });
+  });
+
+  it.each(["check", "listener"] as const)("submits the checked values when a %s writes during validation", async (source) => {
+    const seen: string[] = [];
+    const write = () => name.setValue("");
+    const fields = {
+      email: field("", validate(() => {
+        if (source === "check") write();
+        return undefined;
+      })),
+      name: field("", validate((value: string) => {
+        seen.push(value);
+        return required(value);
+      })),
+    };
+    const { form, onSubmit, name } = mountContact((state) => validateFields(state, fields));
+    // The first attempt leaves an issue, so the second one's commit has something to tell.
+    await form.submit();
+    name.setValue("Ada");
+    if (source === "listener") {
+      const unsubscribe = form.subscribe(() => {
+        unsubscribe();
+        write();
+      });
+    }
+    expect(await form.submit()).toMatchObject({ status: "succeeded" });
+    expect(seen).toEqual(["", "Ada"]);
+    expect(onSubmit.mock.calls).toHaveLength(1);
+    expect(onSubmit.mock.calls[0]?.[0]).toEqual({ name: "Ada", email: "" });
+    expect(name.get().value).toBe("");
+  });
+
+  it("joins the pending attempt when a listener submits during validation", async () => {
+    const check = vi.fn<() => undefined>();
+    const { form, onSubmit } = mountContact((state) => validateFields(state, { name: nameField, email: field("", validate(check)) }));
+    const joined: unknown[] = [];
+    form.subscribe(() => void joined.push(form.submit()));
+    const attempt = form.submit();
+    expect(joined).toEqual([attempt]);
+    expect(joined[0]).toBe(attempt);
+    expect(await attempt).toMatchObject({ status: "invalid" });
+    expect(check).toHaveBeenCalledOnce();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each(["submit", "reset"] as const)("refuses a %s inside a check", async (method) => {
+    const { form, onSubmit, name } = mountContact((state) =>
+      validateFields(state, { name: field("", validate((_value: string) => void form[method]())) }));
+    name.setValue("Ada");
+    expect(await form.submit()).toMatchObject({ status: "invalid" });
+    expect(name.get()).toMatchObject({ value: "Ada", errors: [error(`Call ${method}() after run(), not inside it.`)] });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each(["valid", "invalid"] as const)("cancels a %s attempt when a listener resets on its issues", async (kind) => {
+    const { form, onSubmit, statuses, name } = mountContact(checkName);
+    await form.submit();
+    if (kind === "valid") name.setValue("Ada");
+    // The invalid attempt commits too, since its check returns a new error object.
+    const unsubscribe = form.subscribe(() => {
+      unsubscribe();
+      form.reset();
+    });
+    expect(await form.submit()).toMatchObject({ status: "cancelled" });
+    await settle();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(form.status.get()).toEqual({ status: "idle" });
+    expect(name.get()).toEqual({ value: "", dirty: false, touched: false, errors: [] });
+    expect(form.get().issues).toEqual({});
+    expect(statuses).toEqual(["submitting", "invalid", "submitting", "idle"]);
+  });
+
+  it("resets the issues and status of an invalid submit", async () => {
+    const { form, name } = mountContact(checkName);
+    await form.submit();
+    form.reset();
+    expect(name.get().errors).toEqual([]);
+    expect(form.status.get()).toEqual({ status: "idle" });
+  });
+
+  it.each(["check", "listener"] as const)("cancels when a %s disposes the form, and never validates again", async (source) => {
+    const check = vi.fn<(value: string) => ReturnType<typeof required>>((value) => {
+      if (source === "check") dispose();
+      return required(value);
+    });
+    const { form, dispose, onSubmit } = mountContact((state) => validateFields(state, { name: field("", validate(check)) }));
+    if (source === "listener") form.subscribe(() => dispose());
+    expect(await form.submit()).toMatchObject({ status: "cancelled" });
+    expect(await form.submit()).toMatchObject({ status: "cancelled" });
+    await settle();
+    expect(check).toHaveBeenCalledOnce();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(form.status.get()).toEqual({ status: "idle" });
+  });
+
+  it("keeps instances that share fields independent", async () => {
+    const [first, second] = [mountContact(checkName), mountContact(checkName)];
+    second.name.setValue("Ada");
+    expect(await Promise.all([first.form.submit(), second.form.submit()])).toMatchObject([{ status: "invalid" }, { status: "succeeded" }]);
+    expect(second.form.get().issues).toEqual({});
   });
 });

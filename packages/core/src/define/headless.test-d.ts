@@ -1,8 +1,10 @@
-import { expectTypeOf, it } from "vitest";
+import { describe, expectTypeOf, it } from "vitest";
+import { field, validate } from "../fields/field.js";
 import { createSubmissionEngine, type Settlement } from "../submission/engine.js";
+import { validateFields } from "../validation/run.js";
 import { defineForm, type Definition } from "./definition.js";
 import { configOption, type ConfigOption } from "./extension.js";
-import { mountForm, type SubmitStatus } from "./headless.js";
+import { mountForm, type MountFormOptions, type SubmitStatus } from "./headless.js";
 import { pipe } from "./pipe.js";
 
 const engine = createSubmissionEngine;
@@ -66,4 +68,43 @@ it("needs an engine, and a definition that doesn't transform", () => {
   };
   // @ts-expect-error Nothing here turns the input into the output.
   mountForm({ definition: numeric, engine });
+});
+
+describe("validate", () => {
+  const name = field("", validate((value: string) => (value ? undefined : { message: "Required" })));
+  const age = field(0);
+
+  it("closes over some or all of the form's fields and keeps the inferred types", () => {
+    const { form } = mountForm({ definition: contact, engine, validate: (state) => validateFields(state, { name, age }) }, { name: "Ada" });
+    expectTypeOf(form.field("age").get().value).toEqualTypeOf<number>();
+    expectTypeOf(form.submit()).toEqualTypeOf<Promise<Settlement<undefined, number>>>();
+    mountForm({ definition: contact, engine, validate: (state) => validateFields(state, { name }, { keys: ["name"] }) }, { name: "Ada" });
+    mountForm({ definition: contact, engine, validate: undefined }, { name: "Ada" });
+    mountForm({
+      definition: contact,
+      engine,
+      validate: (state) => {
+        expectTypeOf(state.get().values.age).toEqualTypeOf<number>();
+        expectTypeOf(state).not.toHaveProperty("submit");
+        return state.get().values.age > 17;
+      },
+    }, { name: "Ada" });
+  });
+
+  it("refuses fields the form doesn't hold", () => {
+    type Check = NonNullable<MountFormOptions<{ name: string; age: number }, undefined, undefined>["validate"]>;
+    expectTypeOf<ReturnType<Parameters<Check>[0]["get"]>["values"]>().toEqualTypeOf<{ readonly name: string; readonly age: number }>();
+    // @ts-expect-error The form has no such field.
+    mountForm({ definition: contact, engine, validate: (state) => validateFields(state, { email: name }) }, { name: "Ada" });
+    // @ts-expect-error The age is a number.
+    mountForm({ definition: contact, engine, validate: (state) => validateFields(state, { age: name }) }, { name: "Ada" });
+  });
+
+  it("has to return a boolean, not a promise", () => {
+    // @ts-expect-error A promise would always count as valid.
+    mountForm({ definition: contact, engine, validate: async () => false }, { name: "Ada" });
+    // @ts-expect-error Nothing says whether the form is valid.
+    mountForm({ definition: contact, engine, validate: () => {} }, { name: "Ada" });
+    expectTypeOf<ReturnType<NonNullable<MountFormOptions<{ name: string }, undefined, undefined>["validate"]>>>().toEqualTypeOf<boolean>();
+  });
 });
