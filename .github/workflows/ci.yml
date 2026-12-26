@@ -59,6 +59,8 @@ jobs:
       - if: steps.setup.outputs.docs-only != 'true'
         run: bun run check:consumer-types
       - if: steps.setup.outputs.docs-only != 'true'
+        run: node packages/core/test/consumer.mjs
+      - if: steps.setup.outputs.docs-only != 'true'
         run: bun run size
       # Builds a few real forms from source and prints their sizes, with no limits.
       - if: steps.setup.outputs.docs-only != 'true'
