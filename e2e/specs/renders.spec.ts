@@ -30,6 +30,8 @@ test("typing in one field renders only that field", async ({ page, framework }) 
   await name.press("End");
   await name.pressSequentially(" Byron");
   await expect(name).toHaveValue("Ada Lovelace Byron");
+  // React writes counters in a passive effect, after the DOM value changes.
+  if (framework.rerendersOnChange) await expect.poll(() => renders(page, "customer.name")).toBeGreaterThan(1);
   const counts = await allCounts(page);
   const typed = counts["customer.name"] ?? 0;
   if (framework.rerendersOnChange) expect(typed).toBeGreaterThan(1);
@@ -44,8 +46,12 @@ test("a new quantity renders that field and the totals, not the row", async ({ p
   await quantity.fill("2");
   await expect(page.getByTestId(totals.line(0))).toHaveText("25.00");
   await expect(page.getByTestId(totals.order)).toHaveText("31.00");
-  const counts = await allCounts(page);
   const moved = new Set(["lines.0.quantity", counters.lineTotal(0), counters.orderTotal]);
+  // The totals can be visible before React has published all three counts.
+  if (framework.rerendersOnChange) {
+    for (const id of moved) await expect.poll(() => renders(page, id), { message: id }).toBeGreaterThan(1);
+  }
+  const counts = await allCounts(page);
   for (const [id, count] of Object.entries(counts)) {
     if (moved.has(id) && framework.rerendersOnChange) expect(count, id).toBeGreaterThan(1);
     else expect(count, id).toBe(1);
