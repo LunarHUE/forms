@@ -60,6 +60,9 @@ export interface WebSubmit<Call extends readonly [unknown?]> {
  *
  * Call this once for each mounted form, not on every render, because it holds
  * the buttons' arguments. `submitProps` can be called on every render.
+ *
+ * Solid doesn't tell a ref when a button stays on the page without these props,
+ * so that button keeps its last arguments. Pass it other ones, or replace it.
  */
 export function webSubmit<Call extends readonly [unknown?]>(
   form: SubmitTarget<Call>,
@@ -86,7 +89,7 @@ export function webSubmit<Call extends readonly [unknown?]>(
         type: "submit",
         ref(element) {
           if (element) calls.set(element, call);
-          // The button may stay on the page without these props.
+          // React's button may stay on the page without these props.
           else if (linked) calls.delete(linked);
           linked = element;
         },
