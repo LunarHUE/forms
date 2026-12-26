@@ -1,8 +1,11 @@
 import { createSignal, Show } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import { defineForm } from "../../../core/src/define/definition.js";
+import type { MountFormOptions } from "../../../core/src/define/headless.js";
+import { field as declareField, validate } from "../../../core/src/fields/field.js";
 import type { StateHandle } from "../../../core/src/internal/field-handle.js";
 import { createSubmissionEngine } from "../../../core/src/submission/engine.js";
+import { validateFields } from "../../../core/src/validation/run.js";
 import { get, getAs, mount, settle, typeText } from "./dom.js";
 import { createHeadlessForm, createSource, type SolidForm } from "./headless-form.js";
 import { createEffect } from "./solid.js";
@@ -28,6 +31,11 @@ function defineContact() {
   return { definition, saves };
 }
 
+type Check = MountFormOptions<Values, { name: string }, string>["validate"];
+
+const fields = { name: declareField("", validate((value: string) => (value ? undefined : { message: "Required" }))) };
+const checkName: Check = (form) => validateFields(form, fields);
+
 interface TextFieldProps {
   readonly handle: StateHandle<string>;
 }
@@ -43,6 +51,7 @@ function TextField(props: TextFieldProps) {
         onBlur={() => props.handle.setTouched()}
       />
       <span class="flags">{`${field().dirty ? "dirty" : "clean"} ${field().touched ? "touched" : "untouched"}`}</span>
+      <span class="errors">{field().errors.map(({ message }) => message).join(", ")}</span>
     </>
   );
 }
@@ -66,11 +75,15 @@ function NumberField(props: NumberFieldProps) {
 interface ContactProps {
   readonly definition: ReturnType<typeof defineContact>["definition"];
   readonly name: string;
+  readonly check: Check;
   readonly onForm: (form: SolidForm<Values, string>) => void;
 }
 
 function Contact(props: ContactProps) {
-  const form = createHeadlessForm({ definition: props.definition, engine: createSubmissionEngine }, { name: props.name });
+  const form = createHeadlessForm(
+    { definition: props.definition, engine: createSubmissionEngine, validate: props.check },
+    { name: props.name },
+  );
   props.onForm(form);
   const result = () => {
     const status = form.status();
@@ -96,17 +109,22 @@ function Contact(props: ContactProps) {
 
 const text = (host: ParentNode, selector: string) => getAs(host, selector, HTMLElement).textContent;
 
+const press = (host: ParentNode) =>
+  getAs(host, "form", HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
 /** Fires a submit event and waits until the form's `onSubmit` runs. */
 async function submitThrough(host: ParentNode, saves: readonly Save[]) {
   const count = saves.length;
-  getAs(host, "form", HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  press(host);
   await vi.waitFor(() => expect(saves).toHaveLength(count + 1));
   await settle();
 }
 
-function mountContact(name = "Ada", contact = defineContact()) {
+function mountContact(name = "Ada", contact = defineContact(), check?: Check) {
   let form: SolidForm<Values, string> | undefined;
-  const { host, dispose } = mount(() => <Contact definition={contact.definition} name={name} onForm={(made) => (form = made)} />);
+  const { host, dispose } = mount(() => (
+    <Contact definition={contact.definition} name={name} check={check} onForm={(made) => (form = made)} />
+  ));
   if (!form) throw new Error("The form was not created.");
   return { host, dispose, form, saves: contact.saves };
 }
@@ -255,6 +273,52 @@ describe("submit", () => {
     await submitThrough(host, saves);
     saves[1]?.done("saved");
     await vi.waitFor(() => expect(text(host, "output")).toBe("succeeded"));
+  });
+});
+
+describe("validation", () => {
+  it("shows the issue instead of saving, then saves the corrected values", async () => {
+    const { host, saves } = mountContact("", defineContact(), checkName);
+    press(host);
+    await vi.waitFor(() => expect(text(host, "output")).toBe("invalid"));
+    expect(text(host, ".errors")).toBe("Required");
+    expect(saves).toEqual([]);
+
+    typeText(get(host, '[name="name"]'), "Grace");
+    typeText(get(host, '[name="age"]'), "37");
+    await submitThrough(host, saves);
+    expect(text(host, ".errors")).toBe("");
+    expect(saves[0]?.values).toEqual({ name: "Grace", age: 37 });
+    saves[0]?.done("saved");
+    await vi.waitFor(() => expect(text(host, "output")).toBe("succeeded"));
+    expect(saves).toHaveLength(1);
+  });
+
+  it("keeps the issues of two forms apart, also when one unmounts", async () => {
+    const contact = defineContact();
+    const first = mountContact("", contact, checkName);
+    const second = mountContact("", contact, checkName);
+    press(first.host);
+    await vi.waitFor(() => expect(text(first.host, "output")).toBe("invalid"));
+    expect(text(first.host, ".errors")).toBe("Required");
+    expect([text(second.host, "output"), text(second.host, ".errors")]).toEqual(["idle", ""]);
+
+    press(second.host);
+    await vi.waitFor(() => expect(text(second.host, "output")).toBe("invalid"));
+    first.dispose();
+    expect(text(second.host, ".errors")).toBe("Required");
+    typeText(get(second.host, '[name="name"]'), "Lin");
+    await submitThrough(second.host, contact.saves);
+    expect(text(second.host, ".errors")).toBe("");
+    expect(contact.saves.map(({ values }) => values.name)).toEqual(["Lin"]);
+  });
+
+  it("doesn't check a form that has unmounted", async () => {
+    const check = vi.fn<NonNullable<Check>>(checkName);
+    const { dispose, form } = mountContact("", defineContact(), check);
+    dispose();
+    expect(await form.submit()).toMatchObject({ status: "cancelled" });
+    expect(check).not.toHaveBeenCalled();
   });
 });
 
