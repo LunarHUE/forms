@@ -81,9 +81,9 @@ it("types the parsed output and may return a promise", () => {
   void result.issues;
   if (!(result instanceof Promise) && !result.issues) expectTypeOf(result.value).toEqualTypeOf<Date>();
   // @ts-expect-error The schema takes a string.
-  parseField(due, new Date());
+  void parseField(due, new Date());
   // @ts-expect-error The field has no schema.
-  parseField(field(""), "");
+  void parseField(field(""), "");
 });
 
 it("composes with withFields", () => {

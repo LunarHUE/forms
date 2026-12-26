@@ -52,7 +52,5 @@ export function parseField<F extends SchemaField>(
   field: F,
   value: FieldInput<F>,
 ): StandardSchemaV1.Result<FieldOutput<F>> | Promise<StandardSchemaV1.Result<FieldOutput<F>>> {
-  // `schemaField` took the field's output from this schema, which `F` doesn't say.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return field.schema["~standard"].validate(value) as ReturnType<typeof parseField<F>>;
+  return field.schema["~standard"].validate(value);
 }
