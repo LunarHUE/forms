@@ -113,6 +113,13 @@
       "limit": "4 kB"
     },
     {
+      "name": "solid, standalone define + field state",
+      "import": {
+        "dist/esm/index.js": "{ define, createForm, createFieldState }"
+      },
+      "limit": "4 kB"
+    },
+    {
       "name": "./v1, standalone define",
       "import": {
         "dist/v1/esm/index.js": "{ define, createForm }"

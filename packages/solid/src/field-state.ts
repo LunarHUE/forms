@@ -1,0 +1,24 @@
+import type { FieldState, StateHandle } from "@lunarhue/forms-core";
+import { snapshotReader } from "./reader.js";
+
+/**
+ * Returns an accessor of one field of a form from the standalone `define`. It
+ * updates when that field's value, flags or errors change, and not for other
+ * fields. Call it in a component body or another owner, whose disposal ends
+ * the subscription. With no owner it reads the current state untracked.
+ *
+ * ```tsx
+ * const name = form.field("name");
+ * const state = createFieldState(name);
+ * return <input value={state().value} onInput={(event) => name.setValue(event.currentTarget.value)} />;
+ * ```
+ *
+ * It keeps the handle it was given. To follow a handle that changes, render
+ * the component under a keyed `<Show>`. The server render and hydration use
+ * the state the form started with. A field edited before that shows the edit
+ * right after.
+ */
+// Not `Accessor`: declarations inferred from this would name it through @solidjs/signals, which a strict install hides.
+export function createFieldState<T, E>(handle: StateHandle<T, E>): () => FieldState<T, E> {
+  return snapshotReader(handle.get, handle["~initial"] ?? handle.get, handle.subscribe);
+}

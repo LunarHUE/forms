@@ -1,11 +1,14 @@
 import { expectTypeOf, it } from "vitest";
 import {
   configOption,
+  createForms,
   define,
   field,
+  useFieldState,
   useForm,
   withFields,
   type ConfigOption,
+  type FieldState,
   type HeadlessForm,
   type InputOf,
   type PropsOf,
@@ -83,6 +86,24 @@ it("mounts custom definitions, with optional props or none", () => {
     useForm(plain, { id: 1 });
     // @ts-expect-error a form's values are an object
     useForm(define({ defaultValues: "" }));
+  };
+  expectTypeOf(useMounted).toBeFunction();
+});
+
+it("types a field's state by its handle, with custom options and fields too", () => {
+  const labelled = configOption<Label>("label")(withFields(define))({
+    fields: { name: field(""), age: field(36), address: { city: field("Oslo") } },
+    label: (values) => values.name,
+  });
+  const useMounted = () => {
+    const form = useForm(labelled);
+    expectTypeOf(useFieldState(form.field("name"))).toEqualTypeOf<FieldState<string>>();
+    expectTypeOf(useFieldState(form.field("age"))).toEqualTypeOf<FieldState<number>>();
+    expectTypeOf(useFieldState(form.field("address"))).toEqualTypeOf<FieldState<{ city: string }>>();
+    // @ts-expect-error it takes a handle, not the form
+    useFieldState(form);
+    // @ts-expect-error a field of createForms is read with useField
+    useFieldState(useForm(createForms().define({ defaultValues: { name: "" } })).root.at("name"));
   };
   expectTypeOf(useMounted).toBeFunction();
 });

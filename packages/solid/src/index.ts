@@ -33,6 +33,7 @@ export type {
   ValidateProp,
 } from "./forms.js";
 export { createField, createValidator } from "./field.js";
+export { createFieldState } from "./field-state.js";
 export { createItems, Items } from "./items.js";
 export type { ItemsProps } from "./items.js";
 export type {

@@ -44,6 +44,7 @@ export type {
 } from "./scope.js";
 export type { ArrayPath, FieldPath, PathMaxDepth, ValueAt } from "./path.js";
 export { useField, useFormState, useValidator } from "./field.js";
+export { useFieldState } from "./field-state.js";
 export { Items, useItems } from "./items.js";
 export type { ItemsProps } from "./items.js";
 export type {
