@@ -41,6 +41,12 @@ them when the run ends. Specs run in parallel.
 When a run ends, the list reporter is followed by every skipped spec and why
 it was skipped (see [Capabilities](#capabilities)).
 
+A Firefox spec that fails unexpectedly attaches `firefox-input-events` to its
+report. It lists the last 200 pointer, mouse, click and focus events the
+current document saw, with each one's target and the active element. It holds
+no field values or page text. In CI it is in the `playwright-report-firefox`
+artifact.
+
 ## The matrix in CI
 
 CI runs one job per browser: `e2e (chromium)`, `e2e (firefox)` and
