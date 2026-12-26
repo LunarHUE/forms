@@ -14,11 +14,11 @@ export type FormFlags<V> = { readonly [K in FormKey<V>]?: true };
 /** The top-level fields that have errors. A list is never empty. */
 export type FormErrors<V, E = FormError> = { readonly [K in FormKey<V>]?: readonly E[] };
 
-/** One field of one keyed row. The object is its identity, so no key or id can be taken for another's. */
-export interface Cell {
-  /** The row's current item. Undefined once the row is gone. */
-  readonly item: (this: void, member: "values") => unknown;
-}
+/**
+ * One field of one keyed row. The function is its identity, so no key or id can be
+ * taken for another's. It returns the row's current item, undefined once the row is gone.
+ */
+export type Cell = (this: void) => object | undefined;
 
 /**
  * Everything the form state holds, as one immutable value. A member keeps its
@@ -41,15 +41,6 @@ export interface FormStateSnapshot<V, E = FormError> {
 /** Identifies one check of a field. A submit's has as `older` the check that was pending when it started. */
 export interface CheckMark {
   readonly older?: CheckMark | undefined;
-}
-
-/**
- * What the state also holds, for keyed rows alone: their touched fields. They
- * are apart from `touched`, so no field of the form can be taken for one. The
- * public type leaves them out, and `journal` makes no patches of them.
- */
-export interface CellSnapshot {
-  readonly "~cells": readonly Cell[];
 }
 
 /**
@@ -77,8 +68,8 @@ export interface FormState<V, E = FormError> extends Pick<TransactionState<FormS
    * field's user errors. Does nothing when the value is the same by `Object.is`.
    */
   setValue<K extends FormKey<V>>(this: void, key: K, value: V[K], options?: WriteOptions): void;
-  /** A list is internal. It leaves the field's flag alone and replaces the touched cells of all keyed rows. */
-  setTouched(this: void, key: FormKey<V>, touched?: boolean | readonly Cell[]): void;
+  /** `cells` is internal. It replaces the touched cells of all keyed rows. */
+  setTouched(this: void, key: FormKey<V>, touched?: boolean, cells?: readonly Cell[]): void;
   /** Replaces one field's user errors. An empty list clears them. Validation issues stay. */
   setErrors(this: void, key: FormKey<V>, errors: readonly E[]): void;
   /**
@@ -94,10 +85,24 @@ export interface FormState<V, E = FormError> extends Pick<TransactionState<FormS
   update(this: void, change: Partial<FormStateSnapshot<V, E>>): void;
 }
 
-/** All that the state holds, without its key types, which the public type of `createFormState` checks. */
-type Loose = Readonly<Record<keyof FormStateSnapshot<never> | keyof CellSnapshot, object>>;
+/** `FormStateSnapshot` without its key types, which the public type of `createFormState` checks. */
+type Loose = Readonly<Record<keyof FormStateSnapshot<never>, object>>;
 
-const pristine = (values: object): Loose => ({ values, baseline: values, dirty: {}, touched: {}, errors: {}, issues: {}, "~cells": [] });
+const pristine = (values: object): Loose => ({ values, baseline: values, dirty: {}, touched: {}, errors: {}, issues: {} });
+
+/**
+ * The touched fields of keyed rows, by snapshot. They are part of the state, so a
+ * rollback to a snapshot is one to its cells, but the snapshot itself doesn't show them.
+ * A list is replaced, never mutated, since snapshots share it.
+ */
+const cellLists = new WeakMap<object, readonly Cell[]>();
+
+/** The touched fields of keyed rows in the state `snapshot`. */
+export const cellsOf = (snapshot: object): readonly Cell[] => cellLists.get(snapshot) ?? [];
+
+/** Drops the cells of removed rows from the state just committed. No rollback can bring those rows back. */
+export const forgetCells = (snapshot: object): void =>
+  void cellLists.set(snapshot, cellsOf(snapshot).filter((cell) => cell()));
 
 /** `record` with `value` at `key`, or without `key` when `value` is undefined. A copy unless nothing changes. */
 function put(record: object, key: string, value: unknown): object {
@@ -121,15 +126,18 @@ export const putList = (record: object, key: string, list: readonly unknown[]): 
  * `next` with each member that has the contents of `old`'s replaced by it, or
  * `old` itself when all do. When none has to be replaced, `next` itself, so an
  * outer `run` commits the very state that a `run` inside it left.
+ *
+ * The result has `cells`. A state with others is not the same, even when all its members are.
  */
-function settle(next: Loose, old: Loose): Loose {
+function settle(next: Loose, old: Loose, cells = cellsOf(next)): Loose {
   const settled: Record<keyof Loose, object> = { ...next };
   // `pristine` made the first state, so each one has exactly its members.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   for (const member of Object.keys(old) as (keyof Loose)[]) {
     if (sameEntries(next[member], old[member], member === "errors" || member === "issues" ? sameList : Object.is)) settled[member] = old[member];
   }
-  return [old, next].find((state) => sameEntries(settled, state)) ?? settled;
+  cellLists.set(settled, cells);
+  return [old, next].find((state) => sameEntries(settled, state) && sameEntries(cells, cellsOf(state))) ?? settled;
 }
 
 /**
@@ -146,9 +154,9 @@ export function createFormState<V extends object, E = FormError>(
 ): FormState<V, E> {
   const state = createTransactionState<Loose, FirstChecks>(pristine(initial));
 
-  const update = (change: Partial<Loose>) => {
+  const update = (change: Partial<Loose>, cells = cellsOf(state.get())) => {
     const old = state.get();
-    state.set(settle({ ...old, ...change }, old));
+    state.set(settle({ ...old, ...change }, old, cells));
   };
 
   const form = {
@@ -175,8 +183,8 @@ export function createFormState<V extends object, E = FormError>(
         errors: options?.edited === false ? errors : put(errors, key, own(issues, key)),
       });
     },
-    setTouched(key: string, touched: boolean | readonly Cell[] = true) {
-      update(Array.isArray(touched) ? { "~cells": touched } : { touched: put(state.get().touched, key, touched || undefined) });
+    setTouched(key: string, touched = true, cells?: readonly Cell[]) {
+      update({ touched: put(state.get().touched, key, touched || undefined) }, cells);
     },
     setErrors(key: string, user: readonly E[]) {
       const { errors, issues } = state.get();
@@ -186,7 +194,7 @@ export function createFormState<V extends object, E = FormError>(
       // One transaction, so a refused reset keeps both and listeners see both reset.
       state.run(() => {
         state.aside.current = undefined;
-        update(pristine(options?.values ?? (options?.to === "initial" ? initial : state.get().baseline)));
+        update(pristine(options?.values ?? (options?.to === "initial" ? initial : state.get().baseline)), []);
       });
     },
   };

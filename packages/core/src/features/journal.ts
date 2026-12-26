@@ -1,5 +1,5 @@
 import { own, sameList } from "../internal/equality.js";
-import type { CellSnapshot, FormStateSnapshot } from "../internal/form-state.js";
+import type { FormStateSnapshot } from "../internal/form-state.js";
 import type { CheckFree } from "./feature.js";
 import { addFeature, type FeaturePlan } from "./plan.js";
 
@@ -131,10 +131,9 @@ interface Subscriber {
 /** One patch for each key that differs. As in `setValue`, a missing key equals undefined. */
 function diff(before: AnySnapshot, after: AnySnapshot): AnyPatch[] {
   const patches: AnyPatch[] = [];
-  // A snapshot has no keys but its members, and the internal one, which gets no patches.
+  // A snapshot has no keys but its members.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  for (const member of Object.keys(after) as (Member | keyof CellSnapshot)[]) {
-    if (member === "~cells") continue;
+  for (const member of Object.keys(after) as Member[]) {
     const [old, next] = [before[member], after[member]];
     if (old === next) continue;
     const isList = member === "errors" || member === "issues";

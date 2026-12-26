@@ -1,6 +1,6 @@
 import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
 import { createItemRows, type EachKey, type EachRows, type FormAround } from "../fields/keyed-rows.js";
-import type { Cell } from "../internal/form-state.js";
+import { forgetCells } from "../internal/form-state.js";
 import type { DefinitionInstance } from "./definition.js";
 import type { ConfigOption, ExtendedDefinition } from "./extension.js";
 import type { FieldsConfig, FieldsDefine, FieldsOption } from "./with-fields.js";
@@ -72,12 +72,7 @@ export function withRows<Options extends ConfigOption>(define: FieldsDefine<Opti
         const { rows, track } = createItemRows(fields, (member) => form.get()[member], form.field, form);
         track(form.get().values);
         form.beforeWrite(({ values }) => { track(values); });
-        // Lets go of the cells of removed rows. Once committed, no rollback brings them back.
-        form.subscribe(({ "~cells": cells }) => {
-          // The one place that changes a list in place, since writing a new one would commit again.
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-          (cells as Cell[]).splice(0, cells.length, ...cells.filter(({ item }) => item("values")));
-        });
+        form.subscribe(forgetCells);
         // `FormRows` allows only the names of `each` fields.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         return { ...instance, form: { ...form, rows: rows as unknown as FormRows<F> } };

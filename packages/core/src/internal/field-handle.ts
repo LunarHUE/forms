@@ -106,8 +106,8 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
       setValue(value: unknown, options?: WriteOptions & { readonly replace?: boolean }) {
         state.setValue(key, written(own(state.get().values, key), value, options), options);
       },
-      // Keyed rows pass a list of cells.
-      setTouched: (touched?: boolean | readonly Cell[]) => state.setTouched(key, touched),
+      // Keyed rows pass `cells`.
+      setTouched: (touched?: boolean, cells?: readonly Cell[]) => state.setTouched(key, touched, cells),
       setErrors: (errors: unknown) => state.setErrors(key, errorList(errors)),
     };
   };

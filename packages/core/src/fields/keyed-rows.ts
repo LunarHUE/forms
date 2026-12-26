@@ -1,5 +1,5 @@
 import { equalValues, own, sameAt, sameEntries } from "../internal/equality.js";
-import type { Cell, CellSnapshot, FormStateSnapshot } from "../internal/form-state.js";
+import { type Cell, cellsOf, type FormStateSnapshot } from "../internal/form-state.js";
 import { memo } from "../internal/memo.js";
 import type { TransactionState } from "../internal/transaction.js";
 import type { DeepReadonly } from "../value.js";
@@ -85,11 +85,12 @@ type ArrayHandle = Pick<RowFieldHandle<unknown>, "setValue" | "subscribe">;
 /** The form's field that the rows are in, at any depth. It takes what the internal handle does. */
 interface RootHandle extends ArrayHandle {
   readonly key: string;
-  readonly setTouched: (this: void, cells: readonly Cell[]) => void;
+  readonly get: (this: void) => { readonly touched: boolean };
+  readonly setTouched: (this: void, touched: boolean, cells: readonly Cell[]) => void;
 }
 
 /** The form around the rows, with the internal parts that its public type leaves out. */
-export interface FormAround extends Pick<TransactionState<FormStateSnapshot<Item, unknown> & CellSnapshot>, "get" | "subscribe" | "beforeWrite"> {
+export interface FormAround extends Pick<TransactionState<FormStateSnapshot<Item, unknown>>, "get" | "subscribe" | "beforeWrite"> {
   readonly field: (this: void, key: string) => RootHandle;
 }
 
@@ -190,15 +191,17 @@ function createKeyedRows(
     const started = itemOf(first, row);
 
     const field = memo(new Map<string, RowFieldHandle<unknown>>(), (name) => {
-      const cell: Cell = { item };
-      const isTouched = () => form.get()["~cells"].includes(cell);
+      // One for each field, since the function is the field's identity.
+      // oxlint-disable-next-line unicorn/consistent-function-scoping
+      const cell = () => item("values");
+      const isTouched = (state = form.get()) => cellsOf(state).includes(cell);
       const initial: RowFieldState<unknown> = { value: started?.[name], dirty: false, touched: false };
       // The last state read. A row can be gone before a late component hydrates with it, so its first one counts.
       let state = initial;
       const read = () => {
-        const current = item("values");
-        if (current) {
-          const value = current[name];
+        const now = cell();
+        if (now) {
+          const value = now[name];
           const next = { value, dirty: !equalValues(value, item("baseline")?.[name]), touched: isTouched() };
           if (!sameEntries(next, state)) state = next;
         }
@@ -213,17 +216,18 @@ function createKeyedRows(
             if (
               !sameAt(now.values, previous.values, root.key) ||
               !sameAt(now.baseline, previous.baseline, root.key) ||
-              now["~cells"].includes(cell) !== previous["~cells"].includes(cell)
+              isTouched(now) !== isTouched(previous)
             )
               listener();
           }),
         setValue(value) {
-          const current = item("values");
-          if (current && !Object.is(current[name], value)) set(row, { ...current, [name]: value });
+          const now = cell();
+          if (now && !Object.is(now[name], value)) set(row, { ...now, [name]: value });
         },
         setTouched(on = true) {
-          const cells = form.get()["~cells"];
-          if (item("values") && isTouched() !== on) root.setTouched(on ? [...cells, cell] : cells.filter((other) => other !== cell));
+          const cells = cellsOf(form.get());
+          // The array keeps its own flag.
+          if (cell() && isTouched() !== on) root.setTouched(root.get().touched, on ? [...cells, cell] : cells.filter((other) => other !== cell));
         },
       };
     });

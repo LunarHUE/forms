@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { define, each, field, withFields, withRows, type FieldsetInput, type FormRows, type HeadlessForm, type KeyedRows } from "../index.js";
-import type { CellSnapshot } from "../internal/form-state.js";
+import { cellsOf } from "../internal/form-state.js";
 import type { DefinitionInstance } from "./definition.js";
 
 const defineRows = withRows(withFields(define));
@@ -168,9 +168,6 @@ function flagsOf(handle: { get: () => { dirty: boolean; touched: boolean } }) {
   const { dirty, touched } = handle.get();
   return { dirty, touched };
 }
-/** The touched cells that the state holds, which its public type leaves out. */
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-const cellsOf = (form: Pick<HeadlessForm<Team, unknown>, "get">) => (form.get() as unknown as CellSnapshot)["~cells"];
 const day = (value: number) => ({ on: new Date(value) });
 
 describe("a row field's dirty and touched", () => {
@@ -240,14 +237,82 @@ describe("a row field's dirty and touched", () => {
     form.run(() => {
       rows.remove(first);
       form.field("members").setValue([...items]);
-      form.field("members").setValue(items as Member[]);
+      form.field("members").setValue(items);
     });
     expect([name.get().touched, other.get().touched]).toEqual([true, true]);
-    expect(cellsOf(form)).toHaveLength(2);
+    expect(cellsOf(form.get())).toHaveLength(2);
     rows.remove(first);
-    expect(cellsOf(form)).toHaveLength(1);
-    form.field("members").setValue(items as Member[]);
+    expect(cellsOf(form.get())).toHaveLength(1);
+    form.field("members").setValue(items);
     expect([at(0) === first, name.get().touched, other.get().touched]).toEqual([true, false, true]);
+  });
+
+  it("leave captured snapshots as they were when a row is removed", () => {
+    const { form, rows, at } = mount(team);
+    const [first, second] = [at(0), at(1)];
+    rows.field(first, "name").setTouched();
+    rows.field(second, "name").setTouched();
+    const captured = form.get();
+    const [json, cells] = [JSON.stringify(captured), cellsOf(captured)];
+    const held = [...cells];
+    const listener = vi.fn<(now: object, previous: object) => void>();
+    form.subscribe(listener);
+    rows.remove(first);
+    const removed = form.get();
+    expect(listener.mock.calls).toEqual([[removed, captured]]);
+    form.field("title").setValue("Office");
+    expect([JSON.stringify(captured), cellsOf(captured) === cells]).toEqual([json, true]);
+    expect(cells).toEqual(held);
+    expect([cellsOf(captured).length, cellsOf(removed).length, cellsOf(form.get()).length]).toEqual([2, 1, 1]);
+  });
+
+  it("never show in a snapshot, which has only its public members", () => {
+    const { form, rows, at } = mount(team);
+    const keys = ["values", "baseline", "dirty", "touched", "errors", "issues"];
+    const start = form.get();
+    const json = JSON.stringify(start);
+    const name = rows.field(at(0), "name");
+    const shape = () => [Reflect.ownKeys(form.get()), JSON.stringify(form.get())];
+    expect(shape()).toEqual([keys, json]);
+    name.setTouched();
+    expect(form.get()).not.toBe(start);
+    expect(shape()).toEqual([keys, json]);
+    expect(form.get()).toStrictEqual(start);
+    form.reset();
+    expect([name.get().touched, ...shape()]).toEqual([false, keys, json]);
+  });
+
+  it("commit and roll back with a run that changes nothing else", () => {
+    const { form, rows, at } = mount(team);
+    const [first, second] = [at(0), at(1)];
+    const [name, other] = [rows.field(first, "name"), rows.field(second, "name")];
+    const listener = vi.fn<() => void>();
+    form.subscribe(listener);
+    // The title ends as it was, so only the flag differs.
+    form.run(() => {
+      form.field("title").setValue("Office");
+      name.setTouched();
+      form.field("title").setValue("Lab");
+    });
+    expect([name.get().touched, listener.mock.calls.length]).toEqual([true, 1]);
+    other.setTouched();
+    const before = form.get();
+    // Undone within the run, so nothing was committed.
+    form.run(() => {
+      other.setTouched(false);
+      other.setTouched();
+    });
+    expect([form.get() === before, listener.mock.calls.length]).toEqual([true, 2]);
+    expect(() => {
+      form.run(() => {
+        rows.remove(first);
+        other.setTouched(false);
+        form.run(() => { form.reset(); });
+        throw new Error("no");
+      });
+    }).toThrow("no");
+    expect([form.get() === before, name.get().touched, other.get().touched, at(0) === first]).toEqual([true, true, true, true]);
+    expect(listener).toHaveBeenCalledTimes(2);
   });
 
   it("never show in the form's touched, or mix with a field whose name looks like theirs", () => {

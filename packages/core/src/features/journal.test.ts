@@ -76,7 +76,7 @@ describe("transactions", () => {
     const { form, subscribe } = setup();
     const listener = vi.fn<(transaction: JournalTransaction) => void>();
     subscribe(listener);
-    form.setTouched("tags", [{ item: () => ({}) }]);
+    form.setTouched("tags", false, [() => ({})]);
     expect(listener).not.toHaveBeenCalled();
     form.setTouched("tags");
     expect(listener.mock.calls.map(([{ patches }]) => patches)).toEqual([[{ member: "touched", key: "tags", before: undefined, after: true }]]);
