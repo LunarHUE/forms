@@ -52,6 +52,8 @@ per browser. Chromium runs every major, and only `e2e (chromium)` must pass
 to merge. Firefox and WebKit run the newest major of each framework (React
 19, Solid 2). A red Firefox or WebKit job still deserves a look before you
 ask for review. Once a week every major runs in all three.
+A pull request into `next/0.3.0` runs only Chromium, and the pull request from
+`next/0.3.0` into `main` runs every major in all three.
 [e2e/README.md](e2e/README.md) explains how the suite is laid out and how it
 picks.
 

@@ -12,6 +12,14 @@ on:
 permissions:
   contents: read
 
+env:
+  # The pull request that merges next/0.3.0 into main runs everything on each
+  # push, whatever its files. A fork can't claim that branch name.
+  INTEGRATION: >-
+    ${{ github.base_ref == 'main'
+    && github.head_ref == 'next/0.3.0'
+    && github.event.pull_request.head.repo.full_name == github.repository }}
+
 # A new push to a pull request cancels its run in progress. Every other run
 # gets a group of its own, so runs on main are never cancelled or dropped.
 concurrency:
@@ -22,7 +30,7 @@ jobs:
   # A branch rule requires checks and "e2e (chromium)" by name, so they always
   # run and skip their steps on a docs-only change instead.
   checks:
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -33,6 +41,8 @@ jobs:
           persist-credentials: false
       - id: setup
         uses: ./.github/actions/setup
+        with:
+          run-all: ${{ env.INTEGRATION }}
       - if: steps.setup.outputs.docs-only == 'true'
         run: echo "Only docs changed, so there is nothing to check."
       - if: steps.setup.outputs.docs-only != 'true'
@@ -64,7 +74,7 @@ jobs:
   # The docs site builds the packages from source, so a package change runs
   # this too. A change to Markdown alone counts as docs and skips it.
   docs:
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -75,6 +85,8 @@ jobs:
           persist-credentials: false
       - id: setup
         uses: ./.github/actions/setup
+        with:
+          run-all: ${{ env.INTEGRATION }}
       - if: steps.setup.outputs.docs-only == 'true'
         run: echo "Only docs changed, so there is nothing to check."
       - if: steps.setup.outputs.docs-only != 'true'
@@ -107,7 +119,8 @@ jobs:
   #
   # Chromium runs every framework major. Firefox and WebKit run only the
   # newest major of each framework (react19, solid2), except in the weekly
-  # and manual runs, which do the full grid.
+  # and manual runs and the pull request from next/0.3.0 into main, which do
+  # the full grid. A pull request into next/0.3.0 runs only Chromium.
   e2e:
     name: e2e (${{ matrix.browser }})
     runs-on: ubuntu-latest
@@ -116,7 +129,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, firefox, webkit]
+        browser: >-
+          ${{ fromJSON(github.base_ref == 'next/0.3.0'
+          && '["chromium"]'
+          || '["chromium", "firefox", "webkit"]') }}
     env:
       E2E_BROWSER: ${{ matrix.browser }}
       MAJORS: >-
@@ -141,19 +157,24 @@ jobs:
       - id: setup
         if: env.RELEASE != 'true'
         uses: ./.github/actions/setup
+        with:
+          run-all: ${{ env.INTEGRATION }}
       - if: steps.setup.outputs.docs-only == 'true'
         run: echo "Only docs changed, so there is nothing to test."
       - if: env.RELEASE != 'true' && steps.setup.outputs.docs-only != 'true'
         uses: ./.github/actions/playwright
         with:
           browser: ${{ matrix.browser }}
-      # Pull requests run the majors their changes reach. Pushes to main, the
-      # weekly run and manual runs do all of them. MAJORS is unquoted so that
+      # Pull requests run the majors their changes reach, except the one from
+      # next/0.3.0 into main. That one, pushes to main, the weekly run and
+      # manual runs do all of them. MAJORS is unquoted so that
       # when it is empty it adds no argument.
-      - if: env.RELEASE != 'true' && steps.setup.outputs.docs-only != 'true' && github.event_name == 'pull_request'
+      - if: env.RELEASE != 'true' && steps.setup.outputs.docs-only != 'true' && github.event_name == 'pull_request' && env.INTEGRATION != 'true'
         env:
           BASE: origin/${{ github.base_ref }}
         run: bun run e2e:changed --base "$BASE" $MAJORS
+      - if: env.INTEGRATION == 'true'
+        run: bun run e2e
       - if: env.RELEASE != 'true' && steps.setup.outputs.docs-only != 'true' && github.event_name != 'pull_request'
         run: bun run e2e $MAJORS
       # The comparison apps run one spec per app against both libraries' builds.
