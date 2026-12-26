@@ -455,6 +455,21 @@ for (const [root, hook] of [["core", undefined], ["react", "useForm"], ["solid",
   }
 }
 
+// `withValidation` is imported either way. Without it, a form with rows has no validation, not even what follows issues.
+for (const checked of [false, true]) {
+  const { code, modules } = await bundle("row-validation", `
+    import { withValidation } from "../packages/core/dist/esm/define/with-validation.js";
+    import { define, withFields, withRows } from "../packages/core/dist/esm/index.js";
+    export const defineRows = ${checked ? "withValidation(withRows(withFields(define)))" : "withRows(withFields(define))"};
+  `);
+  const core = modules.flatMap((id) => /\/packages\/core\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []).toSorted();
+  const plain = [...new Set([...mounting, ...fields, "define/with-rows", ...rowModules])];
+  const checks = ["define/with-output", "define/with-validation", "fields/schema", "internal/find-row", "internal/issues", "validation/check", "validation/fieldset", "validation/fieldset-issues"];
+  assert.deepEqual(core, (checked ? [...plain, ...checks] : plain).toSorted(), `${checked ? "with" : "without"} withValidation, core modules`);
+  // Neither can have features, so neither collects their cleanups.
+  assert.ok(!code.includes("register a cleanup"), `${checked ? "with" : "without"} withValidation, cleanups`);
+}
+
 // The size limits of 0.2 import these lists, so an export that isn't in one would have no limit.
 const added = ["configOption", "define", "each", "field", "withEngine", "withFields", "withRows"];
 const legacyFile = (/** @type {string} */ name) => join(import.meta.dir, `fixtures/legacy/${name}.js`);
