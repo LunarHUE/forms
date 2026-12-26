@@ -1,6 +1,6 @@
 import { installFeatures, type FeaturePlan } from "../features/plan.js";
 import type { Settlement, SubmissionEngine, SubmissionHooks } from "../submission/engine.js";
-import type { Definition, ResolveArgs, ResolvedDefinition } from "./definition.js";
+import type { ResolveArgs, ResolvedDefinition } from "./definition.js";
 
 /** Starts and cancels one instance's submissions. */
 export interface Submission<Intent, Result> {
@@ -21,8 +21,8 @@ export interface MountHooks<Input, Output, Result, Intent, Errors, Placed>
 }
 
 /** A definition whose `resolve` type is kept whole, so its custom config options reach `createStore`. */
-interface MountDefinition<Input, Output, Props, Result, Resolved> extends Definition<Input, Output, Props, Result> {
-  // `Result` is inferred from the base type. `Resolved` alone wouldn't give it.
+interface MountDefinition<Input, Output, Props, Result, Resolved> {
+  // Infer the raw handler return here. The definition metadata already unwraps promises.
   readonly resolve: (...args: ResolveArgs<Props>) => Resolved & ResolvedDefinition<Input, Output, Props, Result>;
 }
 
