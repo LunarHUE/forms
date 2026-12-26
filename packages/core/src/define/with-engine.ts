@@ -1,7 +1,7 @@
 import type { SubmissionEngine } from "../submission/engine.js";
 import type { Define } from "./define.js";
 import { defineForm, type Definition, type DefinitionInstance } from "./definition.js";
-import { mountForm } from "./headless.js";
+import { mountHeadless } from "./headless.js";
 
 /** Mounts `definition` with `engine`, which `disconnect` turns off and `connect` turns on again. */
 function mountInstance<V extends object, Props, Result>(
@@ -20,7 +20,8 @@ function mountInstance<V extends object, Props, Result>(
       cancel,
     };
   };
-  const mounted = mountForm({ definition, engine: gated }, ...props);
+  // Not `mountForm`, which brings what only features and submission steps use.
+  const mounted = mountHeadless({ definition, engine: gated, finish: (form) => form }, ...props);
   return {
     ...mounted,
     connect() {

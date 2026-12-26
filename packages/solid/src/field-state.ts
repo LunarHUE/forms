@@ -20,8 +20,8 @@ import { snapshotReader } from "./reader.js";
  */
 // Not `Accessor`: declarations inferred from this would name it through @solidjs/signals, which a strict install hides.
 export function createFieldState<T, E>(handle: StateHandle<T, E>): () => FieldState<T, E>;
-/** Reads one field of a row, from `form.rows(name).field(row, key)`. Its state has no errors. */
+/** Reads one field of a row, from `form.rows(name).field(row, key)`. Its errors are those on that field. */
 export function createFieldState<T>(handle: RowFieldHandle<T>): () => RowFieldState<T>;
-export function createFieldState(handle: RowFieldHandle<unknown> | StateHandle<unknown, unknown>): () => RowFieldState<unknown> {
+export function createFieldState(handle: RowFieldHandle<unknown> | StateHandle<unknown, unknown>): () => FieldState<unknown, unknown> {
   return snapshotReader(handle.get, handle["~initial"] ?? handle.get, handle.subscribe);
 }

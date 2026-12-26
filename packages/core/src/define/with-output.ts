@@ -9,7 +9,7 @@ import { validateFieldset, type CheckSiblings, type FieldsetPath, type FieldsetR
 import { currentPath, toError } from "../validation/fieldset-issues.js";
 import type { DefinitionTypes, ResolveArgs, ResolvedDefinition, SubmitContext } from "./definition.js";
 import type { ConfigOption, OptionsFor } from "./extension.js";
-import { mountHeadless, type Featured, type FeaturesOption, type LooseFeatures, type MountedForm, type ValidateContext } from "./headless.js";
+import { checkWith, connectSteps, type Featured, type FeaturesOption, finishWith, type LooseFeatures, type MountedForm, mountHeadless, type ValidateContext } from "./headless.js";
 import type { FieldRowsSource, RowsForm } from "./field-rows.js";
 import type { FieldTimingSource, StartSubmit, Timed } from "./field-timing.js";
 import type { FieldsConfig, FieldsDefine, FieldsOption } from "./with-fields.js";
@@ -243,17 +243,17 @@ export function mountFields<F extends Fieldset, Props, Result>(
     {
       definition: { resolve: () => resolved },
       engine,
-      validate: (form, context) => checkOutput(form, resolved.fields, context, timed?.startSubmit),
+      check: checkWith<FieldsetInput<F>, FieldsetOutput<F> & Checked>((form, context) => checkOutput(form, resolved.fields, context, timed?.startSubmit)),
       // The checks run after the rows moved the issues, and also on what the rows write.
       wrapState: tracked ? (state) => tracked.wrapState(state, wrapRest) : wrapRest,
+      connect: connectSteps,
       // Before the features, so that they get the form the caller gets.
-      extend(form: LooseForm<F, Result>) {
+      finish: finishWith(features, (form: LooseForm<F, Result>) => {
         // `mountHeadless` disposes the plain form itself.
         const plain = { form, dispose() {} };
         const extended = timed ? timed.extend(plain) : plain;
         return tracked ? tracked.extend(extended) : extended;
-      },
-      features,
+      }),
     },
     ...props,
   );

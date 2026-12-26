@@ -2,7 +2,7 @@ import type { FormError } from "../errors.js";
 import type { WriteOptions } from "../handle.js";
 import type { FormResetOptions } from "../store.js";
 import type { DeepReadonly } from "../value.js";
-import { own, sameEntries, sameList } from "./equality.js";
+import { own, sameAt, sameEntries, sameList } from "./equality.js";
 import { createTransactionState, type TransactionState } from "./transaction.js";
 
 /** The top-level field names of `V`. */
@@ -118,6 +118,26 @@ export function listAt(record: object, key: string): readonly unknown[] {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   return (own(record, key) ?? []) as readonly unknown[];
 }
+
+/**
+ * Whether the field at `key` has the same errors in two states, and the same entry in each of `members`.
+ * It runs for every field listener on every commit, so it skips the records that the commit left alone.
+ */
+export const sameFieldIn = (now: Loose, previous: Loose, key: string, members: readonly (keyof Loose)[]): boolean =>
+  members.every((member) => sameAt(now[member], previous[member], key)) &&
+  (sameAt(now.errors, previous.errors, key) || sameEntries(listAt(now.errors, key), listAt(previous.errors, key)));
+
+/** What a handle's state has, whichever the field. */
+interface AnyFieldState {
+  readonly value: unknown;
+  readonly dirty: boolean;
+  readonly touched: boolean;
+  readonly errors: readonly unknown[];
+}
+
+/** Whether two states of one field have the same contents. */
+export const sameState = (a: AnyFieldState, b: AnyFieldState): boolean =>
+  Object.is(a.value, b.value) && a.dirty === b.dirty && a.touched === b.touched && sameEntries(a.errors, b.errors);
 
 /** `record` with `list` at `key`, or without `key` when the list is empty. */
 export const putList = (record: object, key: string, list: readonly unknown[]): object => put(record, key, list.length > 0 ? list : undefined);

@@ -57,6 +57,7 @@ function TagInput(props: { readonly rows: KeyedRows<Tag>; readonly row: Row; rea
       ref={ref}
       name={name}
       data-flags={flags()}
+      data-errors={state().errors.map(({ message }) => message).join()}
       value={value()}
       onInput={(event) => label.setValue(event.currentTarget.value)}
       onBlur={() => label.setTouched()}
@@ -140,6 +141,34 @@ it("shows dirty and touched on the edited input alone, through moves, a removal 
   form.reset();
   await settle();
   expect(flags()).toEqual(["pen-red: ", "pen-blue: ", "ink-red: "]);
+});
+
+it("shows an error on its input alone, through moves of both rows, until that input is edited", async () => {
+  const { host, form, rows, pen, ink, inner, red, blue } = setup();
+  const errors = () => [...host.querySelectorAll("input")].map(({ name, dataset }) => `${name}: ${dataset["errors"]}`);
+  inner.field(red, "label").setErrors({ message: "Taken" });
+  await settle();
+  expect(errors()).toEqual(["pen-red: Taken", "pen-blue: ", "ink-red: "]);
+  rows.move(pen, 1);
+  inner.move(red, 1);
+  await settle();
+  expect(errors()).toEqual(["ink-red: ", "pen-blue: ", "pen-red: Taken"]);
+  typeText(get(host, "[name=pen-blue]"), "navy");
+  typeText(get(host, "[name=ink-red]"), "crimson");
+  await settle();
+  expect(errors()).toEqual(["ink-red: ", "pen-blue: ", "pen-red: Taken"]);
+  typeText(get(host, "[name=pen-red]"), "crimson");
+  await settle();
+  expect(errors()).toEqual(["ink-red: ", "pen-blue: ", "pen-red: "]);
+  inner.field(blue, "label").setErrors({ message: "Short" });
+  inner.field(red, "label").setErrors({ message: "Taken" });
+  inner.remove(blue);
+  rows.remove(ink);
+  await settle();
+  expect(errors()).toEqual(["pen-red: Taken"]);
+  form.reset();
+  await settle();
+  expect(errors()).toEqual(["pen-red: ", "pen-blue: ", "ink-red: "]);
 });
 
 it("removes a parent with its inner rows, ignores late writes, goes back on a reset and stops when disposed", async () => {

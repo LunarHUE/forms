@@ -1,6 +1,7 @@
 import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
-import { createItemRows, type EachKey, type EachRows, type FormAround } from "../fields/keyed-rows.js";
+import { createItemRows, type EachKey, type EachRows, type FormAround, keepErrors, type RootHandle } from "../fields/keyed-rows.js";
 import { forgetCells } from "../internal/form-state.js";
+import { memo } from "../internal/memo.js";
 import type { DefinitionInstance } from "./definition.js";
 import type { ConfigOption, ExtendedDefinition } from "./extension.js";
 import type { FieldsConfig, FieldsDefine, FieldsOption } from "./with-fields.js";
@@ -44,6 +45,11 @@ export type RowsDefine<Options extends ConfigOption> = <F extends Fieldset, Prop
  * A row's field has its own `dirty` and `touched`, which move with the row.
  * Removing the row for good forgets them. `form.get().touched` has only the form's own fields.
  *
+ * It also has `errors`. `members.field(ada, "name").setErrors({ message: "Taken" })`
+ * puts one on it. The form keeps that with the errors of `members`, with a
+ * `path` that has the row's current index. It follows the row, and goes away
+ * when an edit changes that field or the row is removed.
+ *
  * `keyOf` matches rows when the whole array is replaced or reset. Without it
  * they stay by index. Two rows of one array with the same key make the mount throw. Later
  * they refuse the write or reset that has them, before anything changes.
@@ -69,13 +75,14 @@ export function withRows<Options extends ConfigOption>(define: FieldsDefine<Opti
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         const form = instance.form as FormAround;
         // Mounting just resolved the config, so these are this instance's own fields.
-        const { rows, track } = createItemRows(fields, (member) => form.get()[member], form.field, form);
+        const array = memo(new Map<string, RootHandle>(), (key) => keepErrors(form.field(key), form));
+        const { rows, track } = createItemRows(fields, (member) => form.get()[member], array, form);
         track(form.get().values);
         form.beforeWrite(({ values }) => { track(values); });
         form.subscribe(forgetCells);
         // `FormRows` allows only the names of `each` fields.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        return { ...instance, form: { ...form, rows: rows as unknown as FormRows<F> } };
+        return { ...instance, form: { ...form, field: (key: string) => (rows(key) ? array : form.field)(key), rows: rows as unknown as FormRows<F> } };
       },
     };
   };

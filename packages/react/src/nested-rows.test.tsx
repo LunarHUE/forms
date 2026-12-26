@@ -45,7 +45,7 @@ beforeEach(() => {
 
 function TagInput({ rows, row, sku }: { readonly rows: KeyedRows<Tag>; readonly row: Row; readonly sku: string }) {
   const label = rows.field(row, "label");
-  const { value, dirty, touched } = useFieldState(label);
+  const { value, dirty, touched, errors } = useFieldState(label);
   const { value: id } = useFieldState(rows.field(row, "id"));
   useCommits(commits, `${sku} ${id}`);
   return (
@@ -53,6 +53,7 @@ function TagInput({ rows, row, sku }: { readonly rows: KeyedRows<Tag>; readonly 
       ref={useTextRef(label)}
       aria-label={`${sku} ${id}`}
       data-flags={`${dirty ? "dirty" : ""} ${touched ? "touched" : ""}`.trim()}
+      data-errors={errors.map(({ message }) => message).join()}
       value={value}
       onChange={(event) => label.setValue(event.target.value)}
       onBlur={() => label.setTouched()}
@@ -79,6 +80,7 @@ function Order() {
 const input = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
 const shown = () => screen.queryAllByRole<HTMLInputElement>("textbox").map((element) => `${element.getAttribute("aria-label")}: ${element.value}`);
 const flags = () => screen.queryAllByRole("textbox").map((element) => `${element.getAttribute("aria-label")}: ${element.dataset["flags"]}`);
+const errors = () => screen.queryAllByRole("textbox").map((element) => `${element.getAttribute("aria-label")}: ${element.dataset["errors"]}`);
 
 function mounted() {
   if (!form) throw new Error("No form is mounted.");
@@ -138,6 +140,31 @@ it("shows dirty and touched on the edited input alone, through moves, a removal 
   expect(flags()).toEqual(["ink red: ", "pen red: touched"]);
   act(() => made.reset());
   expect(flags()).toEqual(["pen red: ", "pen blue: ", "ink red: "]);
+});
+
+it("shows an error on its input alone, through moves of both rows, until that input is edited", () => {
+  render(<Order />);
+  const { form: made, rows, pen, ink, inner, red, blue } = mounted();
+  commits.clear();
+  act(() => inner.field(red, "label").setErrors({ message: "Taken" }));
+  expect(Object.fromEntries(commits)).toEqual({ "pen red": 1 });
+  act(() => rows.move(pen, 1));
+  act(() => inner.move(red, 1));
+  expect(errors()).toEqual(["ink red: ", "pen blue: ", "pen red: Taken"]);
+  fireEvent.change(input("pen blue"), { target: { value: "navy" } });
+  fireEvent.change(input("ink red"), { target: { value: "crimson" } });
+  expect(errors()).toEqual(["ink red: ", "pen blue: ", "pen red: Taken"]);
+  fireEvent.change(input("pen red"), { target: { value: "crimson" } });
+  expect(errors()).toEqual(["ink red: ", "pen blue: ", "pen red: "]);
+  act(() => {
+    inner.field(blue, "label").setErrors({ message: "Short" });
+    inner.field(red, "label").setErrors({ message: "Taken" });
+  });
+  act(() => inner.remove(blue));
+  act(() => rows.remove(ink));
+  expect(errors()).toEqual(["pen red: Taken"]);
+  act(() => made.reset());
+  expect(errors()).toEqual(["pen red: ", "pen blue: ", "ink red: "]);
 });
 
 it("removes a parent with its inner rows, ignores late writes and goes back on a reset", () => {

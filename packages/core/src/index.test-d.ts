@@ -16,7 +16,9 @@ import {
   type ExtendedDefine,
   type Field,
   type FieldsDefine,
+  type FormError,
   type InputOf,
+  type Many,
   type OutputOf,
   type PlatformAbortSignal,
   type PropsOf,
@@ -192,8 +194,11 @@ describe("withRows", () => {
       const { rows } = team["~mount"]({ title: "Lab" }).form;
       expectTypeOf(rows("members")).toEqualTypeOf<KeyedRows<{ id: string; age: number }>>();
       expectTypeOf(rows("members").field(row, "age")).toEqualTypeOf<RowFieldHandle<number>>();
-      expectTypeOf(rows("members").field(row, "age").get()).toEqualTypeOf<{ readonly value: number; readonly dirty: boolean; readonly touched: boolean }>();
+      expectTypeOf(rows("members").field(row, "age").get()).toEqualTypeOf<{ readonly value: number; readonly dirty: boolean; readonly touched: boolean; readonly errors: readonly FormError[] }>();
       expectTypeOf(rows("members").field(row, "age").setTouched).toEqualTypeOf<(this: void, touched?: boolean) => void>();
+      expectTypeOf(rows("members").field(row, "age").setErrors).toEqualTypeOf<(this: void, errors: Many<FormError>) => void>();
+      // @ts-expect-error an error has a message
+      rows("members").field(row, "age").setErrors("Taken");
       // @ts-expect-error title has no rows
       rows("title");
       // @ts-expect-error a row has no email

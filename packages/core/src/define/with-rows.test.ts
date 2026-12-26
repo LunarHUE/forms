@@ -178,9 +178,9 @@ describe("a row field's dirty and touched", () => {
     const [name, id, other] = [rows.field(at(0), "name"), rows.field(at(0), "id"), rows.field(at(1), "name")];
     const before = [id.get(), other.get()];
     name.setValue("Edith");
-    expect(name.get()).toEqual({ value: "Edith", dirty: true, touched: false });
+    expect(name.get()).toEqual({ value: "Edith", dirty: true, touched: false, errors: [] });
     name.setTouched();
-    expect(name.get()).toEqual({ value: "Edith", dirty: true, touched: true });
+    expect(name.get()).toEqual({ value: "Edith", dirty: true, touched: true, errors: [] });
     expect([id.get() === before[0], other.get() === before[1]]).toEqual([true, true]);
     expect(form.field("members").get()).toMatchObject({ dirty: true, touched: false });
     name.setValue("Ada");
@@ -203,8 +203,8 @@ describe("a row field's dirty and touched", () => {
     rows.move(first, 0);
     form.field("members").setValue([grace, { ...ada, name: "Lovelace" }]);
     expect([name.get(), other.get()]).toEqual([
-      { value: "Lovelace", dirty: true, touched: true },
-      { value: "Grace", dirty: false, touched: false },
+      { value: "Lovelace", dirty: true, touched: true, errors: [] },
+      { value: "Grace", dirty: false, touched: false, errors: [] },
     ]);
     name.setValue("Ada");
     expect(name.get().dirty).toBe(false);
@@ -223,7 +223,7 @@ describe("a row field's dirty and touched", () => {
     expect(flagsOf(other)).toEqual(clean);
     // The same key, but another row.
     rows.insert(0, ada);
-    expect(rows.field(at(0), "name").get()).toEqual({ value: "Ada", dirty: true, touched: false });
+    expect(rows.field(at(0), "name").get()).toEqual({ value: "Ada", dirty: true, touched: false, errors: [] });
   });
 
   it("are forgotten with a removed row, also when its array comes back", () => {
@@ -398,11 +398,11 @@ describe("a row field's dirty and touched", () => {
     expect([flagsOf(name), flagsOf(other)]).toEqual([clean, clean]);
     // The new values are the new baseline.
     form.reset({ values: { title: "", members: [grace, { ...ada, name: "Edith" }] } });
-    expect(name.get()).toEqual({ value: "Edith", dirty: false, touched: false });
+    expect(name.get()).toEqual({ value: "Edith", dirty: false, touched: false, errors: [] });
     name.setValue("Ada");
     expect(name.get().dirty).toBe(true);
     form.reset({ to: "initial" });
-    expect(name.get()).toEqual({ value: "Ada", dirty: false, touched: false });
+    expect(name.get()).toEqual({ value: "Ada", dirty: false, touched: false, errors: [] });
   });
 
   it("go back with a run that throws, and wake the field once for a run that sets both", () => {
@@ -439,6 +439,162 @@ describe("a row field's dirty and touched", () => {
   });
 });
 
+describe("a row field's errors", () => {
+  const taken = { message: "Taken" };
+  const at0 = (index: number, name = "name") => ({ ...taken, path: ["members", index, name] });
+
+  it("are kept with the array's as copies that say where the field is, and leave its siblings alone", () => {
+    const { form, rows, at } = mount(team);
+    const [name, id, other] = [rows.field(at(0), "name"), rows.field(at(0), "id"), rows.field(at(1), "name")];
+    const before = [id.get(), other.get()];
+    const listener = vi.fn<() => void>();
+    name.subscribe(listener);
+    name.setErrors(taken);
+    expect([name.get().errors, listener.mock.calls.length]).toEqual([[at0(0)], 1]);
+    expect(taken).toEqual({ message: "Taken" });
+    expect([id.get() === before[0], other.get() === before[1]]).toEqual([true, true]);
+    expect(form.get().errors).toEqual({ members: [at0(0)] });
+    other.setErrors([taken, { message: "Short" }]);
+    name.setErrors({ message: "Long" });
+    expect([name.get().errors.map(({ message }) => message), other.get().errors.map(({ message }) => message)]).toEqual([["Long"], ["Taken", "Short"]]);
+    const state = form.get();
+    name.setErrors([{ message: "Long" }]);
+    expect(name.get().errors).toHaveLength(1);
+    other.setErrors([]);
+    name.setErrors([]);
+    expect([form.get().errors, state.errors.members?.length]).toEqual([{}, 3]);
+    const clean = form.get();
+    name.setErrors([]);
+    expect(form.get()).toBe(clean);
+  });
+
+  it("follow the row through moves and new arrays, and never go to the row in its place", () => {
+    const { form, rows, at } = mount(team);
+    const [first, second] = [at(0), at(1)];
+    const [name, other] = [rows.field(first, "name"), rows.field(second, "name")];
+    name.setErrors(taken);
+    const seen: unknown[] = [];
+    form.subscribe(({ values, errors }) => { seen.push([values.members.map(({ id }) => id).join(), errors.members]); });
+    rows.move(first, 1);
+    rows.insert(0, { id: "h", name: "Hopper" });
+    // One commit each, with the rows and the indexes of the same moment.
+    expect(seen).toEqual([["g,a", [at0(1)]], ["h,g,a", [at0(2)]]]);
+    expect([name.get().errors, other.get().errors]).toEqual([[at0(2)], []]);
+    form.field("members").setValue([{ ...ada }, grace]);
+    expect([name.get().errors, other.get().errors]).toEqual([[at0(0)], []]);
+    form.field("members").setValue([grace, ada]);
+    expect([name.get().errors, other.get().errors]).toEqual([[at0(1)], []]);
+  });
+
+  it("go away with an edit of the field, and stay through one of a sibling", () => {
+    const { form, rows, at } = mount(team);
+    const [name, id, other] = [rows.field(at(0), "name"), rows.field(at(0), "id"), rows.field(at(1), "name")];
+    form.field("members").setErrors({ message: "Too few" });
+    name.setErrors(taken);
+    id.setErrors(taken);
+    expect(form.field("members").get().errors).toEqual([{ message: "Too few" }, at0(0), at0(0, "id")]);
+    const state = name.get();
+    other.setValue("Hopper");
+    // The array changed, so its own error is gone.
+    expect(form.field("members").get().errors).toEqual([at0(0), at0(0, "id")]);
+    expect(name.get()).toBe(state);
+    name.setValue("Ada");
+    expect(name.get()).toBe(state);
+    name.setValue("Edith");
+    expect([name.get().errors, id.get().errors]).toEqual([[], [at0(0, "id")]]);
+    rows.set(at(0), { id: "a", name: "Lovelace" });
+    expect(id.get().errors).toEqual([at0(0, "id")]);
+    form.field("title").setValue("Office");
+    expect(id.get().errors).toEqual([at0(0, "id")]);
+  });
+
+  it("stay through a write that isn't an edit, unless the row is gone", () => {
+    const { form, rows, at } = mount(team);
+    const [name, other] = [rows.field(at(0), "name"), rows.field(at(1), "name")];
+    form.field("members").setErrors({ message: "Too few" });
+    name.setErrors(taken);
+    other.setErrors(taken);
+    form.field("members").setValue([{ id: "h", name: "Hopper" }, { ...ada, name: "Edith" }], { edited: false });
+    expect(form.get().errors.members).toEqual([{ message: "Too few" }, at0(1)]);
+    expect(name.get()).toEqual({ value: "Edith", dirty: true, touched: false, errors: [at0(1)] });
+  });
+
+  it("go away with a removed row, and don't come back with it", () => {
+    const { form, rows, at } = mount(team);
+    const [first, second] = [at(0), at(1)];
+    const [name, other] = [rows.field(first, "name"), rows.field(second, "name")];
+    const { items } = rows.get();
+    name.setErrors(taken);
+    other.setErrors({ message: "Short" });
+    const last = name.get();
+    rows.remove(first);
+    expect(form.get().errors.members).toEqual([{ message: "Short", path: ["members", 0, "name"] }]);
+    const left = form.get();
+    name.setErrors({ message: "Late" });
+    expect([form.get() === left, name.get() === last]).toEqual([true, true]);
+    form.field("members").setValue(items);
+    expect([at(0) === first, name.get().errors, other.get().errors.length]).toEqual([true, [], 1]);
+    rows.remove(first);
+    rows.insert(0, ada);
+    expect(rows.field(at(0), "name").get().errors).toEqual([]);
+  });
+
+  it("are cleared by a reset, which wakes the field, and stay through a refused one", () => {
+    const { form, rows, at } = mount(team);
+    const first = at(0);
+    const name = rows.field(first, "name");
+    const listener = vi.fn<() => void>();
+    name.setErrors(taken);
+    name.subscribe(listener);
+    expect(() => form.reset({ values: { title: "", members: [ada, ada] } })).toThrow("Two rows have the key");
+    expect(() => rows.insert(0, ada)).toThrow("Two rows have the key");
+    expect([name.get().errors, listener.mock.calls.length]).toEqual([[at0(0)], 0]);
+    form.reset();
+    expect([name.get().errors, form.get().errors, listener.mock.calls.length]).toEqual([[], {}, 1]);
+    name.setErrors(taken);
+    form.reset({ values: { title: "", members: [grace, ada] } });
+    expect([at(1) === first, name.get().errors]).toEqual([true, []]);
+  });
+
+  it("go back with a run that throws, and leave captured snapshots as they were", () => {
+    const { form, rows, at } = mount(team);
+    const [first, second] = [at(0), at(1)];
+    const [name, other] = [rows.field(first, "name"), rows.field(second, "name")];
+    name.setErrors(taken);
+    const captured = form.get();
+    const json = JSON.stringify(captured);
+    const listener = vi.fn<() => void>();
+    form.subscribe(listener);
+    expect(() =>
+      form.run(() => {
+        rows.move(first, 1);
+        expect(name.get().errors).toEqual([at0(1)]);
+        expect(() => form.run(() => { rows.remove(first); throw new Error("inner"); })).toThrow("inner");
+        expect(name.get().errors).toEqual([at0(1)]);
+        name.setErrors([]);
+        other.setErrors(taken);
+        throw new Error("undo");
+      }),
+    ).toThrow("undo");
+    expect([form.get() === captured, name.get().errors, other.get().errors, listener.mock.calls.length]).toEqual([true, [at0(0)], [], 0]);
+    rows.move(first, 1);
+    name.setErrors({ message: "Other" });
+    rows.remove(first);
+    expect([JSON.stringify(captured), Object.keys(form.get())]).toEqual([json, Object.keys(captured)]);
+  });
+
+  it("stay with an edited row without a key function", () => {
+    const events = each({ on: field(""), note: field("") });
+    const form = defineRows({ fields: { events }, defaultValues: { events: [{ on: "x", note: "" }, { on: "x", note: "" }] } })["~mount"]().form;
+    const rows = form.rows("events");
+    const [first, second] = [rowAt(rows, 0), rowAt(rows, 1)];
+    rows.field(first, "on").setErrors(taken);
+    rows.field(first, "note").setValue("edited");
+    rows.move(first, 1);
+    expect([rows.field(first, "on").get().errors, rows.field(second, "on").get().errors]).toEqual([[{ ...taken, path: ["events", 1, "on"] }], []]);
+  });
+});
+
 const note = (id: string) => ({ id, text: id.toUpperCase() });
 const task = (id: string, ...ids: string[]) => ({ id, notes: ids.map(note) });
 const idsOf = (rows: Pick<KeyedRows<{ id: string }>, "get">) => rows.get().items.map(({ id }) => id);
@@ -448,6 +604,8 @@ function rowAt(rows: Pick<KeyedRows<unknown>, "get">, index: number) {
   if (!row) throw new Error(`No row ${index}.`);
   return row;
 }
+
+const textPath = (project: number, index: number, at: number) => ["projects", project, "tasks", index, "notes", at, "text"];
 
 describe("rows inside a row", () => {
   const notes = each({ id: field(""), text: field("") }, { keyOf: ({ id }) => id });
@@ -605,7 +763,7 @@ describe("rows inside a row", () => {
     inner.move(n1, 1);
     list.move(w1, 1);
     rows.move(first, 1);
-    expect(text.get()).toEqual({ value: "Edited", dirty: true, touched: true });
+    expect(text.get()).toEqual({ value: "Edited", dirty: true, touched: true, errors: [] });
     expect([twin.get(), inner.field(rowAt(inner, 0), "text").get(), inner.field(n1, "id").get()].map((state, index) => state === before[index])).toEqual([true, true, true]);
     // The fields around it are dirty as any changed value, and not touched.
     expect(list.field(w1, "notes").get()).toMatchObject({ dirty: true, touched: false });
@@ -623,10 +781,57 @@ describe("rows inside a row", () => {
     form.reset({ values: { projects: [app] } });
     expect(text.get()).toBe(last);
     form.reset({ to: "initial" });
-    expect([rowAt(rows, 0) === first, text.get()]).toEqual([true, { value: "N1", dirty: false, touched: false }]);
+    expect([rowAt(rows, 0) === first, text.get()]).toEqual([true, { value: "N1", dirty: false, touched: false, errors: [] }]);
 
     expect(() => form.run(() => { text.setTouched(); inner.remove(n1); throw new Error("undo"); })).toThrow("undo");
-    expect(text.get()).toEqual({ value: "N1", dirty: false, touched: false });
+    expect(text.get()).toEqual({ value: "N1", dirty: false, touched: false, errors: [] });
+  });
+
+  it("have errors that follow both rows and never go to another parent", () => {
+    const { form, rows, first, second, tasks: list } = mountPlan();
+    const taken = { message: "Taken" };
+    const w1 = rowAt(list, 0);
+    const inner = list.rows(w1, "notes");
+    const n1 = rowAt(inner, 0);
+    const text = inner.field(n1, "text");
+    // The same keys and row ids in another parent.
+    const others = rows.rows(second, "tasks");
+    const same = others.rows(rowAt(others, 0), "notes");
+    const twin = same.field(rowAt(same, 0), "text");
+    const clean = twin.get();
+    text.setErrors(taken);
+    expect(text.get().errors).toEqual([{ ...taken, path: textPath(0, 0, 0) }]);
+    // Only the top-level field has those of every field in it.
+    expect([form.field("projects").get().errors, list.field(w1, "notes").get().errors, list.field(w1, "id").get().errors]).toEqual([text.get().errors, [], []]);
+    inner.move(n1, 1);
+    list.move(w1, 1);
+    rows.move(first, 1);
+    expect([text.get().errors, twin.get() === clean]).toEqual([[{ ...taken, path: textPath(1, 1, 1) }], true]);
+    twin.setErrors({ message: "Short" });
+    // Neither edit is of the field itself.
+    twin.setValue("Edited");
+    inner.field(n1, "id").setValue("n9");
+    expect(form.get().errors).toEqual({ projects: [{ ...taken, path: textPath(1, 1, 1) }] });
+    rows.field(first, "name").setValue("Site");
+    expect(() => form.run(() => { list.remove(w1); expect(form.get().errors).toEqual({}); throw new Error("undo"); })).toThrow("undo");
+    expect(text.get().errors).toHaveLength(1);
+
+    const last = text.get();
+    rows.remove(first);
+    text.setErrors({ message: "Late" });
+    expect([form.get().errors, text.get() === last, twin.get().errors]).toEqual([{}, true, []]);
+    form.reset();
+    expect(text.get().errors).toEqual([]);
+
+    text.setErrors(taken);
+    list.field(w1, "notes").setErrors({ message: "Too many" });
+    expect(form.get().errors.projects).toEqual([
+      { ...taken, path: textPath(0, 0, 0) },
+      { message: "Too many", path: ["projects", 0, "tasks", 0, "notes"] },
+    ]);
+    // The edit changes the array of notes too.
+    text.setValue("Edited");
+    expect(form.get().errors).toEqual({});
   });
 
   it("stay by index without a key function", () => {

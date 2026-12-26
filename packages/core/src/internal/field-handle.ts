@@ -1,8 +1,8 @@
 import type { FormError } from "../errors.js";
 import type { HandleBase, NamedFieldHandle, WriteOptions } from "../handle.js";
 import type { DeepReadonly } from "../value.js";
-import { own, sameAt, sameEntries } from "./equality.js";
-import { type Cell, type FormKey, type FormState, listAt } from "./form-state.js";
+import { own } from "./equality.js";
+import { type Cell, type FormKey, type FormState, listAt, sameFieldIn, sameState } from "./form-state.js";
 import { memo } from "./memo.js";
 import { errorList, written } from "./write.js";
 
@@ -43,8 +43,7 @@ export type FieldHandles<V, E = FormError> = <K extends FormKey<V>>(key: K) => S
 
 type Loose = FieldState<unknown, unknown>;
 
-const sameField = (a: Loose, b: Loose): boolean =>
-  Object.is(a.value, b.value) && a.dirty === b.dirty && a.touched === b.touched && sameEntries(a.errors, b.errors);
+const compared = ["values", "dirty", "touched"] as const;
 
 /**
  * Makes the handles of one form, each on first access. Call it once per form,
@@ -68,14 +67,6 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
     errors: listAt(errors, key),
   });
 
-  // Runs for every field listener on every commit, so it makes no objects and
-  // skips the records the commit left alone.
-  const unchanged = (now: typeof committed, previous: typeof committed, key: string): boolean =>
-    sameAt(now.values, previous.values, key) &&
-    sameAt(now.dirty, previous.dirty, key) &&
-    sameAt(now.touched, previous.touched, key) &&
-    (sameAt(now.errors, previous.errors, key) || sameEntries(listAt(now.errors, key), listAt(previous.errors, key)));
-
   const make = (key: string) => {
     // The last states handed out. Reads inside `run` go in `draft`, so that a
     // rollback finds the committed one untouched. Both are only for identity.
@@ -83,7 +74,7 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
     let draft: Loose | undefined;
     let initial: Loose | undefined;
 
-    const known = (next: Loose): Loose => [settled, draft, initial].find((old) => old && sameField(old, next)) ?? next;
+    const known = (next: Loose): Loose => [settled, draft, initial].find((old) => old && sameState(old, next)) ?? next;
 
     const get = (): Loose => {
       const now = state.get();
@@ -101,7 +92,7 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
       "~initial": () => (initial ??= known(read(started, key))),
       subscribe: (listener: () => void) =>
         state.subscribe((now, previous) => {
-          if (!unchanged(now, previous, key)) listener();
+          if (!sameFieldIn(now, previous, key, compared)) listener();
         }),
       setValue(value: unknown, options?: WriteOptions & { readonly replace?: boolean }) {
         state.setValue(key, written(own(state.get().values, key), value, options), options);

@@ -1,5 +1,5 @@
 import type { FormError } from "../errors.js";
-import { featurePlanOf, type FeaturePlan, type NoFeatures } from "../features/plan.js";
+import { featurePlanOf, type FeaturePlan, installPlan, type NoFeatures, type OnCleanup } from "../features/plan.js";
 import { equalValues } from "../internal/equality.js";
 import { createFieldHandles, type FieldHandles } from "../internal/field-handle.js";
 import { createFormState, type FormState } from "../internal/form-state.js";
@@ -7,11 +7,11 @@ import { type ResetHook, resetHooks } from "../internal/reset-hooks.js";
 import { saveHooks } from "../internal/save-hooks.js";
 import { createTransactionState, type TransactionState } from "../internal/transaction.js";
 import type { FormResetOptions } from "../store.js";
-import type { Settlement, Snapshot, SubmissionEngine, SubmissionEngineFor } from "../submission/engine.js";
+import type { Settlement, Snapshot, SubmissionEngine, SubmissionEngineFor, SubmissionHooks } from "../submission/engine.js";
 import type { PlatformAbortSignal } from "../value.js";
 import type { Definition, ResolveArgs, ResolvedDefinition } from "./definition.js";
 import type { ConfigOption } from "./extension.js";
-import { mount, type Mounted } from "./mount.js";
+import { type Mounted, mountInstance } from "./mount.js";
 import type { SubmissionDefinition, SubmissionWiring } from "./with-submission.js";
 
 /**
@@ -162,13 +162,95 @@ export type LooseFeatures = (plan: never, form: never, update: never) => Feature
 interface MountHeadlessOptions<V extends object, Output, Props, Result, Form extends object>
   extends Pick<FormSource<V, Output, Props, Result>, "engine" | "wrapState"> {
   readonly definition: { readonly resolve: (...props: ResolveArgs<Props>) => ResolvedDefinition<V, Output, Props, Result, never> };
-  readonly validate?: ValidateForm<V, Output, true> | undefined;
+  /** Checks what is about to be submitted. `checkWith` makes it from a `validate` option. */
+  readonly check?: ReturnType<typeof checkWith<V, Output>>;
+  /** Makes the form that the caller gets from the plain one, with the form's `update`. */
+  readonly finish: (form: LooseForm<V, Result>, onCleanup: OnCleanup, update: FormState<V>["update"]) => Form;
   /**
-   * Makes the form that features are installed on from the plain one. Its
-   * `dispose` runs once, after the features' cleanups.
+   * Connects what a definition and features can hook into. Only `connectSteps`
+   * does. A form that can have neither leaves it out, and so doesn't ship it.
    */
-  readonly extend: (form: LooseForm<V, Result>) => { readonly form: Form; dispose?(this: void): void };
-  readonly features?: LooseFeatures | undefined;
+  readonly connect?: typeof connectSteps | undefined;
+}
+
+/** The `check` of a form that can have a `validate` option. */
+export const checkWith = <V extends object, Output>(validate: ValidateForm<V, Output, true> | undefined) =>
+  validate &&
+  ((state: Pick<FormState<V>, "get" | "update">, run: FormState<V>["run"], context: ValidateContext<V>) =>
+    validate(
+      {
+        get: state.get,
+        run,
+        update: (change) => {
+          if (!context.signal.aborted) state.update(change);
+        },
+      },
+      context,
+    ));
+
+/**
+ * The `finish` of a form that can have `features`. `extend` makes the form that they
+ * are installed on. Its `dispose` runs once, after the features' cleanups.
+ */
+export const finishWith =
+  <V extends object, Result, Form extends object>(
+    features: LooseFeatures | undefined,
+    extend: (form: LooseForm<V, Result>) => { readonly form: Form; dispose?(this: void): void },
+  ): MountHeadlessOptions<V, unknown, unknown, Result, Form>["finish"] =>
+  (plain, onCleanup, update) => {
+    const { form, dispose } = extend(plain);
+    // First, since the cleanups run in reverse.
+    if (dispose) onCleanup(dispose);
+    // The overloads typed the option for the form that `extend` returns.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const add = features as ((plan: FeaturePlan<Form, NoFeatures>, form: Form, write: typeof update) => FeaturePlan<Form, object>) | undefined;
+    const plan = featurePlanOf(form);
+    return installPlan(add ? add(plan, form, update) : plan, form, onCleanup);
+  };
+
+/** What `connectSteps` adds to one form. */
+interface Connected<V extends object, Result> extends Partial<Pick<SubmissionWiring<V, unknown, unknown[]>, "intent">> {
+  readonly state: FormState<V>;
+  readonly hooks: Pick<SubmissionHooks<V, unknown, unknown, never, Result, void>, "publish" | "quiet"> & { readonly sending: (input: V) => void };
+  /** Called inside a reset's transaction. */
+  readonly resetting: () => ReturnType<ResetHook> | undefined;
+}
+
+/** Connects a submission step of the definition, and the hooks that features set for the form. */
+export function connectSteps<V extends object, Result>(
+  { "~submission": wiring }: Partial<Wired<V>>,
+  given: FormState<V>,
+  status: TransactionState<SubmitStatus<Result, unknown>>,
+  show: (next: SubmitStatus<Result, unknown> | Settlement<unknown, Result>) => void,
+): Connected<V, Result> {
+  const state = wiring ? wiring.track(given) : given;
+  // What the running or last `onSubmit` got.
+  let sent: V;
+  const settled = (next: { readonly status: string }) => {
+    if (next.status === "succeeded") saveHooks.get(state.get)?.(sent);
+  };
+  // One transaction, so a listener that the hook wakes sees the new status, and one that submits then isn't overwritten.
+  const publish = (next: Parameters<typeof show>[0]) => {
+    status.run(() => {
+      show(next);
+      settled(next);
+    });
+  };
+  const wired = wiring?.hooks(wiring.place, state, status, publish);
+  return {
+    state,
+    ...(wiring && { intent: wiring.intent }),
+    resetting: () => resetHooks.get(state.get)?.(),
+    hooks: {
+      sending: (input) => { sent = input; },
+      publish,
+      ...wired,
+      quiet(next) {
+        settled(next);
+        wired?.quiet(next);
+      },
+    },
+  };
 }
 
 const idle = { status: "idle" } as const;
@@ -247,54 +329,37 @@ export function mountForm<V extends object, Output, Props, Result, Features exte
   ...props: ResolveArgs<Props>
 ): Featured<MountedForm<V, Result>, Features>;
 export function mountForm<V extends object, Output, Props, Result>(
-  options: Omit<MountHeadlessOptions<V, Output, Props, Result, LooseForm<V, Result>>, "extend">,
+  { features, validate, ...options }: Omit<MountHeadlessOptions<V, Output, Props, Result, never>, "finish" | "connect" | "check"> & {
+    readonly validate?: ValidateForm<V, Output, true> | undefined;
+    readonly features?: LooseFeatures | undefined;
+  },
   ...props: ResolveArgs<Props>
 ): MountedForm<V, Result, FormError, unknown, unknown[]> {
-  return mountHeadless({ ...options, extend: (form) => ({ form }) }, ...props);
+  return mountHeadless(
+    { ...options, check: checkWith(validate), connect: connectSteps, finish: finishWith(features, (form: LooseForm<V, Result>) => ({ form })) },
+    ...props,
+  );
 }
 
-/** Makes the form of `mountForm`, or with `extend` that of another mount function. */
+/** Makes the form of `mountForm`, or with another `finish` that of another mount function. */
 export function mountHeadless<V extends object, Output, Props, Result, Form extends object>(
-  { definition, engine, validate, wrapState, extend, features }: MountHeadlessOptions<V, Output, Props, Result, Form>,
+  { definition, engine, check, wrapState, connect, finish }: MountHeadlessOptions<V, Output, Props, Result, Form>,
   ...props: ResolveArgs<Props>
 ): { readonly form: Form; dispose(this: void): void } {
   type Status = SubmitStatus<Awaited<Result>, unknown>;
-  let release: (() => void) | undefined;
-  let update: FormState<V>["update"];
-  const { form, dispose } = mount(
+  const { form, dispose } = mountInstance(
     {
-      // `mount` adds `intent` and `reject` to the handler's context when the hooks have `place`.
+      // `mountInstance` adds `intent` and `reject` to the handler's context when the hooks have `place`.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
       definition: definition as FormSource<V, Output, Props, Result>["definition"],
       engine,
-      features: (made: Form, onCleanup): FeaturePlan<Form, object> => {
-        // First, since the cleanups run in reverse.
-        if (release) onCleanup(release);
-        // The overloads typed the option for the form that `extend` returns.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        const add = features as ((plan: FeaturePlan<Form, NoFeatures>, form: Form, write: typeof update) => FeaturePlan<Form, object>) | undefined;
-        const plan = featurePlanOf(made);
-        return add ? add(plan, made, update) : plan;
-      },
       createStore: (resolved: ResolvedDefinition<V, Output, Props, Result> & Partial<Wired<V>>) => {
-        const { defaultValues, "~submission": wiring } = resolved;
-        const created = createFormState(defaultValues, equalValues);
+        const created = createFormState(resolved.defaultValues, equalValues);
         const wrapped = wrapState?.(created) ?? created;
-        const state = wiring ? wiring.track(wrapped) : wrapped;
         const status = createTransactionState<Status>(idle);
-        // What the running or last `onSubmit` got.
-        let sent: V;
-        const settled = (next: Status) => {
-          if (next.status === "succeeded") saveHooks.get(state.get)?.(sent);
-        };
-        // One transaction, so a listener that the hook wakes sees the new status, and one that submits then isn't overwritten.
-        const publish = (next: Status) => {
-          status.run(() => {
-            status.set(next.status === "cancelled" ? idle : next);
-            settled(next);
-          });
-        };
-        const wired = wiring?.hooks(wiring.place, state, status, publish);
+        const publish = (next: Status) => { status.set(next.status === "cancelled" ? idle : next); };
+        const connected = connect?.(resolved, wrapped, status, publish);
+        const state = connected?.state ?? wrapped;
         let depth = 0;
         const refuseInRun = (name: string) => {
           if (depth > 0) throw new Error(`Call ${name}() after run(), not inside it.`);
@@ -310,40 +375,24 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
             }
           });
         return {
-          store: { state, status, run, refuseInRun, wiring, field: createFieldHandles(state) },
+          store: { state, status, run, refuseInRun, connected, field: createFieldHandles(state) },
           hooks: {
             prepare: (signal, _intent: unknown) => {
               // `onSubmit` takes the form's own type, which is only readonly in snapshots.
               // Read before the checks, which may write to the form.
               // oxlint-disable-next-line typescript/no-unsafe-type-assertion
               const input = state.get().values as V;
-              const checked = validate
-                ? validate(
-                    {
-                      get: state.get,
-                      run,
-                      update: (change) => {
-                        if (!signal.aborted) state.update(change);
-                      },
-                    },
-                    { input, signal },
-                  )
-                : true;
+              const checked = check ? check(state, run, { input, signal }) : true;
               // The overloads allow true, or no `validate`, only when the output's type is the input's.
               // oxlint-disable-next-line typescript/no-unsafe-type-assertion
               return checked === true ? { input, output: input as unknown as Output } : checked;
             },
-            sending: (input: V) => { sent = input; },
             publish,
-            ...wired,
-            quiet: (next: Settlement<unknown, Awaited<Result>>) => {
-              settled(next);
-              wired?.quiet(next);
-            },
+            ...connected?.hooks,
           },
         };
       },
-      createForm: ({ state, status, run, refuseInRun, wiring, field }, submission) => {
+      createForm: ({ state, status, run, refuseInRun, connected, field }, submission, onCleanup) => {
         const plain: LooseForm<V, Result> = {
           field,
           get: state.get,
@@ -354,7 +403,7 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
           submit(...call) {
             refuseInRun("submit");
             // An ordinary form ignores what it is called with, such as a click event.
-            return submission.submit(wiring?.intent(...call));
+            return submission.submit(connected?.intent?.(...call));
           },
           reset(options) {
             refuseInRun("reset");
@@ -372,7 +421,7 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
                     // First, since it may throw. The submission is then still pending, and its status stays.
                     state.reset(options);
                     // Before `cancel`, whose abort listeners may already edit the form again.
-                    end = resetHooks.get(state.get)?.();
+                    end = connected?.resetting();
                     status.set(idle);
                     submission.cancel();
                   });
@@ -391,10 +440,7 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
             if (thrown) throw thrown.error;
           },
         };
-        update = state.update;
-        const extended = extend(plain);
-        release = extended.dispose;
-        return extended.form;
+        return finish(plain, onCleanup, state.update);
       },
     },
     ...props,

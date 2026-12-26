@@ -1,7 +1,10 @@
-import { equalValues, own, sameAt, sameEntries } from "../internal/equality.js";
-import { type Cell, cellsOf, type FormStateSnapshot } from "../internal/form-state.js";
+import type { FormError, Many } from "../errors.js";
+import type { WriteOptions } from "../handle.js";
+import { equalValues, own, sameEntries } from "../internal/equality.js";
+import { type Cell, cellsOf, type FormStateSnapshot, listAt, sameFieldIn, sameState } from "../internal/form-state.js";
 import { memo } from "../internal/memo.js";
 import type { TransactionState } from "../internal/transaction.js";
+import { errorList } from "../internal/write.js";
 import type { DeepReadonly } from "../value.js";
 import type { EachField } from "./each.js";
 import type { Fieldset, FieldsetInput } from "./fieldset.js";
@@ -14,6 +17,8 @@ export interface RowFieldState<T> {
   readonly dirty: boolean;
   /** The field's own flag, which leaves the array's alone. */
   readonly touched: boolean;
+  /** The errors `setErrors` put on this field. Empty when there are none. */
+  readonly errors: readonly FormError[];
 }
 
 /** One field of one row. It follows the row when the row moves. */
@@ -24,8 +29,8 @@ export interface RowFieldHandle<T> {
   /** Internal: the state the form started with, which the adapters hydrate with. The current one for a row added later. */
   readonly "~initial": (this: void) => RowFieldState<T>;
   /**
-   * Calls `listener` after each commit that changed the array, its baseline or
-   * this field's `touched`, so also when this state is the same. `get` then returns the
+   * Calls `listener` after each commit that changed the array, its baseline, its errors
+   * or this field's `touched`, so also when this state is the same. `get` then returns the
    * same object. Returns the function that unsubscribes.
    */
   subscribe(this: void, listener: () => void): () => void;
@@ -33,6 +38,13 @@ export interface RowFieldHandle<T> {
   readonly setValue: (this: void, value: T) => void;
   /** Sets `touched`, by default to true. A reset clears it. Does nothing when the row is gone. */
   readonly setTouched: (this: void, touched?: boolean) => void;
+  /**
+   * Replaces the errors this put on the field before. An empty list clears them. The form keeps them
+   * with the array's own errors, as copies with the field's current `path`, such as
+   * `["members", 0, "name"]`. They follow the row, and go away when it is removed or
+   * an edit changes this field. Does nothing when the row is gone.
+   */
+  readonly setErrors: (this: void, errors: Many<FormError>) => void;
 }
 
 /**
@@ -79,19 +91,38 @@ type Item = Readonly<Record<string, unknown>>;
 /** An item in the form's values or in its baseline. Undefined when that one doesn't have it. */
 type ItemIn = (this: void, member: "values" | "baseline") => Item | undefined;
 
-/** Where an array is written, which is a form's field or, for a nested array, a row's. */
-type ArrayHandle = Pick<RowFieldHandle<unknown>, "setValue" | "subscribe">;
+/** Property names and row indexes from the root of the form. */
+type ErrorPath = readonly (string | number)[];
 
-/** The form's field that the rows are in, at any depth. It takes what the internal handle does. */
-interface RootHandle extends ArrayHandle {
+/** Where an array is written, which is a form's field or, for a nested array, a row's. */
+interface ArrayHandle extends Pick<RowFieldHandle<unknown>, "setValue" | "subscribe"> {
+  readonly setValue: (this: void, value: unknown, options?: WriteOptions) => void;
+  /** Where the array is now. Only for one that is still in the form. */
+  readonly "~path": (this: void) => ErrorPath;
+}
+
+/** An error that `setErrors` of a row's field made. */
+interface PlacedError extends FormError {
+  readonly path: ErrorPath;
+}
+
+/** One field of one row, as in `Cell`. */
+type Place = (this: void) => { readonly item: Item; readonly value: unknown; readonly path: ErrorPath } | undefined;
+
+/** A form's field, which takes what the internal handle does. */
+interface FormField extends Omit<ArrayHandle, "~path"> {
   readonly key: string;
+  readonly setErrors: (this: void, errors: readonly FormError[]) => void;
   readonly get: (this: void) => { readonly touched: boolean };
   readonly setTouched: (this: void, touched: boolean, cells: readonly Cell[]) => void;
 }
 
+/** The form's field that the rows are in, at any depth. `keepErrors` makes it. */
+export type RootHandle = FormField & ArrayHandle;
+
 /** The form around the rows, with the internal parts that its public type leaves out. */
-export interface FormAround extends Pick<TransactionState<FormStateSnapshot<Item, unknown>>, "get" | "subscribe" | "beforeWrite"> {
-  readonly field: (this: void, key: string) => RootHandle;
+export interface FormAround extends Pick<TransactionState<FormStateSnapshot<Item, unknown>>, "get" | "run" | "subscribe" | "beforeWrite"> {
+  readonly field: (this: void, key: string) => FormField;
 }
 
 /** The rows of one array, with what only this module and `withRows` use. */
@@ -111,6 +142,48 @@ interface ItemRows {
    */
   readonly track: (this: void, item: Item) => void;
 }
+
+/** The row field of each error that is on one. It never changes, so it is still right after a rollback. */
+const places = new WeakMap<object, Place>();
+
+const placed = (error: FormError, place: Place): FormError => {
+  const copy = { ...error, path: place()?.path };
+  places.set(copy, place);
+  return copy;
+};
+
+// The record holds only lists of errors.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion
+const errorsAt = (form: FormAround, key: string) => listAt(form.get().errors, key) as readonly PlacedError[];
+
+/**
+ * Wraps the form's `each` field so that a write to it keeps the errors on fields of
+ * its rows, each with its new path. An edit clears those of the fields it
+ * changed, as for any field. A write that isn't one clears only those of removed rows.
+ */
+export const keepErrors = (field: FormField, form: FormAround): RootHandle => ({
+  ...field,
+  "~path": () => [field.key],
+  setValue(value, options) {
+    // One transaction, so nobody sees the new rows with the old paths.
+    form.run(() => {
+      const { values } = form.get();
+      // A form with rows has no validation of its own, so none of these is an issue.
+      const held = errorsAt(form, field.key).map((error) => [error, places.get(error)?.()] as const);
+      field.setValue(value, options);
+      const edited = options?.edited !== false;
+      if (form.get().values === values) return;
+      field.setErrors(
+        held.flatMap(([error, was]) => {
+          const place = places.get(error);
+          const now = place?.();
+          if (edited ? !now || !Object.is(now.value, was?.value) : place && !now) return [];
+          return !place || !now || sameEntries(now.path, error.path) ? error : placed(error, place);
+        }),
+      );
+    });
+  },
+});
 
 /**
  * Keeps the rows of every `each` field directly in `fields`. `field` returns
@@ -186,48 +259,61 @@ function createKeyedRows(
   const set = edit(rows.set);
 
   /** The handles of one row's fields and the rows inside it. */
-  const partsOf = memo(new WeakMap<Row, ItemRows & { readonly field: (name: string) => RowFieldHandle<unknown> }>(), (row) => {
+  const partsOf = memo(new WeakMap<Row, ItemRows & { readonly field: (name: string) => RowFieldHandle<unknown> & ArrayHandle }>(), (row) => {
     const item: ItemIn = (member) => itemOf(listIn(member), row);
     const started = itemOf(first, row);
 
-    const field = memo(new Map<string, RowFieldHandle<unknown>>(), (name) => {
+    const field = memo(new Map<string, RowFieldHandle<unknown> & ArrayHandle>(), (name) => {
       // One for each field, since the function is the field's identity.
       // oxlint-disable-next-line unicorn/consistent-function-scoping
-      const cell = () => item("values");
+      const cell: Place = () => {
+        const now = item("values");
+        return now && { item: now, value: now[name], path: path() };
+      };
+      const path = () => [...array["~path"](), get().rows.indexOf(row), name];
+      const errorsOf = (mine: boolean) => errorsAt(form, root.key).filter((error) => (places.get(error) === cell) === mine);
       const isTouched = (state = form.get()) => cellsOf(state).includes(cell);
-      const initial: RowFieldState<unknown> = { value: started?.[name], dirty: false, touched: false };
+      const initial: RowFieldState<unknown> = { value: started?.[name], dirty: false, touched: false, errors: [] };
       // The last state read. A row can be gone before a late component hydrates with it, so its first one counts.
       let state = initial;
       const read = () => {
         const now = cell();
         if (now) {
-          const value = now[name];
-          const next = { value, dirty: !equalValues(value, item("baseline")?.[name]), touched: isTouched() };
-          if (!sameEntries(next, state)) state = next;
+          const { value } = now;
+          const next = {
+            value,
+            dirty: !equalValues(value, item("baseline")?.[name]),
+            touched: isTouched(),
+            errors: errorsOf(true),
+          };
+          if (!sameState(next, state)) state = next;
         }
         return state;
       };
       return {
         key: name,
+        "~path": path,
         get: read,
         "~initial": () => (started ? initial : read()),
         subscribe: (listener) =>
           form.subscribe((now, previous) => {
             if (
-              !sameAt(now.values, previous.values, root.key) ||
-              !sameAt(now.baseline, previous.baseline, root.key) ||
+              !sameFieldIn(now, previous, root.key, ["values", "baseline"]) ||
               isTouched(now) !== isTouched(previous)
             )
               listener();
           }),
         setValue(value) {
           const now = cell();
-          if (now && !Object.is(now[name], value)) set(row, { ...now, [name]: value });
+          if (now && !Object.is(now.value, value)) set(row, { ...now.item, [name]: value });
         },
         setTouched(on = true) {
           const cells = cellsOf(form.get());
           // The array keeps its own flag.
           if (cell() && isTouched() !== on) root.setTouched(root.get().touched, on ? [...cells, cell] : cells.filter((other) => other !== cell));
+        },
+        setErrors(errors) {
+          if (cell()) root.setErrors([...errorsOf(false), ...errorList(errors).map((error) => placed(error, cell))]);
         },
       };
     });
