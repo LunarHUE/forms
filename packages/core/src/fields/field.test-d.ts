@@ -5,6 +5,8 @@ type Role = "admin" | "user";
 
 const required = (value: string) => (value ? undefined : { message: "Required" });
 const limit = (max: number) => <F extends Field<string>>(target: F) => ({ ...target, maxLength: max });
+const needsDefault = (target: DefaultField<string, string>) => target;
+const needsLimit = (target: Field<string> & { maxLength: number }) => target;
 declare const role: Role;
 /** A field as a schema adapter could type it: edited as a string, submitted as a date. */
 declare const date: DefaultField<string, Date>;
@@ -59,8 +61,6 @@ describe("steps", () => {
 });
 
 it("refuses what doesn't fit", () => {
-  const needsDefault = (target: DefaultField<string, string>) => target;
-  const needsLimit = (target: Field<string> & { maxLength: number }) => target;
   // @ts-expect-error The starting field has no default.
   field(needsDefault);
   // @ts-expect-error No earlier step supplied maxLength.
