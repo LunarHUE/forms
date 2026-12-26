@@ -10,7 +10,7 @@ export function sameEntries(a: object, b: object, same: (a: unknown, b: unknown)
   return keys.length === Object.keys(b).length && keys.every((key) => hasOwn(b, key) && same(Reflect.get(a, key), Reflect.get(b, key)));
 }
 
-const isPlainObject = (value: object): boolean => {
+export const isPlainObject = (value: object): boolean => {
   const proto: unknown = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
 };
