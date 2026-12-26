@@ -57,13 +57,15 @@ jobs:
         name: Record core runtime distributions
         shell: bash
         run: node benchmarks/runtime/run.mjs | tee -a "$GITHUB_STEP_SUMMARY"
-      # check:package, check:consumer-types and size read the build output.
+      # The steps from here to size read the build output.
       - if: steps.setup.outputs.docs-only != 'true'
         run: bun run check:package
       - if: steps.setup.outputs.docs-only != 'true'
         run: bun run check:consumer-types
       - if: steps.setup.outputs.docs-only != 'true'
         run: node packages/core/test/consumer.mjs
+      - if: steps.setup.outputs.docs-only != 'true'
+        run: bun test ./packages/core/test/boundaries.test.mjs
       - if: steps.setup.outputs.docs-only != 'true'
         run: bun run size
       # Builds a few real forms from source and prints their sizes, with no limits.
