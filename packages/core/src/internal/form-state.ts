@@ -103,13 +103,17 @@ export function listAt(record: object, key: string): readonly unknown[] {
 /** `record` with `list` at `key`, or without `key` when the list is empty. */
 export const putList = (record: object, key: string, list: readonly unknown[]): object => put(record, key, list.length > 0 ? list : undefined);
 
-/** `next` with each member that has the contents of `old`'s replaced by it, or `old` itself when all do. */
+/**
+ * `next` with each member that has the contents of `old`'s replaced by it, or
+ * `old` itself when all do. When none has to be replaced, `next` itself, so an
+ * outer `run` commits the very state that a `run` inside it left.
+ */
 function settle(next: Loose, old: Loose): Loose {
   const settled: Record<keyof Loose, object> = { ...next };
   for (const member of members) {
     if (sameEntries(next[member], old[member], member === "errors" || member === "issues" ? sameList : Object.is)) settled[member] = old[member];
   }
-  return sameEntries(settled, old) ? old : settled;
+  return [old, next].find((state) => sameEntries(settled, state)) ?? settled;
 }
 
 /**
