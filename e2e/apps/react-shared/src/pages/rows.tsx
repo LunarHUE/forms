@@ -1,7 +1,8 @@
-import { rowsScenario as scenario, type StockLine } from "@lunarhue/forms-e2e/contract";
+import { rowsScenario as scenario, type StockTag } from "@lunarhue/forms-e2e/contract";
 import {
   define,
   each,
+  type EachRows,
   field,
   type KeyedRows,
   type Row,
@@ -14,22 +15,44 @@ import {
 } from "@lunarhue/forms-react";
 import { SourceProbe } from "../parts.js";
 
-const order = withRows(withFields(define))({
-  ...scenario.definition,
-  fields: { lines: each({ sku: field(""), name: field("") }, { keyOf: scenario.keyOf }) },
-});
+const tags = each({ id: field(""), text: field("") }, { keyOf: scenario.tagKeyOf });
+const lines = each({ sku: field(""), name: field(""), tags }, { keyOf: scenario.keyOf });
+const order = withRows(withFields(define))({ ...scenario.definition, fields: { lines } });
 const { labels } = scenario;
 
+interface TagProps {
+  readonly rows: KeyedRows<StockTag>;
+  readonly row: Row;
+  readonly sku: string;
+  readonly label: string;
+}
+
+function Tag({ rows, row, sku, label }: TagProps) {
+  const text = rows.field(row, "text");
+  const { value } = useFieldState(text);
+  const { value: id } = useFieldState(rows.field(row, "id"));
+  return (
+    <li>
+      <label>
+        {label}
+        <input ref={useTextRef(text)} type="text" value={value} onChange={(event) => text.setValue(event.target.value)} />
+      </label>
+      <p data-testid={scenario.shownTag(sku, id)}>{value}</p>
+    </li>
+  );
+}
+
 interface LineProps {
-  readonly lines: KeyedRows<StockLine>;
+  readonly rows: EachRows<typeof lines>;
   readonly row: Row;
   readonly index: number;
 }
 
-function Line({ lines, row, index }: LineProps) {
-  const name = lines.field(row, "name");
+function Line({ rows, row, index }: LineProps) {
+  const name = rows.field(row, "name");
   const { value } = useFieldState(name);
-  const { value: sku } = useFieldState(lines.field(row, "sku"));
+  const { value: sku } = useFieldState(rows.field(row, "sku"));
+  const inner = rows.rows(row, "tags");
   return (
     <li>
       <label>
@@ -37,25 +60,33 @@ function Line({ lines, row, index }: LineProps) {
         <input ref={useTextRef(name)} type="text" value={value} onChange={(event) => name.setValue(event.target.value)} />
       </label>
       <p data-testid={scenario.shown(sku)}>{value}</p>
-      <button type="button" aria-label={labels.moveUp(index)} onClick={() => lines.move(row, index - 1)}>
+      <button type="button" aria-label={labels.moveUp(index)} onClick={() => rows.move(row, index - 1)}>
         Up
       </button>
-      <button type="button" aria-label={labels.moveDown(index)} onClick={() => lines.move(row, index + 1)}>
+      <button type="button" aria-label={labels.moveDown(index)} onClick={() => rows.move(row, index + 1)}>
         Down
       </button>
+      <button type="button" aria-label={labels.remove(index)} onClick={() => rows.remove(row)}>
+        Remove
+      </button>
+      <ol>
+        {useRows(inner).map((tag, tagIndex) => (
+          <Tag key={tag.id} rows={inner} row={tag} sku={sku} label={labels.tag(index, tagIndex)} />
+        ))}
+      </ol>
     </li>
   );
 }
 
 export function RowsPage() {
   const form = useForm(order);
-  const lines = form.rows("lines");
+  const rows = form.rows("lines");
   return (
     <>
       <form>
         <ol>
-          {useRows(lines).map((row, index) => (
-            <Line key={row.id} lines={lines} row={row} index={index} />
+          {useRows(rows).map((row, index) => (
+            <Line key={row.id} rows={rows} row={row} index={index} />
           ))}
         </ol>
       </form>
