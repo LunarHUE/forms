@@ -390,10 +390,10 @@ for (const [root, factory] of [["core", "createFormsCore"], ["react", "createFor
   }
 }
 
-/** @type {Record<string, [string, string[]]>} */
-const fieldReaders = {
-  react: ["useFieldState", ["field-state"]],
-  solid: ["createFieldState", ["field-state", "reader"]],
+/** @type {Record<string, [string, string[]][]>} */
+const fieldHelpers = {
+  react: [["useFieldState", ["field-state"]], ["useTextRef", ["text-ref"]]],
+  solid: [["createFieldState", ["field-state", "reader"]], ["createTextRef", ["text-ref"]]],
 };
 
 // The adapters' hooks take both kinds of definition, and a bundle has the form of only the kind it makes.
@@ -412,12 +412,13 @@ for (const [root, hook] of [["react", "useForm"], ["solid", "createForm"]]) {
     assert.deepEqual(adapter, [], `${root} ${factory} and ${hook} build, 0.2 adapter modules`);
   }
 
-  // Reading a field brings its own module, plus the reader that Solid's fields share, and no core.
-  const [reader, readerModules] = fieldReaders[root];
-  const { modules } = await bundle("field-state", `export { ${reader} } from "../packages/${root}/dist/esm/index.js";`);
-  const kept = modules.flatMap((id) => /\/packages\/(.+)\/dist\/esm\/(.+)\.js$/.exec(id)?.slice(1).join("/") ?? [])
-    .filter((id) => !/\/(problem|react18|solid2)$/.test(id)).toSorted();
-  assert.deepEqual(kept, readerModules.map((name) => `${root}/${name}`), `${root} ${reader} build, modules`);
+  // Reading a field brings its own module, plus the reader that Solid's fields share, and no core. The text ref is apart from both.
+  for (const [helper, expected] of fieldHelpers[root]) {
+    const { modules } = await bundle("field-helper", `export { ${helper} } from "../packages/${root}/dist/esm/index.js";`);
+    const kept = modules.flatMap((id) => /\/packages\/(.+)\/dist\/esm\/(.+)\.js$/.exec(id)?.slice(1).join("/") ?? [])
+      .filter((id) => !/\/(problem|react18|solid2)$/.test(id)).toSorted();
+    assert.deepEqual(kept, expected.map((name) => `${root}/${name}`), `${root} ${helper} build, modules`);
+  }
 }
 
 // With another engine, a form in either adapter has all of that but the default engine and the `define` that picks it.
@@ -439,7 +440,7 @@ const legacyFile = (/** @type {string} */ name) => join(import.meta.dir, `fixtur
 for (const root of ["core", "react", "solid", "vue"]) {
   const all = await bundle("root", `export * from "../packages/${root}/dist/esm/index.js";`);
   const legacy = await bundle("legacy", `export * from ${JSON.stringify(legacyFile(root))};`);
-  const expected = [...legacy.exports, ...added, ...(fieldReaders[root]?.slice(0, 1) ?? [])];
+  const expected = [...legacy.exports, ...added, ...(fieldHelpers[root] ?? []).map(([helper]) => helper)];
   assert.equal(expected.length, all.exports.length, `${root}, export count`);
   assert.deepEqual(new Set(expected), new Set(all.exports), `${root}, 0.2 exports`);
   const kept = legacy.modules.flatMap((id) => /\/packages\/core\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []);

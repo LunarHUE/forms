@@ -1,4 +1,4 @@
-import { createFieldState, createForm, define, type SolidHeadlessForm } from "../index.js";
+import { createFieldState, createForm, createTextRef, define, type SolidHeadlessForm } from "../index.js";
 import { version } from "./solid.js";
 
 /** Each submission that reached `onSubmit`, settled by hand. */
@@ -19,6 +19,7 @@ export function App(props: { readonly onForm?: (form: ContactForm) => void }) {
   props.onForm?.(form);
   const name = form.field("name");
   const state = createFieldState(name);
+  const ref = createTextRef(name);
   const result = () => {
     const status = form.status();
     return status.status === "succeeded" ? status.result : status.status;
@@ -30,7 +31,7 @@ export function App(props: { readonly onForm?: (form: ContactForm) => void }) {
         void form.submit();
       }}
     >
-      <input name="name" value={state().value} onInput={(event) => name.setValue(event.currentTarget.value)} />
+      <input ref={ref} name="name" value={state().value} onInput={(event) => name.setValue(event.currentTarget.value)} />
       <output>{result()}</output>
       <p>{state().dirty ? `edited ${state().value}` : state().value}</p>
     </form>

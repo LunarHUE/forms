@@ -5,6 +5,7 @@ import {
   createFieldState,
   createForm,
   createForms,
+  createTextRef,
   define,
   field,
   withFields,
@@ -105,6 +106,24 @@ it("types a field's state by its handle, with custom options and fields too", ()
     createFieldState(form);
     // @ts-expect-error a field of createForms is read with createField
     createFieldState(createForm(createForms().define({ defaultValues: { name: "" } })).root.at("name"));
+  };
+  expectTypeOf(mounted).toBeFunction();
+});
+
+it("takes a text input's ref from the handle of a string field", () => {
+  const texts = define<{ name: string; age: number; size: "s" | "m"; note?: string }>({
+    defaultValues: { name: "", age: 36, size: "s" },
+  });
+  const mounted = () => {
+    const form = createForm(texts);
+    expectTypeOf(createTextRef(form.field("name"))).toEqualTypeOf<(element: HTMLInputElement) => void>();
+    createTextRef(form.field("note"));
+    // @ts-expect-error typed text isn't a number
+    createTextRef(form.field("age"));
+    // @ts-expect-error typed text can be neither "s" nor "m"
+    createTextRef(form.field("size"));
+    // @ts-expect-error a field of createForms has inputProps
+    createTextRef(createForm(createForms().define({ defaultValues: { name: "" } })).root.at("name"));
   };
   expectTypeOf(mounted).toBeFunction();
 });
