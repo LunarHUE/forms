@@ -192,6 +192,8 @@ describe("withRows", () => {
       const { rows } = team["~mount"]({ title: "Lab" }).form;
       expectTypeOf(rows("members")).toEqualTypeOf<KeyedRows<{ id: string; age: number }>>();
       expectTypeOf(rows("members").field(row, "age")).toEqualTypeOf<RowFieldHandle<number>>();
+      expectTypeOf(rows("members").field(row, "age").get()).toEqualTypeOf<{ readonly value: number; readonly dirty: boolean; readonly touched: boolean }>();
+      expectTypeOf(rows("members").field(row, "age").setTouched).toEqualTypeOf<(this: void, touched?: boolean) => void>();
       // @ts-expect-error title has no rows
       rows("title");
       // @ts-expect-error a row has no email

@@ -247,6 +247,12 @@ it("types the rows of a definition made with withRows", () => {
     expectTypeOf(rows).toEqualTypeOf<KeyedRows<{ id: string; age: number }>>();
     expectTypeOf(createRows(rows)).toEqualTypeOf<() => readonly Row[]>();
     expectTypeOf(createFieldState(rows.field(row, "age"))).toEqualTypeOf<() => RowFieldState<number>>();
+    const age = createFieldState(rows.field(row, "age"))();
+    expectTypeOf(age).toEqualTypeOf<{ readonly value: number; readonly dirty: boolean; readonly touched: boolean }>();
+    expectTypeOf(age).not.toHaveProperty("errors");
+    rows.field(row, "age").setTouched();
+    // @ts-expect-error touched is a boolean
+    rows.field(row, "age").setTouched("yes");
     createTextRef(rows.field(row, "id"));
     // @ts-expect-error typed text isn't a number
     createTextRef(rows.field(row, "age"));
@@ -271,6 +277,7 @@ it("types the rows inside a row", () => {
     expectTypeOf(inner).toEqualTypeOf<KeyedRows<{ id: string; weight: number }>>();
     expectTypeOf(createRows(inner)).toEqualTypeOf<() => readonly Row[]>();
     expectTypeOf(createFieldState(inner.field(row, "weight"))).toEqualTypeOf<() => RowFieldState<number>>();
+    inner.field(row, "weight").setTouched(false);
     // @ts-expect-error sku has no rows
     rows.rows(row, "sku");
     // @ts-expect-error a tag has no rows
