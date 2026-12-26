@@ -20,9 +20,6 @@ it("takes partial overrides when there are defaults", () => {
   resolve({ publish: true });
   // @ts-expect-error A required argument can't be replaced with undefined.
   resolve({ action: undefined });
-});
-
-it("needs complete defaults", () => {
   // @ts-expect-error `notify` has no default.
   submissionArguments<SaveArguments>({ action: "draft" });
   // @ts-expect-error The default isn't one of the actions.
@@ -51,6 +48,7 @@ it("refuses defaults for a union of object types", () => {
   submissionArguments<Command>({ action: "draft" });
 
   const resolve = submissionArguments<Command>();
+  expectTypeOf(resolve).returns.toEqualTypeOf<Command>();
   resolve({ action: "schedule", at: "09:00" });
   // @ts-expect-error `at` is missing.
   resolve({ action: "schedule" });
@@ -75,7 +73,7 @@ it("leaves a form without arguments alone", () => {
     prepare: (_signal, _intent: undefined) => ({ input: 1, output: 1 }),
     execute: (value) => value,
   });
-  void engine.submit(undefined);
+  expectTypeOf(engine.submit(undefined)).toEqualTypeOf<Promise<Settlement<undefined, number>>>();
   // @ts-expect-error This form takes no arguments.
   void engine.submit({ action: "draft" });
 });
