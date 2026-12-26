@@ -21,7 +21,7 @@ export interface SubmitContext<Input, Props> {
 /** What a form is made from. */
 export interface DefinitionConfig<Input, Output, Props, Result> {
   /** The starting values. The form's input type is inferred from them. */
-  readonly defaults: Input;
+  readonly defaultValues: Input;
   /** Handles a submit. The form's result type is what this returns, awaited. */
   readonly onSubmit?: (values: Output, ctx: SubmitContext<Input, Props>) => Result;
 }

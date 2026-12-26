@@ -23,8 +23,8 @@ declare const user: User;
 declare function save(name: string): Promise<{ id: number }>;
 
 describe("a static config", () => {
-  it("infers the input from defaults", () => {
-    const form = defineForm({ defaults: { name: "", tags: ["a"], agreed: false } });
+  it("infers the input from defaultValues", () => {
+    const form = defineForm({ defaultValues: { name: "", tags: ["a"], agreed: false } });
     interface Expected {
       name: string;
       tags: string[];
@@ -34,12 +34,12 @@ describe("a static config", () => {
     expectTypeOf<OutputOf<typeof form>>().toEqualTypeOf<Expected>();
     expectTypeOf<PropsOf<typeof form>>().toEqualTypeOf<undefined>();
     expectTypeOf<ResultOf<typeof form>>().toEqualTypeOf<undefined>();
-    expectTypeOf(form.resolve().defaults).toEqualTypeOf<Expected>();
+    expectTypeOf(form.resolve().defaultValues).toEqualTypeOf<Expected>();
   });
 
-  it("types onSubmit from defaults, in either order", () => {
+  it("types onSubmit from defaultValues, in either order", () => {
     const form = defineForm({
-      defaults: user,
+      defaultValues: user,
       onSubmit: (values, ctx) => {
         expectTypeOf(values).toEqualTypeOf<User>();
         expectTypeOf(ctx).toEqualTypeOf<SubmitContext<User, undefined>>();
@@ -51,12 +51,12 @@ describe("a static config", () => {
       onSubmit: (values) => {
         expectTypeOf(values).toEqualTypeOf<User>();
       },
-      defaults: user,
+      defaultValues: user,
     });
   });
 
   it("takes no props", () => {
-    const form = defineForm({ defaults: user });
+    const form = defineForm({ defaultValues: user });
     expectTypeOf(form.resolve).parameters.toEqualTypeOf<[]>();
     // @ts-expect-error: the config takes no props
     form.resolve({ id: "1" });
@@ -65,7 +65,7 @@ describe("a static config", () => {
 
 describe("instance props", () => {
   it("requires them when a static config's onSubmit annotates them", () => {
-    const form = defineForm({ defaults: user, onSubmit: (_values, ctx: SubmitContext<User, UserProps>) => ctx.props.id });
+    const form = defineForm({ defaultValues: user, onSubmit: (_values, ctx: SubmitContext<User, UserProps>) => ctx.props.id });
     expectTypeOf<PropsOf<typeof form>>().toEqualTypeOf<UserProps>();
     form.resolve({ id: "1" });
     // @ts-expect-error: onSubmit reads the props
@@ -73,7 +73,7 @@ describe("instance props", () => {
   });
 
   it("requires them when the callback does", () => {
-    const form = defineForm((props: UserProps) => ({ defaults: { name: props.id } }));
+    const form = defineForm((props: UserProps) => ({ defaultValues: { name: props.id } }));
     expectTypeOf<PropsOf<typeof form>>().toEqualTypeOf<UserProps>();
     expectTypeOf<InputOf<typeof form>>().toEqualTypeOf<{ name: string }>();
     expectTypeOf(form.resolve({ id: "1" }).props).toEqualTypeOf<UserProps>();
@@ -90,8 +90,8 @@ describe("instance props", () => {
   });
 
   it("lets them be left out when the parameter is optional or has a default", () => {
-    const optional = defineForm((props?: UserProps) => ({ defaults: { name: props?.id ?? "" } }));
-    const defaulted = defineForm((props: UserProps = { id: "1" }) => ({ defaults: { name: props.id } }));
+    const optional = defineForm((props?: UserProps) => ({ defaultValues: { name: props?.id ?? "" } }));
+    const defaulted = defineForm((props: UserProps = { id: "1" }) => ({ defaultValues: { name: props.id } }));
     expectTypeOf<PropsOf<typeof optional>>().toEqualTypeOf<UserProps | undefined>();
     expectTypeOf<PropsOf<typeof defaulted>>().toEqualTypeOf<UserProps | undefined>();
     optional.resolve();
@@ -102,7 +102,7 @@ describe("instance props", () => {
   });
 
   it("requires an object whose keys are all optional, since the callback reads from it", () => {
-    const form = defineForm((props: { id?: string }) => ({ defaults: { name: props.id ?? "" } }));
+    const form = defineForm((props: { id?: string }) => ({ defaultValues: { name: props.id ?? "" } }));
     expectTypeOf(form.resolve).parameters.toEqualTypeOf<[props: { id?: string }]>();
     form.resolve({});
     // @ts-expect-error: the callback would read id from undefined
@@ -110,7 +110,7 @@ describe("instance props", () => {
   });
 
   it("takes a callback without a parameter", () => {
-    const form = defineForm(() => ({ defaults: user }));
+    const form = defineForm(() => ({ defaultValues: user }));
     expectTypeOf<PropsOf<typeof form>>().toEqualTypeOf<undefined>();
     expectTypeOf(form.resolve).parameters.toEqualTypeOf<[]>();
   });
@@ -118,7 +118,7 @@ describe("instance props", () => {
   it("gives an unannotated parameter no props", () => {
     const form = defineForm((props) => {
       expectTypeOf(props).toEqualTypeOf<undefined>();
-      return { defaults: user };
+      return { defaultValues: user };
     });
     expectTypeOf(form.resolve).parameters.toEqualTypeOf<[]>();
   });
@@ -131,9 +131,9 @@ describe("instance props", () => {
 });
 
 describe("onSubmit in a callback's config", () => {
-  it("gets the defaults' type and the props", () => {
+  it("gets the defaultValues' type and the props", () => {
     const form = defineForm((props: UserProps) => ({
-      defaults: { name: props.id, age: 1 },
+      defaultValues: { name: props.id, age: 1 },
       onSubmit: (values, ctx) => {
         expectTypeOf(values).toEqualTypeOf<{ name: string; age: number }>();
         expectTypeOf(ctx.input).toEqualTypeOf<{ name: string; age: number }>();
@@ -153,7 +153,7 @@ describe("onSubmit in a callback's config", () => {
     const form = defineForm((props?: UserProps) => {
       const name = props?.id ?? "";
       return {
-        defaults: { name },
+        defaultValues: { name },
         onSubmit(values, ctx) {
           expectTypeOf(values).toEqualTypeOf<{ name: string }>();
           expectTypeOf(ctx.props).toEqualTypeOf<UserProps | undefined>();
@@ -166,9 +166,9 @@ describe("onSubmit in a callback's config", () => {
 
 describe("ResultOf", () => {
   it("awaits what onSubmit returns", () => {
-    const sync = defineForm({ defaults: user, onSubmit: () => 1 });
-    const nothing = defineForm({ defaults: user, onSubmit: () => {} });
-    const mixed = defineForm({ defaults: user, onSubmit: (values) => (values.name === "" ? null : save(values.name)) });
+    const sync = defineForm({ defaultValues: user, onSubmit: () => 1 });
+    const nothing = defineForm({ defaultValues: user, onSubmit: () => {} });
+    const mixed = defineForm({ defaultValues: user, onSubmit: (values) => (values.name === "" ? null : save(values.name)) });
     expectTypeOf<ResultOf<typeof sync>>().toEqualTypeOf<number>();
     expectTypeOf<ResultOf<typeof nothing>>().toEqualTypeOf<void>();
     expectTypeOf<ResultOf<typeof mixed>>().toEqualTypeOf<{ id: number } | null>();
@@ -177,30 +177,30 @@ describe("ResultOf", () => {
 
 describe("invalid configs", () => {
   it("rejects them", () => {
-    // @ts-expect-error: defaults are required
+    // @ts-expect-error: defaultValues are required
     defineForm({});
-    // @ts-expect-error: defaults are required in a callback's config
+    // @ts-expect-error: defaultValues are required in a callback's config
     defineForm(() => ({}));
     // @ts-expect-error: the config can't be a promise
-    defineForm(async () => ({ defaults: user }));
+    defineForm(async () => ({ defaultValues: user }));
     // @ts-expect-error: a callback takes one props argument
-    defineForm((_props: UserProps, _more: string) => ({ defaults: user }));
-    // @ts-expect-error: defaults don't match the declared input
-    defineForm<User>({ defaults: { name: 1, age: 1 } });
-    // @ts-expect-error: onSubmit takes the defaults' type
-    defineForm({ defaults: user, onSubmit: (_values: { other: string }) => {} });
+    defineForm((_props: UserProps, _more: string) => ({ defaultValues: user }));
+    // @ts-expect-error: defaultValues don't match the declared input
+    defineForm<User>({ defaultValues: { name: 1, age: 1 } });
+    // @ts-expect-error: onSubmit takes the defaultValues' type
+    defineForm({ defaultValues: user, onSubmit: (_values: { other: string }) => {} });
     // @ts-expect-error: validate isn't an option
-    defineForm({ defaults: user, validate: {} });
+    defineForm({ defaultValues: user, validate: {} });
     expectTypeOf(defineForm).parameter(0).not.toBeAny();
   });
 
   it("keeps the helpers to definitions", () => {
     // @ts-expect-error: a config isn't a definition
-    expectTypeOf<InputOf<{ defaults: User }>>().not.toEqualTypeOf<User>();
+    expectTypeOf<InputOf<{ defaultValues: User }>>().not.toEqualTypeOf<User>();
   });
 
   it("doesn't let props of another type stand in", () => {
-    const form = defineForm((props: UserProps) => ({ defaults: { name: props.id } }));
+    const form = defineForm((props: UserProps) => ({ defaultValues: { name: props.id } }));
     type Named<Props> = Definition<{ name: string }, { name: string }, Props, undefined>;
     expectTypeOf(form).toEqualTypeOf<Named<UserProps>>();
     expectTypeOf(form).not.toExtend<Named<UserProps | undefined>>();
