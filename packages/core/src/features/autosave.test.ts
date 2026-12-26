@@ -19,6 +19,8 @@ import { feature } from "./feature.js";
 import { history } from "./history.js";
 import { type AnyPatch, type Journal, journal } from "./journal.js";
 
+declare function setTimeout(run: () => void, ms: number): unknown;
+
 interface SaveArguments {
   auto: boolean;
 }
@@ -747,7 +749,76 @@ describe("going back to the saved values around a quiet submission from outside"
   });
 });
 
+/** A form whose `save` is the given function. `submit` really submits it. */
+function setupSave(makeSave: (submit: () => ReturnType<ReturnType<typeof setup>["form"]["submit"]>) => Parameters<typeof autosave>[1]) {
+  const sent: string[] = [];
+  const { form } = mountForm({
+    definition: pipe(defineForm, withSubmission<SaveArguments>())({ defaultValues: { title: "one" }, onSubmit: ({ title }) => { sent.push(title); } }),
+    engine: quietSaves(createSubmissionEngine, isAuto),
+    features: (plan, made) => pipe(plan, journal(), connection(), autosave(made, makeSave(() => made.submit(auto)), wait)),
+  });
+  form.connection.connect();
+  return { form, sent, title: form.field("title") };
+}
+
+describe("a save that submits later", () => {
+  it("is asked for once, and saves what the form has by then", async () => {
+    let calls = 0;
+    const { form, sent, title } = setupSave((submit) => async () => {
+      calls++;
+      await new Promise<void>((resolve) => { setTimeout(resolve, 50); });
+      return submit();
+    });
+    title.setValue("two");
+    const first = form.autosave.flush();
+    title.setValue("three");
+    const second = form.autosave.flush();
+    expect(calls).toBe(1);
+    await pass(50);
+    expect(await Promise.all([first, second])).toEqual([true, true]);
+    await pass(1000);
+    expect(calls).toBe(1);
+    expect(sent).toEqual(["three"]);
+  });
+
+  it("is asked for again when it was cancelled before it submitted", async () => {
+    let calls = 0;
+    const { form, sent, title } = setupSave((submit) => () => (calls++ === 0 ? Promise.resolve({ status: "cancelled", intent: auto }) : submit()));
+    title.setValue("two");
+    expect(await form.autosave.flush()).toBe(false);
+    expect(form.autosave.status.get()).toEqual({ status: "pending" });
+    await pass();
+    expect(sent).toEqual(["two"]);
+    expect(form.autosave.status.get()).toEqual({ status: "saved" });
+  });
+});
+
 describe("a form without arguments", () => {
+  it("answers a flush when a reset's abort listener submits again at once", async () => {
+    const saves: { readonly signal: object; readonly resolve: () => void }[] = [];
+    const { form } = mountForm({
+      definition: defineForm({
+        defaultValues: { title: "one" },
+        onSubmit: (_values, { signal }) => new Promise<void>((resolve) => { saves.push({ signal, resolve }); }),
+      }),
+      engine: createSubmissionEngine,
+      features: (plan, made) => pipe(plan, journal(), connection(), autosave(made, () => made.submit(), wait)),
+    });
+    form.connection.connect();
+    form.field("title").setValue("two");
+    const flushed = form.autosave.flush();
+    await settle();
+    const signal = saves[0]?.signal;
+    if (!signal || !isTarget(signal)) throw new Error("The signal has no events.");
+    signal.addEventListener("abort", () => { void form.submit(); });
+    form.reset();
+    expect(await flushed).toBe(false);
+    saves[1]?.resolve();
+    await pass(1000);
+    expect(saves).toHaveLength(2);
+    expect(form.autosave.unsaved()).toBe(false);
+  });
+
   it("doesn't count values as saved when an invalid submission of them starts as a save settles", async () => {
     const saves: { readonly title: string; readonly resolve: () => void }[] = [];
     const { form } = mountForm({
