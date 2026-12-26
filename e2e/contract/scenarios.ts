@@ -10,6 +10,7 @@ import { persistScenario } from "./scenarios/persist.js";
 import { rendersScenario } from "./scenarios/renders.js";
 import { rulesScenario } from "./scenarios/rules.js";
 import { saveScenario } from "./scenarios/save.js";
+import { standaloneScenario } from "./scenarios/standalone.js";
 
 /** Every scenario, in the order the index lists them. */
 export const scenarios = [
@@ -25,6 +26,7 @@ export const scenarios = [
   persistScenario,
   bindScenario,
   inspectScenario,
+  standaloneScenario,
 ] as const;
 
 export type ScenarioId = (typeof scenarios)[number]["id"];

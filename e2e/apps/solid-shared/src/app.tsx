@@ -13,6 +13,7 @@ import { PersistPage } from "./pages/persist.js";
 import { RendersPage } from "./pages/renders.js";
 import { RulesPage } from "./pages/rules.js";
 import { SavePage } from "./pages/save.js";
+import { StandalonePage } from "./pages/standalone.js";
 
 const pages: Pages<Component> = {
   basic: BasicPage,
@@ -27,6 +28,7 @@ const pages: Pages<Component> = {
   persist: PersistPage,
   bind: BindPage,
   inspect: InspectPage,
+  standalone: StandalonePage,
 };
 
 interface AppProps {
