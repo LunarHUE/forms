@@ -35,7 +35,8 @@ import type { EngineInstance, SubmissionEngine, SubmissionHooks } from "./engine
  * does anything else, as `createSubmissionEngine` does.
  *
  * `isQuiet` runs once when an attempt starts, and once for a submit that joins
- * a quiet one. An attempt whose `isQuiet` throws fails visibly with that error.
+ * a quiet one. If it throws at the start, the attempt fails visibly. If it
+ * throws on a join, the pending save stays quiet and keeps its promise.
  */
 export const quietSaves =
   <Args>(engine: SubmissionEngine, isQuiet: (intent: Args) => boolean) =>
@@ -65,12 +66,13 @@ export const quietSaves =
         const before = pending;
         const attempt = inner.submit(intent);
         // The same attempt is still pending, so this submit joined it.
-        if (before?.quiet && before === pending && !isQuiet(intent)) {
-          before.quiet = false;
+        if (before?.quiet && before === pending) {
           try {
+            if (isQuiet(intent) || before !== pending || !before.quiet) return attempt;
+            before.quiet = false;
             hooks.publish({ status: "submitting", intent: before.intent });
           } catch {
-            // A listener threw. The attempt is already running, and a submit doesn't throw.
+            // Neither a predicate nor a listener can change the joined promise.
           }
         }
         return attempt;

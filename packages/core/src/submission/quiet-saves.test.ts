@@ -148,6 +148,19 @@ describe.each([["createSubmissionEngine", createSubmissionEngine], ["latestWins"
 });
 
 describe("when submits join", () => {
+  it("keeps the pending promise and status if the joining predicate throws", async () => {
+    const { form, save, statuses } = mountPost(createSubmissionEngine, (intent) => {
+      if (!intent.auto) throw new Error("Cannot classify");
+      return true;
+    });
+    const quiet = form.submit(auto);
+    await nextTurn();
+    expect(form.submit(manual)).toBe(quiet);
+    save(0).resolve("1");
+    expect(await quiet).toEqual({ status: "succeeded", intent: auto, result: "1" });
+    expect(statuses).toEqual([]);
+  });
+
   it("shows the quiet save that a visible submit joins, until it settles", async () => {
     const { form, saves, save, statuses } = mountPost();
     const quiet = form.submit(auto);
