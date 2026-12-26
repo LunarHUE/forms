@@ -153,7 +153,10 @@ describe("an option that doesn't read the result", () => {
     });
     define({
       defaultValues: { name: "" },
-      summary: (values) => values.name,
+      summary: (values) => {
+        expectTypeOf(values).toEqualTypeOf<{ name: string }>();
+        return values.name;
+      },
       onSubmit: async () => 1,
       // @ts-expect-error log takes the awaited result.
       audit: { label: "names", log: (_result: string) => {} },

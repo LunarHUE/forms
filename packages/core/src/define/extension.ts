@@ -39,6 +39,7 @@ type ForForm<Options extends ConfigOption, Input, Output, Props, Result> = Optio
  * Both sides are written out because TypeScript compares two uses of one alias
  * by their arguments, which makes different results look the same.
  */
+/* oxlint-disable typescript/no-unnecessary-type-parameters -- The equality test needs distinct result slots at matching positions. */
 type ResultKeys<Options extends ConfigOption> = {
   [Key in OptionKeys<Options>]: (<T>() => T extends (<I, O, P, A, _B>() => ForForm<Options, I, O, P, A>[Key]) ? 1 : 2) extends <
     T,
@@ -46,6 +47,7 @@ type ResultKeys<Options extends ConfigOption> = {
     ? never
     : Key;
 }[OptionKeys<Options>];
+/* oxlint-enable typescript/no-unnecessary-type-parameters */
 
 /**
  * What the options in `Options` add to one form's config. `NoInfer` keeps
