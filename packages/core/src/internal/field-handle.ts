@@ -53,6 +53,15 @@ function merge(target: object | null | undefined, patch: object): object {
 const sameField = (a: Loose, b: Loose): boolean =>
   Object.is(a.value, b.value) && a.dirty === b.dirty && a.touched === b.touched && sameEntries(a.errors, b.errors);
 
+/** The errors at `key` of an `errors` record. `setErrors` put the list there. */
+function errorsAt(errors: object, key: string): readonly unknown[] {
+  const list = own(errors, key);
+  return isList(list) ? list : none;
+}
+
+/** True when both records are one object, or hold the same value at `key`. */
+const sameAt = (a: object, b: object, key: string): boolean => a === b || Object.is(own(a, key), own(b, key));
+
 /**
  * Makes the handles of one form, each on first access. Call it once per form,
  * right after `createFormState` and outside `run`, so that every reader of
@@ -68,11 +77,20 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
     committed = next;
   });
 
-  const read = ({ values, dirty, touched, errors }: typeof committed, key: string): Loose => {
-    // The list was put there by `setErrors`.
-    const list = own(errors, key);
-    return { value: own(values, key), dirty: own(dirty, key) === true, touched: own(touched, key) === true, errors: isList(list) ? list : none };
-  };
+  const read = ({ values, dirty, touched, errors }: typeof committed, key: string): Loose => ({
+    value: own(values, key),
+    dirty: own(dirty, key) === true,
+    touched: own(touched, key) === true,
+    errors: errorsAt(errors, key),
+  });
+
+  // Runs for every field listener on every commit, so it makes no objects and
+  // skips the records the commit left alone.
+  const unchanged = (now: typeof committed, previous: typeof committed, key: string): boolean =>
+    sameAt(now.values, previous.values, key) &&
+    sameAt(now.dirty, previous.dirty, key) &&
+    sameAt(now.touched, previous.touched, key) &&
+    (sameAt(now.errors, previous.errors, key) || sameEntries(errorsAt(now.errors, key), errorsAt(previous.errors, key)));
 
   const make = (key: string) => {
     // The last states handed out. Reads inside `run` go in `draft`, so that a
@@ -96,7 +114,7 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
       get,
       subscribe: (listener: () => void) =>
         state.subscribe((now, previous) => {
-          if (!sameField(read(now, key), read(previous, key))) listener();
+          if (!unchanged(now, previous, key)) listener();
         }),
       setValue(value: unknown, options?: WriteOptions & { readonly replace?: boolean }) {
         const previous = own(state.get().values, key);

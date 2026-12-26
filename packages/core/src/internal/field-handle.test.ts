@@ -233,6 +233,48 @@ describe("subscribe", () => {
     expect(tags).not.toHaveBeenCalled();
   });
 
+  it("runs for a change to any one part of the field, and for no other field", () => {
+    const { form, field } = make();
+    const name = vi.fn<() => void>();
+    const tags = vi.fn<() => void>();
+    field("name").subscribe(name);
+    field("tags").subscribe(tags);
+    const writes = [
+      () => field("name").setTouched(),
+      () => field("name").setErrors("taken"),
+      () => field("name").setErrors("short"),
+      () => field("name").setErrors([]),
+      () => field("name").setValue("Bob"),
+      () => field("name").setTouched(false),
+      // The value stays and only `dirty` changes.
+      () => form.reset({ values: { ...form.get().values, name: "Bob" } }),
+    ];
+    for (const [index, write] of writes.entries()) {
+      write();
+      expect(name).toHaveBeenCalledTimes(index + 1);
+    }
+    expect(field("name").get()).toEqual({ value: "Bob", dirty: false, touched: false, errors: [] });
+    expect(tags).not.toHaveBeenCalled();
+  });
+
+  it("compares error lists by their entries and values by identity", () => {
+    const { form, field } = make();
+    field("name").setErrors(["taken"]);
+    const name = vi.fn<() => void>();
+    const tags = vi.fn<() => void>();
+    field("name").subscribe(name);
+    field("tags").subscribe(tags);
+    form.run(() => {
+      field("name").setErrors([]);
+      field("name").setErrors(["taken"]);
+      field("tags").setErrors("bad");
+    });
+    expect(name).not.toHaveBeenCalled();
+    expect(tags).toHaveBeenCalledTimes(1);
+    field("tags").setValue(["a"], { edited: false });
+    expect(tags).toHaveBeenCalledTimes(2);
+  });
+
   it("stops after unsubscribe, for that subscription only", () => {
     const { field } = make();
     const listener = vi.fn<() => void>();
