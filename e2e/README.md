@@ -49,6 +49,8 @@ CI runs one job per browser: `e2e (chromium)`, `e2e (firefox)` and
 | Run | Chromium | Firefox and WebKit |
 | --- | --- | --- |
 | Pull request | every major the changes reach | `react19` and `solid2`, if the changes reach them |
+| Pull request into `next/0.3.0` | every major the changes reach | not run |
+| Pull request from `next/0.3.0` into `main` | every major | every major |
 | Push to `main` | every major | `react19` and `solid2` |
 | Weekly, and manual runs | every major | every major |
 
@@ -70,7 +72,8 @@ untracked), then:
 
 - Docs (Markdown anywhere, changesets, `LICENSE`, issue templates)
   count for nothing. Docs alone run nothing. CI uses the same rule to skip
-  its checks on a docs-only change.
+  its checks on a docs-only change, except on the pull request from
+  `next/0.3.0` into `main`, which runs everything.
 - A file outside every workspace package, such as root config or `bun.lock`,
   runs every framework.
 - A file inside a package runs every major whose app depends on that
