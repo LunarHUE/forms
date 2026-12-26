@@ -122,7 +122,7 @@ export function mountMachineEditor(props: MachineEditorProps, { baseline = "publ
     dispose,
     publish: () => form.submit({ auto: false }),
     /** Takes a machine that somebody else changed on the server, and keeps the user's unpublished edits. */
-    receive(machine: Machine) {
+    receive(this: void, machine: Machine) {
       const result = form.rebase(machine, ({ dirty }) => (dirty ? "keep" : "take"));
       // The server has it already, so only what the user kept is left to save.
       form.autosave.markSaved(machine);

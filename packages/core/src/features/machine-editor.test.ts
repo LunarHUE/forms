@@ -58,7 +58,7 @@ function setup(options: MachineEditorOptions = {}, start: Machine = machine) {
       return found;
     },
     /** Edits one disk as its inputs do. */
-    edit(id: string, change: Partial<Disk>) {
+    edit(this: void, id: string, change: Partial<Disk>) {
       const { items } = disks.get();
       const item = items.find((other) => other.id === id);
       if (item) disks.set(row(id), { ...item, ...change });
