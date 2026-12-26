@@ -12,6 +12,7 @@ interface ApiError extends PathError {
 }
 
 declare const form: FormState<Values, ApiError>;
+declare const state: FormState<Values>;
 declare const texts: FormState<Values, string>;
 declare const input: Values;
 const error: ApiError = { message: "Taken", code: 409 };
@@ -48,8 +49,7 @@ it("has the current path only for a changed field", () => {
 });
 
 it("gives keepRowErrors's state the type of the one it wraps", () => {
-  const nested = new WeakSet<object>();
-  const state = {} as FormState<Values>;
+  const nested = new WeakSet();
   expectTypeOf(keepRowErrors(state, fields, nested)).toEqualTypeOf<FormState<Values>>();
   expectTypeOf(placeRowErrors(form, fields, input, {}, nested)).toEqualTypeOf<RowErrorPlacement<ApiError>>();
   // @ts-expect-error The errors have to be told apart by identity.

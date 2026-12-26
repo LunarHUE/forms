@@ -145,7 +145,7 @@ export function withRowErrors<Options extends ConfigOption, Args>(
         const resolved = resolve(...props);
         const { fields, "~submission": wiring } = resolved;
         // This instance's nested errors, so that edits treat no other user error differently.
-        const placed = new WeakSet<object>();
+        const placed = new WeakSet();
         const place = (form: State, input: FieldsetInput<Fieldset>, errors: SubmittedRowErrors<FieldsetInput<Fieldset>, FieldsetError>) =>
           placeRowErrors(form, fields, input, errors, placed);
         const { wrapState }: RowErrorsWiring<Fieldset> = { wrapState: (state) => keepRowErrors(state, fields, placed) };
