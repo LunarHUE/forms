@@ -68,7 +68,7 @@ for (const tracked of [false, true]) {
     export const mount = options => mountFields({ ...options${tracked ? ", rows: fieldRows()" : ""} });
   `);
   const rowModules = ["define/field-rows", "fields/array-rows", "fields/rows"].filter((name) => modules.some((id) => id.endsWith(`/${name}.js`)));
-  assert.equal(rowModules.length, tracked ? 3 : 0, `${tracked ? "with" : "without"} fieldRows, row modules: ${rowModules}`);
+  assert.equal(rowModules.length, tracked ? 3 : 0, `${tracked ? "with" : "without"} fieldRows, row modules: ${rowModules.join(", ")}`);
 }
 
 async function bundle(name, source) {
