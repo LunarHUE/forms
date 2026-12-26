@@ -2,6 +2,7 @@ import type { ArrayRows } from "../fields/array-rows.js";
 import type { Row } from "../fields/rows.js";
 import { own as valueAt, sameEntries } from "../internal/equality.js";
 import { resetHooks } from "../internal/reset-hooks.js";
+import { restoreOrigin } from "../internal/restore-origin.js";
 import { createTransactionState, type TransactionState } from "../internal/transaction.js";
 import { feature, type FeatureContext } from "./feature.js";
 import type { AnyPatch, AnySnapshot, OriginJournal } from "./journal.js";
@@ -90,6 +91,30 @@ const changesBetween = (from: object, to: object): Step =>
     : Object.keys({ ...from, ...to })
         .filter((key) => !Object.is(valueAt(from, key), valueAt(to, key)))
         .map((key) => ({ key, before: valueAt(from, key), after: valueAt(to, key) }));
+
+/**
+ * `steps` as if the form had started with the restored values. A step that led
+ * to or from a value the draft replaced now has the draft's there. The rows of
+ * that value are gone, so a replay across it makes new ones.
+ */
+function ontoRestored(steps: readonly Step[], done: number, restored: Step): Place {
+  const found = new Map(restored.map((change) => [change.key, change]));
+  if (!steps.some((step) => step.some(({ key }) => found.has(key)))) return { steps, done };
+  const kept: Step[] = [];
+  let count = 0;
+  for (const [index, step] of steps.entries()) {
+    const next = step.map((change) => {
+      const draft = found.get(change.key);
+      if (!draft) return change;
+      const put = (value: unknown) => (Object.is(value, draft.before) ? draft.after : value);
+      return { key: change.key, before: put(change.before), after: put(change.after), undo: [], redo: [] };
+    }).filter(({ before, after }) => !Object.is(before, after));
+    if (!next.length) continue;
+    kept.push(next);
+    if (index < done) count++;
+  }
+  return { steps: kept, done: count };
+}
 
 const indexesIn = (rows: readonly Row[], other: readonly Row[]): Indexes => {
   const indexes = new Map(other.map((row, index) => [row, index]));
@@ -257,6 +282,12 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
     if (reset && (reset !== base || orderOf(after) <= ahead)) restart(reset);
     // The journal has already compared the values. Only after a reset may `last` be others than it started from.
     const step = last.values === before.values ? patches.filter(({ member }) => member === "values") : changesBetween(last.values, after.values);
+    if (origin === restoreOrigin) {
+      last = after;
+      const restored = ontoRestored(steps, done, step);
+      settle(restored.steps, restored.done);
+      return;
+    }
     advance(step, after, origin === own);
   });
 
@@ -305,6 +336,9 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
  * rolls back keeps them. What a listener writes in answer to a reset is a step
  * of its own, which undoes to what the reset left. A new baseline without a
  * reset, as from a rebase, forgets the steps too. So does disposing the form.
+ *
+ * A draft that `persist` restores is no step, and the steps from before it
+ * stay. An undone edit of a restored field goes back to the draft's value.
  */
 export const history = /* @__PURE__ */ feature({
   name: "history",

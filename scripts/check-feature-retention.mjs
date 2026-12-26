@@ -70,6 +70,7 @@ for (const provider of [undefined, "replacement()", "journal()"]) {
   const has = (name) => modules.some((id) => id.endsWith(`/features/${name}.js`));
   assert.equal(has("history"), provider !== undefined, `${provider} build, history`);
   assert.equal(has("journal"), provider === "journal()", `${provider} build, journal of history`);
+  assert.ok(!has("persist"), `${provider} build, persist of history`);
   assert.ok(!modules.some((id) => /\/(field|array)-rows\.js$/.test(id)), "history brings no rows");
 }
 
@@ -90,6 +91,34 @@ for (const used of [false, true]) {
   const has = (name) => modules.some((id) => id.endsWith(`/${name}.js`));
   for (const name of ["features/rebase", "features/rebase-plan", "fields/baseline-rows"]) assert.equal(has(name), used, `${used ? "with" : "without"} rebase, ${name}`);
   assert.ok(!has("features/journal"), "rebase brings no journal");
+}
+
+// `persist` imports only types from the journal, the connection and the 0.2 plugin, so others with those names replace both.
+for (const providers of [undefined, "otherJournal(), otherConnection()", "journal(), otherConnection()", "otherJournal(), connection()", "journal(), connection()"]) {
+  const { modules } = await bundle("persist", `
+    import { defineForm } from "../packages/core/dist/esm/define/definition.js";
+    import { mountForm } from "../packages/core/dist/esm/define/headless.js";
+    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
+    import { connection } from "../packages/core/dist/esm/features/connection.js";
+    import { feature } from "../packages/core/dist/esm/features/feature.js";
+    import { journal } from "../packages/core/dist/esm/features/journal.js";
+    import { persist } from "../packages/core/dist/esm/features/persist.js";
+    import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
+
+    const otherJournal = /* @__PURE__ */ feature({ name: "journal", setup: () => globalThis.otherJournal() });
+    const otherConnection = /* @__PURE__ */ feature({ name: "connection", setup: () => globalThis.otherConnection() });
+    const definition = defineForm({ defaultValues: { name: "" }, onSubmit: globalThis.save });
+    export const mount = () => mountForm({
+      definition,
+      engine: createSubmissionEngine,
+      ${providers ? `features: (plan, form) => pipe(plan, ${providers}, persist(form, "draft")),` : ""}
+    });
+  `);
+  const has = (name) => modules.some((id) => id.endsWith(`/${name}.js`));
+  assert.equal(has("features/persist"), providers !== undefined, `${providers} build, persist`);
+  for (const name of ["journal", "connection"]) assert.equal(has(`features/${name}`), providers?.includes(`${name}()`) ?? false, `${providers} build, ${name} of persist`);
+  assert.ok(!has("features/history"), `${providers} build, history of persist`);
+  assert.ok(!modules.some((id) => /\/(plugins|store)\/\w+\.js$/.test(id)), `${providers} build, 0.2 modules`);
 }
 
 // `latestWins` is imported every time, so only a form that calls it bundles it.
