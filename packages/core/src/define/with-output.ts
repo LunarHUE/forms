@@ -1,0 +1,138 @@
+import type { FormError } from "../errors.js";
+import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
+import { own } from "../internal/equality.js";
+import type { FormState } from "../internal/form-state.js";
+import { setIssues } from "../internal/issues.js";
+import type { SubmissionEngine } from "../submission/engine.js";
+import { validateFieldset, type CheckSiblings, type FieldsetIssue, type FieldsetPath, type FieldsetResult } from "../validation/fieldset.js";
+import type { DefinitionTypes, ResolveArgs, ResolvedDefinition } from "./definition.js";
+import type { ConfigOption, OptionsFor } from "./extension.js";
+import { mountForm, type MountedForm, type ValidateContext } from "./headless.js";
+import type { FieldsConfig, FieldsDefine, FieldsOption } from "./with-fields.js";
+
+/** An error of a form from `mountFields`. */
+export interface FieldsetError extends FormError {
+  /** Where the refused value is, from the root of the form. A user error has none unless you give it one. */
+  readonly path?: FieldsetPath;
+}
+
+/**
+ * Marks an output that `mountFields` made. Only a type. Without it `mountForm`
+ * would take a definition whose output has the input's type, and skip its checks.
+ */
+interface Checked {
+  readonly "~checked": true;
+}
+
+/** The `fields` option, refused when a check in them reads a field that isn't beside its own. */
+interface CheckedFields<F extends Fieldset> extends FieldsOption<F> {
+  readonly fields: F & CheckSiblings<F>;
+}
+
+/** A definition whose `onSubmit` takes the output of its fields. Mount it with `mountFields`. */
+export interface OutputDefinition<Options extends ConfigOption, F extends Fieldset, Props, Result> {
+  /** Only a type. It is never set at runtime. */
+  readonly "~types"?: DefinitionTypes<FieldsetInput<F>, FieldsetOutput<F>, Props, Awaited<Result>>;
+  /** Returns the config for one new instance, as `Definition` does. */
+  readonly resolve: (
+    ...args: ResolveArgs<Props>
+  ) => ResolvedDefinition<FieldsetInput<F>, FieldsetOutput<F> & Checked, Props, Result> &
+    CheckedFields<F> &
+    OptionsFor<Options, FieldsetInput<F>, FieldsetOutput<F>, Props, Result>;
+}
+
+type OutputConfig<Options extends ConfigOption, F extends Fieldset, Props, Result> = FieldsConfig<Options, F, Props, Result, FieldsetOutput<F>> & {
+  readonly fields: CheckSiblings<F>;
+};
+
+/** A define function that needs `fields` and gives `onSubmit` their output. */
+export type OutputDefine<Options extends ConfigOption> = <F extends Fieldset, Props = undefined, Result = undefined>(
+  config:
+    | OutputConfig<Options, F, Props, Result>
+    | ((props: Props) => OutputConfig<Options, F, Props, Result>),
+) => OutputDefinition<Options, F, Props, Result>;
+
+/**
+ * The step after `withFields` that types `onSubmit` with what the fields'
+ * schemas return. Put it last, since it changes only types and later steps
+ * would lose them. `mountFields` makes the output.
+ *
+ * ```ts
+ * const define = pipe(defineForm, withFields, withOutput);
+ * const booking = define(({ guest }: { guest: string }) => ({
+ *   fields: { guest: field("", validate(required)), nights: schemaField(countSchema, "1") },
+ *   defaultValues: { guest },
+ *   onSubmit: (values) => save(values.guest, values.nights), // A string and a number.
+ * }));
+ * const { form, dispose } = mountFields({ definition: booking, engine: createSubmissionEngine }, { guest: "Ada" });
+ * ```
+ */
+export function withOutput<Options extends ConfigOption>(define: FieldsDefine<Options>): OutputDefine<Options> {
+  // `withFields` passes `onSubmit` and the other options on without calling them.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  return define as unknown as OutputDefine<Options>;
+}
+
+export interface MountFieldsOptions<F extends Fieldset, Props, Result> {
+  readonly definition: Pick<OutputDefinition<ConfigOption, F, Props, Result>, "resolve">;
+  readonly engine: SubmissionEngine;
+}
+
+const toError = (found: FieldsetIssue): FieldsetError =>
+  found.source === "schema" ? { message: found.issue.message, path: found.path } : { ...found.error, path: found.path };
+
+/** Validates one submission's input and puts the issues on the top-level fields they are in. */
+function checkOutput<F extends Fieldset>(
+  form: Pick<FormState<FieldsetInput<F>>, "get" | "run" | "update">,
+  fields: F & CheckSiblings<F>,
+  { input, signal }: ValidateContext<FieldsetInput<F>>,
+) {
+  const finish = (result: FieldsetResult<FieldsetOutput<F>>) => {
+    if (result.status === "cancelled" || signal.aborted) return false;
+    // The engine settles as `failed` with what was thrown. The value may be fine, so the issues stay.
+    if (result.status === "failed") throw result.failures[0]?.cause;
+    const found = result.status === "invalid" ? result.issues : [];
+    form.run(() => {
+      const { values } = form.get();
+      for (const key of Object.keys(fields)) {
+        // After an edit neither these issues nor the older ones are about the value.
+        const edited = !Object.is(own(values, key), own(input, key));
+        const current = edited ? [] : found.filter(({ path }) => path[0] === key);
+        setIssues<Record<string, unknown>>(form, key, current.map(toError));
+      }
+    });
+    // This is the one place that makes a checked output.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    return result.status === "valid" && { input, output: result.output as FieldsetOutput<F> & Checked };
+  };
+  const result = validateFieldset<F>(fields, input, { signal });
+  return result instanceof Promise ? result.then(finish) : finish(result);
+}
+
+/**
+ * `mountForm` for a definition made with `withOutput`. Every submit runs each
+ * field's checks and schema once on the values from when it started, and
+ * `onSubmit` gets the output.
+ *
+ * Refused values settle the submission as `invalid`. Their errors go on the
+ * top-level field they are in, with the full `path`, next to the user errors.
+ * A field edited while an asynchronous schema runs gets none of them.
+ *
+ * A check or schema that throws settles it as `failed` with what it threw, the
+ * first one in declaration order. The form then keeps the issues it had.
+ */
+export function mountFields<F extends Fieldset, Props, Result>(
+  { definition, engine }: MountFieldsOptions<F, Props, Result>,
+  ...props: ResolveArgs<Props>
+): MountedForm<FieldsetInput<F>, Result, FieldsetError> {
+  // Resolved here and not by `mountForm`, because the checks need this instance's fields.
+  const resolved = definition.resolve(...props);
+  return mountForm(
+    {
+      definition: { resolve: () => resolved },
+      engine,
+      validate: (form, context) => checkOutput(form, resolved.fields, context),
+    },
+    ...props,
+  );
+}

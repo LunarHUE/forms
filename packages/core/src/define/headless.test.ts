@@ -214,6 +214,50 @@ describe("reset", () => {
     expect(await next).toMatchObject({ status: "succeeded" });
   });
 
+  it("leaves the pending submission alone when the state can't be reset", async () => {
+    const signals: PlatformAbortSignal[] = [];
+    let done!: (result: string) => void;
+    const definition = defineForm(() => ({
+      defaultValues: { name: "Ada" },
+      onSubmit: () => new Promise<string>((resolve) => { done = resolve; }),
+    }));
+    const { form } = mountForm({
+      definition,
+      engine: createSubmissionEngine,
+      validate: (_form, { signal }) => {
+        signals.push(signal);
+        return true;
+      },
+    });
+    form.field("name").setValue("Grace");
+    const attempt = form.submit();
+    await settle();
+    const before = form.get();
+    const [heard, statuses] = [vi.fn<() => void>(), vi.fn<() => void>()];
+    form.subscribe(heard);
+    form.status.subscribe(statuses);
+
+    expect(() => {
+      form.reset({
+        get values(): { name: string } {
+          throw new Error("no values");
+        },
+      });
+    }).toThrow("no values");
+    expect(form.get()).toBe(before);
+    expect(form.status.get()).toEqual({ status: "submitting", intent: undefined });
+    expect(signals.map(({ aborted }) => aborted)).toEqual([false]);
+    expect(form.submit()).toBe(attempt);
+    expect(heard).not.toHaveBeenCalled();
+    expect(statuses).not.toHaveBeenCalled();
+
+    done("saved");
+    const saved = { status: "succeeded", intent: undefined, result: "saved" };
+    expect(await attempt).toEqual(saved);
+    expect(form.status.get()).toEqual(saved);
+    expect(statuses).toHaveBeenCalledTimes(1);
+  });
+
   it("lets an engine's abort listener submit the reset values", async () => {
     let resubmit: (() => void) | undefined;
     const engine: SubmissionEngine = (hooks) => {

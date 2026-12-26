@@ -1,3 +1,4 @@
+import type { FormError } from "../errors.js";
 import { featurePlan } from "../features/plan.js";
 import { equalValues } from "../internal/equality.js";
 import { createFieldHandles, type FieldHandles } from "../internal/field-handle.js";
@@ -16,9 +17,9 @@ export type SubmitStatus<Result> =
   | Settlement<undefined, Result>;
 
 /** One form without a framework. */
-export interface HeadlessForm<V, Result> extends Pick<FormState<V>, "get" | "subscribe" | "run"> {
+export interface HeadlessForm<V, Result, E = FormError> extends Pick<FormState<V, E>, "get" | "subscribe" | "run"> {
   /** Returns the handle of a top-level field, the same one on every call. */
-  readonly field: FieldHandles<V>;
+  readonly field: FieldHandles<V, E>;
   /** It changes on its own, so subscribe to it apart from the form's state. */
   readonly status: Pick<TransactionState<SubmitStatus<Result>>, "get" | "subscribe">;
   /**
@@ -83,7 +84,7 @@ export interface MountTransformOptions<V extends object, Output, Props, Result> 
   readonly validate: ValidateForm<NoInfer<V>, NoInfer<Output>>;
 }
 
-type MountedForm<V, Result> = Pick<Mounted<HeadlessForm<V, Awaited<Result>>, undefined, Awaited<Result>>, "form" | "dispose">;
+export type MountedForm<V, Result, E = FormError> = Pick<Mounted<HeadlessForm<V, Awaited<Result>, E>, undefined, Awaited<Result>>, "form" | "dispose">;
 
 const idle = { status: "idle" } as const;
 
@@ -204,10 +205,11 @@ export function mountForm<V extends object, Output, Props, Result>(
             // Everything is in place before any listener runs. That includes the
             // aborted signal's, which may submit again as soon as `cancel` is called.
             status.run(() => {
-              status.set(idle);
               try {
                 state.run(() => {
+                  // First, since it may throw. The submission is then still pending, and its status stays.
                   state.reset(options);
+                  status.set(idle);
                   submission.cancel();
                 });
               } catch (error) {

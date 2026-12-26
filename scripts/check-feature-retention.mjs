@@ -46,11 +46,17 @@ for (const step of ["configOption", "withFields"]) {
     import { configOption } from "../packages/core/dist/esm/define/extension.js";
     import { pipe } from "../packages/core/dist/esm/define/pipe.js";
     import { withFields } from "../packages/core/dist/esm/define/with-fields.js";
+    import { mountForm } from "../packages/core/dist/esm/define/headless.js";
+    import { mountFields } from "../packages/core/dist/esm/define/with-output.js";
 
+    export const mount = mountForm;
     export const define = pipe(defineForm, ${step === "withFields" ? step : `configOption("summary")`});
   `);
   const hasFields = modules.some(id => /\/(with-fields|fields\/\w+)\.js$/.test(id));
   assert.equal(hasFields, step === "withFields", `${step} build, fields modules`);
+  // `mountFields` is imported but unused, so a form that doesn't mount with it bundles no validation.
+  const hasValidation = modules.some(id => /\/(with-output|issues|schema|validation\/\w+)\.js$/.test(id));
+  assert.ok(!hasValidation, `${step} build, validation modules`);
 }
 
 async function bundle(name, source) {
