@@ -40,7 +40,7 @@ type CheckRequires<Needed extends object, Names extends string> = [Exclude<keyof
   : FeatureError<`List "${Exclude<keyof Needed, Names> & string}" in requires.`>;
 
 /** `unknown` when neither the form nor an earlier feature uses `Name`. */
-type CheckFree<Name extends string, Form, Features> = Name extends keyof Form
+export type CheckFree<Name extends string, Form, Features> = Name extends keyof Form
   ? FeatureError<`Feature name "${Name}" is reserved.`>
   : Name extends keyof Features
     ? FeatureError<`Feature "${Name}" is already in this form.`>

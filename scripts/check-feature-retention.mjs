@@ -27,6 +27,27 @@ for (const selected of ["original", "replacement"]) {
   }
 }
 
+// `journal` is imported every time. Its consumer finds it by name, so another provider replaces it.
+for (const provider of [undefined, "replacement()", "journal()"]) {
+  const { code, modules } = await bundle("journal", `
+    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
+    import { feature } from "../packages/core/dist/esm/features/feature.js";
+    import { journal } from "../packages/core/dist/esm/features/journal.js";
+    import { featurePlan, installFeatures } from "../packages/core/dist/esm/features/plan.js";
+
+    const replacement = /* @__PURE__ */ feature({ name: "journal", setup: () => globalThis.replacementJournal() });
+    const history = /* @__PURE__ */ feature({
+      name: "history",
+      requires: ["journal"],
+      setup: ({ form }) => form.journal.subscribe(globalThis.record),
+    });
+    const plan = pipe(featurePlan({})${provider ? `, ${provider}, history()` : ""});
+    export const install = (form, onCleanup) => installFeatures(plan, form, onCleanup);
+  `);
+  assert.equal(modules.some(id => id.endsWith("/features/journal.js")), provider === "journal()", `${provider} build, journal`);
+  assert.equal(code.includes("replacementJournal"), provider === "replacement()", `${provider} build, replacement journal`);
+}
+
 // `latestWins` is imported every time, so only a form that calls it bundles it.
 for (const selected of ["createSubmissionEngine", "custom", "latestWins(createSubmissionEngine)", "latestWins(custom)"]) {
   const { code, modules } = await bundle("engine", `
