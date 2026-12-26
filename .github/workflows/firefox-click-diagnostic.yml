@@ -1,0 +1,43 @@
+name: Firefox click diagnostic
+
+# TEMPORARY, never merge. Compares lost clicks in Firefox with Playwright
+# tracing on and off. Runs only on its own pull request. Lost clicks fail the job.
+on:
+  pull_request:
+    branches: [next/0.3.0]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firefox-click-diagnostic-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: firefox click diagnostic
+    if: >-
+      github.head_ref == 't3/firefox-dirty-click-diagnostic'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          run-all: "true"
+      - uses: ./.github/actions/playwright
+        with:
+          browser: firefox
+      - name: Compare tracing on and off
+        working-directory: e2e
+        env:
+          E2E_BROWSER: firefox
+          E2E_FRAMEWORKS: react19
+          DIAGNOSTIC_SEED: ${{ github.run_id }}-${{ github.run_attempt }}
+          # The specs import the library from source, as in run.ts.
+          NODE_OPTIONS: --conditions=@lunarhue/source
+        run: bun x playwright test --config playwright.diagnostic.config.ts

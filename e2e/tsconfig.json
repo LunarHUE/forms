@@ -10,5 +10,5 @@
     "noEmit": true,
     "customConditions": ["@lunarhue/source"]
   },
-  "include": ["*.ts", "contract", "specs", "changed"]
+  "include": ["*.ts", "contract", "specs", "changed", "diagnostic"]
 }
