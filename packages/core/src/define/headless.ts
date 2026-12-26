@@ -1,5 +1,5 @@
 import type { FormError } from "../errors.js";
-import { featurePlanOf, type FeaturePlan, installPlan, type NoFeatures, type OnCleanup } from "../features/plan.js";
+import { featurePlanOf, type FeaturePlan, installPlan, type NoFeatures } from "../features/plan.js";
 import { equalValues } from "../internal/equality.js";
 import { createFieldHandles, type FieldHandles } from "../internal/field-handle.js";
 import { createFormState, type FormState } from "../internal/form-state.js";
@@ -11,7 +11,7 @@ import type { Settlement, Snapshot, SubmissionEngine, SubmissionEngineFor, Submi
 import type { PlatformAbortSignal } from "../value.js";
 import type { Definition, ResolveArgs, ResolvedDefinition } from "./definition.js";
 import type { ConfigOption } from "./extension.js";
-import { type Mounted, mountInstance } from "./mount.js";
+import { type Cleanups, createCleanups, type Mounted, mountInstance } from "./mount.js";
 import type { SubmissionDefinition, SubmissionWiring } from "./with-submission.js";
 
 /**
@@ -159,13 +159,15 @@ type LooseForm<V, Result> = HeadlessForm<V, Awaited<Result>, FormError, unknown,
 export type LooseFeatures = (plan: never, form: never, update: never) => FeaturePlan<object, object>;
 
 /** What `mountHeadless` takes. The call and its intent are unknown in it. Only the overloads tie them to the definition. */
-interface MountHeadlessOptions<V extends object, Output, Props, Result, Form extends object>
+export interface MountHeadlessOptions<V extends object, Output, Props, Result, Form extends object>
   extends Pick<FormSource<V, Output, Props, Result>, "engine" | "wrapState"> {
   readonly definition: { readonly resolve: (...props: ResolveArgs<Props>) => ResolvedDefinition<V, Output, Props, Result, never> };
   /** Checks what is about to be submitted. `checkWith` makes it from a `validate` option. */
   readonly check?: ReturnType<typeof checkWith<V, Output>>;
   /** Makes the form that the caller gets from the plain one, with the form's `update`. */
-  readonly finish: (form: LooseForm<V, Result>, onCleanup: OnCleanup, update: FormState<V>["update"]) => Form;
+  readonly finish: (form: LooseForm<V, Result>, update: FormState<V>["update"]) => Form;
+  /** `finishWith` makes it. As in `mountInstance`. */
+  readonly cleanups?: Cleanups | undefined;
   /**
    * Connects what a definition and features can hook into. Only `connectSteps`
    * does. A form that can have neither leaves it out, and so doesn't ship it.
@@ -189,24 +191,28 @@ export const checkWith = <V extends object, Output>(validate: ValidateForm<V, Ou
     ));
 
 /**
- * The `finish` of a form that can have `features`. `extend` makes the form that they
+ * The `finish` and `cleanups` of one form that can have `features`. `extend` makes the form that they
  * are installed on. Its `dispose` runs once, after the features' cleanups.
  */
-export const finishWith =
-  <V extends object, Result, Form extends object>(
-    features: LooseFeatures | undefined,
-    extend: (form: LooseForm<V, Result>) => { readonly form: Form; dispose?(this: void): void },
-  ): MountHeadlessOptions<V, unknown, unknown, Result, Form>["finish"] =>
-  (plain, onCleanup, update) => {
-    const { form, dispose } = extend(plain);
-    // First, since the cleanups run in reverse.
-    if (dispose) onCleanup(dispose);
-    // The overloads typed the option for the form that `extend` returns.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    const add = features as ((plan: FeaturePlan<Form, NoFeatures>, form: Form, write: typeof update) => FeaturePlan<Form, object>) | undefined;
-    const plan = featurePlanOf(form);
-    return installPlan(add ? add(plan, form, update) : plan, form, onCleanup);
+export function finishWith<V extends object, Result, Form extends object>(
+  features: LooseFeatures | undefined,
+  extend: (form: LooseForm<V, Result>) => { readonly form: Form; dispose?(this: void): void },
+): Pick<MountHeadlessOptions<V, unknown, unknown, Result, Form>, "finish" | "cleanups"> {
+  const cleanups = createCleanups();
+  return {
+    cleanups,
+    finish(plain, update) {
+      const { form, dispose } = extend(plain);
+      // First, since the cleanups run in reverse.
+      if (dispose) cleanups.add(dispose);
+      // The overloads typed the option for the form that `extend` returns.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      const add = features as ((plan: FeaturePlan<Form, NoFeatures>, form: Form, write: typeof update) => FeaturePlan<Form, object>) | undefined;
+      const plan = featurePlanOf(form);
+      return installPlan(add ? add(plan, form, update) : plan, form, cleanups.add);
+    },
   };
+}
 
 /** What `connectSteps` adds to one form. */
 interface Connected<V extends object, Result> extends Partial<Pick<SubmissionWiring<V, unknown, unknown[]>, "intent">> {
@@ -329,21 +335,21 @@ export function mountForm<V extends object, Output, Props, Result, Features exte
   ...props: ResolveArgs<Props>
 ): Featured<MountedForm<V, Result>, Features>;
 export function mountForm<V extends object, Output, Props, Result>(
-  { features, validate, ...options }: Omit<MountHeadlessOptions<V, Output, Props, Result, never>, "finish" | "connect" | "check"> & {
+  { features, validate, ...options }: Omit<MountHeadlessOptions<V, Output, Props, Result, never>, "finish" | "cleanups" | "connect" | "check"> & {
     readonly validate?: ValidateForm<V, Output, true> | undefined;
     readonly features?: LooseFeatures | undefined;
   },
   ...props: ResolveArgs<Props>
 ): MountedForm<V, Result, FormError, unknown, unknown[]> {
   return mountHeadless(
-    { ...options, check: checkWith(validate), connect: connectSteps, finish: finishWith(features, (form: LooseForm<V, Result>) => ({ form })) },
+    { ...options, check: checkWith(validate), connect: connectSteps, ...finishWith(features, (form: LooseForm<V, Result>) => ({ form })) },
     ...props,
   );
 }
 
 /** Makes the form of `mountForm`, or with another `finish` that of another mount function. */
 export function mountHeadless<V extends object, Output, Props, Result, Form extends object>(
-  { definition, engine, check, wrapState, connect, finish }: MountHeadlessOptions<V, Output, Props, Result, Form>,
+  { definition, engine, check, wrapState, connect, cleanups, finish }: MountHeadlessOptions<V, Output, Props, Result, Form>,
   ...props: ResolveArgs<Props>
 ): { readonly form: Form; dispose(this: void): void } {
   type Status = SubmitStatus<Awaited<Result>, unknown>;
@@ -392,7 +398,7 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
           },
         };
       },
-      createForm: ({ state, status, run, refuseInRun, connected, field }, submission, onCleanup) => {
+      createForm: ({ state, status, run, refuseInRun, connected, field }, submission) => {
         const plain: LooseForm<V, Result> = {
           field,
           get: state.get,
@@ -440,8 +446,9 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
             if (thrown) throw thrown.error;
           },
         };
-        return finish(plain, onCleanup, state.update);
+        return finish(plain, state.update);
       },
+      cleanups,
     },
     ...props,
   );

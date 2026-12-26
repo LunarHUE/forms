@@ -248,7 +248,7 @@ export function mountFields<F extends Fieldset, Props, Result>(
       wrapState: tracked ? (state) => tracked.wrapState(state, wrapRest) : wrapRest,
       connect: connectSteps,
       // Before the features, so that they get the form the caller gets.
-      finish: finishWith(features, (form: LooseForm<F, Result>) => {
+      ...finishWith(features, (form: LooseForm<F, Result>) => {
         // `mountHeadless` disposes the plain form itself.
         const plain = { form, dispose() {} };
         const extended = timed ? timed.extend(plain) : plain;
