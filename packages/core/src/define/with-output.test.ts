@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
 import { schemaField } from "../fields/schema.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import { createSubmissionEngine } from "../submission/engine.js";
+import { validateWith } from "../validation/dependencies.js";
 import { defineForm } from "./definition.js";
 import { configOption, type ConfigOption } from "./extension.js";
 import { pipe } from "./pipe.js";
@@ -138,6 +140,82 @@ describe("an invalid submission", () => {
     settle(refused("Second"));
     expect(await second).toMatchObject({ status: "invalid" });
     expect(form.get().errors).toEqual({ slow: [{ message: "User" }], name: [{ message: "Required", path: ["name"] }] });
+  });
+});
+
+/** A form with rows in rows. Every row has a check that reads the field beside it. */
+function makeOrder(nested: StandardSchemaV1<string, number>) {
+  const seen = vi.fn<(from: string, order: object) => void>();
+  const onSubmit = vi.fn<(values: unknown) => void>();
+  const from = validateWith(["to"], (value: string, order: { to: string }) => {
+    seen(value, order);
+    return Number(value) > Number(order.to) ? { message: `After ${order.to}` } : undefined;
+  });
+  const span = { from: field(schemaField(count, "0"), from), to: schemaField(count, "0") };
+  const atMost = validateWith(["max"], (rows: readonly unknown[], { max }: { max: string }) =>
+    rows.length > Number(max) ? { message: `At most ${max}` } : undefined);
+  const lines = field(each({ ...span, parts: each({ ...span, size: schemaField(nested, "0") }) }), atMost);
+  const definition = define({
+    fields: { max: schemaField(count, "2"), lines },
+    onSubmit: (values) => {
+      onSubmit(values);
+      return values.lines.map((line) => line.to + line.parts.reduce((sum, part) => sum + part.size, 0));
+    },
+  });
+  return { ...mountFields({ definition, engine }), seen, onSubmit };
+}
+
+describe("rows and sibling checks", () => {
+  it("submit nested rows as their schemas' output and give each check the edited values beside it", async () => {
+    const { form, seen, onSubmit } = makeOrder(schema(async (value) => toCount(value)));
+    const parts = [{ from: "3", to: "4", size: "5" }, { from: "6", to: "7", size: "8" }];
+    const lines = [{ from: "1", to: "2", parts }, { from: "0", to: "9", parts: [] }];
+    form.field("lines").setValue(lines);
+    expect(await form.submit()).toEqual({ status: "succeeded", intent: undefined, result: [15, 9] });
+    expect(onSubmit.mock.calls).toEqual([[{
+      max: 2,
+      lines: [
+        { from: 1, to: 2, parts: [{ from: 3, to: 4, size: 5 }, { from: 6, to: 7, size: 8 }] },
+        { from: 0, to: 9, parts: [] },
+      ],
+    }]]);
+    expect(seen.mock.calls).toEqual([["1", lines[0]], ["3", parts[0]], ["6", parts[1]], ["0", lines[1]]]);
+    expect(form.get().values).toEqual({ max: "2", lines });
+  });
+
+  it("put the array's error and each row's indexed ones on the array, and clear them once fixed", async () => {
+    const { form, onSubmit } = makeOrder(count);
+    const good = { from: "0", to: "1", parts: [] };
+    const bad = { ...good, parts: [{ from: "0", to: "1", size: "1" }, { from: "5", to: "4", size: "x" }] };
+    form.field("lines").setValue([good, bad, { ...good, from: "3" }]);
+    form.field("lines").setErrors({ message: "User" });
+    expect(await form.submit()).toMatchObject({ status: "invalid" });
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(form.get().errors).toEqual({
+      lines: [
+        { message: "At most 2", path: ["lines"] },
+        { message: "After 4", path: ["lines", 1, "parts", 1, "from"] },
+        { message: "Not a number", path: ["lines", 1, "parts", 1, "size"] },
+        { message: "After 1", path: ["lines", 2, "from"] },
+        { message: "User" },
+      ],
+    });
+    form.field("lines").setValue([good]);
+    expect(await form.submit()).toMatchObject({ status: "succeeded", result: [1] });
+    expect(form.get().errors).toEqual({});
+  });
+
+  it("read the values from when the submission started", async () => {
+    const { slow, runs } = deferred();
+    const seen = vi.fn<(value: string, values: object) => void>();
+    const end = field("2", validateWith(["start"], (value: string, values: { start: string }) => { seen(value, values); }));
+    const { form } = mountFields({ definition: define({ fields: { start: schemaField(slow, "1"), end }, onSubmit: (values) => values }), engine });
+    form.field("start").setValue("3");
+    const attempt = form.submit();
+    form.field("start").setValue("4");
+    runs[0]?.resolve({ value: 30 });
+    expect(await attempt).toMatchObject({ status: "succeeded", result: { start: 30, end: "2" } });
+    expect(seen.mock.calls).toEqual([["2", { start: "3", end: "2" }]]);
   });
 });
 

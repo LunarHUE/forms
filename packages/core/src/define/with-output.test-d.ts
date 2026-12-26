@@ -1,14 +1,18 @@
 import { describe, expectTypeOf, it } from "vitest";
+import { each } from "../fields/each.js";
 import { field, validate, type Field } from "../fields/field.js";
+import type { Fieldset } from "../fields/fieldset.js";
 import { schemaField } from "../fields/schema.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { Settlement, SubmissionEngine } from "../submission/engine.js";
+import { validateWith } from "../validation/dependencies.js";
+import type { CheckSiblings } from "../validation/fieldset.js";
 import { defineForm, type InputOf, type OutputOf, type PropsOf, type ResultOf, type SubmitContext } from "./definition.js";
 import { configOption, type ConfigOption } from "./extension.js";
 import { mountForm } from "./headless.js";
 import { pipe } from "./pipe.js";
 import { withFields } from "./with-fields.js";
-import { mountFields, withOutput } from "./with-output.js";
+import { mountFields, withOutput, type OutputDefinition } from "./with-output.js";
 
 interface Summary extends ConfigOption {
   readonly summary?: (input: this["~form"]["input"], output: this["~form"]["output"]) => void;
@@ -127,5 +131,75 @@ describe("mountFields", () => {
         expectTypeOf(values.loose).toEqualTypeOf<unknown>();
       },
     });
+  });
+});
+
+declare const afterStart: (end: number, values: { start: number }) => { message: string } | undefined;
+declare const fewerThan: (rows: readonly unknown[], values: { max: number }) => { message: string } | undefined;
+declare const numeric: StandardSchemaV1<string, number>;
+declare const formTypes: ConfigOption["~form"];
+const mountAny = <F extends Fieldset>(definition: OutputDefinition<ConfigOption, F, undefined, undefined>) => mountFields({ definition, engine });
+
+describe("rows and sibling checks", () => {
+  const end = field(0, validateWith(["start"], afterStart));
+  const range = { start: field(0), end };
+  const limited = field(each(range), validateWith(["max"], fewerThan));
+
+  it("types nested rows with their output", () => {
+    const lines = each({ due: schemaField(date, ""), parts: each({ ...range, due: schemaField(date, "") }) });
+    const form = define({
+      fields: { lines },
+      onSubmit: (values) => {
+        expectTypeOf(values).toEqualTypeOf<{ lines: { due: Date; parts: { start: number; end: number; due: Date }[] }[] }>();
+        return values.lines.length;
+      },
+    });
+    const mounted = mountFields({ definition: form, engine });
+    expectTypeOf(mounted.form.submit()).toEqualTypeOf<Promise<Settlement<undefined, number>>>();
+    mounted.form.field("lines").setValue([{ due: "", parts: [{ start: 0, end: 1, due: "" }] }]);
+    // @ts-expect-error A row is edited as a string.
+    mounted.form.field("lines").setValue([{ due: new Date(), parts: [] }]);
+  });
+
+  it("takes checks that find what they read beside their field", () => {
+    const form = define((props: { max: number }) => ({
+      fields: { ...range, max: field(props.max), group: range, rows: limited },
+      onSubmit: (values) => values.rows.map((row) => row.end),
+    }));
+    expectTypeOf(mountFields({ definition: form, engine }, { max: 1 }).form.submit()).toEqualTypeOf<Promise<Settlement<undefined, number[]>>>();
+  });
+
+  it("refuses a name that is missing or has another type", () => {
+    expectTypeOf<{ end: typeof end }>().not.toExtend<CheckSiblings<{ end: typeof end }>>();
+    // @ts-expect-error There is no "start".
+    define({ fields: { end } });
+    // @ts-expect-error Nor is there one in a callback's config.
+    define(() => ({ fields: { end } }));
+    // @ts-expect-error "start" is a string.
+    define({ fields: { start: field(""), end } });
+    // @ts-expect-error The check reads the edited string, not the schema's output.
+    define({ fields: { start: schemaField(numeric, ""), end } });
+    // @ts-expect-error "start" is outside the group.
+    define({ fields: { start: field(0), group: { end } } });
+    // @ts-expect-error "start" is outside the row.
+    define({ fields: { start: field(0), rows: each({ end }) } });
+    // @ts-expect-error A nested row lacks "start".
+    define({ fields: { rows: each({ ...range, inner: each({ end }) }) } });
+    // @ts-expect-error The array's check reads "max".
+    define({ fields: { rows: limited } });
+  });
+
+  it("keeps the requirement at the mount, for a definition made some other way", () => {
+    type Fields = { end: typeof end };
+    expectTypeOf<ReturnType<OutputDefinition<ConfigOption, Fields, undefined, undefined>["resolve"]>["fields"]>().toEqualTypeOf<
+      Fields & CheckSiblings<Fields>
+    >();
+    // @ts-expect-error There is no "start".
+    mountFields({ definition: { resolve: () => ({ defaultValues: { end: 0 }, props: undefined, fields: { end }, "~form": formTypes }) }, engine });
+    mountFields({ definition: { resolve: () => ({ defaultValues: { start: 0, end: 0 }, props: undefined, fields: range, "~form": formTypes }) }, engine });
+  });
+
+  it("lets a generic caller pass a definition on", () => {
+    expectTypeOf(mountAny(define({ fields: range })).form.field("end").get().value).toEqualTypeOf<number>();
   });
 });
