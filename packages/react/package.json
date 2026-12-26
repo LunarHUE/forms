@@ -138,6 +138,13 @@
       "limit": "4 kB"
     },
     {
+      "name": "react, standalone define + field state + text ref",
+      "import": {
+        "dist/esm/index.js": "{ define, useForm, useFieldState, useTextRef }"
+      },
+      "limit": "4 kB"
+    },
+    {
       "name": "0.2 and 0.3 together",
       "path": "dist/esm/index.js",
       "import": "*",

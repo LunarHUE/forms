@@ -6,6 +6,7 @@ import {
   field,
   useFieldState,
   useForm,
+  useTextRef,
   withFields,
   type ConfigOption,
   type FieldState,
@@ -104,6 +105,22 @@ it("types a field's state by its handle, with custom options and fields too", ()
     useFieldState(form);
     // @ts-expect-error a field of createForms is read with useField
     useFieldState(useForm(createForms().define({ defaultValues: { name: "" } })).root.at("name"));
+  };
+  expectTypeOf(useMounted).toBeFunction();
+});
+
+it("takes a text input's ref from the handle of a string field", () => {
+  const texts = define({ defaultValues: { name: "", age: 36, size: "s" as "s" | "m" } as { name: string; age: number; size: "s" | "m"; note?: string } });
+  const useMounted = () => {
+    const form = useForm(texts);
+    expectTypeOf(useTextRef(form.field("name"))).toEqualTypeOf<(element: HTMLInputElement | null) => void>();
+    useTextRef(form.field("note"));
+    // @ts-expect-error typed text isn't a number
+    useTextRef(form.field("age"));
+    // @ts-expect-error typed text can be neither "s" nor "m"
+    useTextRef(form.field("size"));
+    // @ts-expect-error a field of createForms has inputProps
+    useTextRef(useForm(createForms().define({ defaultValues: { name: "" } })).root.at("name"));
   };
   expectTypeOf(useMounted).toBeFunction();
 });
