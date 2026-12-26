@@ -3,17 +3,23 @@ import {
   configOption,
   createForms,
   define,
+  each,
   field,
   useFieldState,
   useForm,
+  useRows,
   useTextRef,
   withFields,
+  withRows,
   type ConfigOption,
   type FieldState,
   type HeadlessForm,
   type InputOf,
   type PropsOf,
   type ResultOf,
+  type KeyedRows,
+  type Row,
+  type RowFieldState,
 } from "./index.js";
 
 interface Label extends ConfigOption {
@@ -123,6 +129,32 @@ it("takes a text input's ref from the handle of a string field", () => {
     useTextRef(form.field("size"));
     // @ts-expect-error a field of createForms has inputProps
     useTextRef(useForm(createForms().define({ defaultValues: { name: "" } })).root.at("name"));
+  };
+  expectTypeOf(useMounted).toBeFunction();
+});
+
+it("types the rows of a definition made with withRows", () => {
+  const members = each({ id: field(""), age: field(36) }, { keyOf: ({ id }) => id });
+  const team = withRows(withFields(define))((props: { title: string }) => ({
+    fields: { title: field(""), members },
+    defaultValues: { title: props.title },
+    onSubmit: async (values) => values.members.length,
+  }));
+  const useMounted = (row: Row) => {
+    const form = useForm(team, { title: "Lab" });
+    expectTypeOf(form).toExtend<HeadlessForm<{ title: string; members: { id: string; age: number }[] }, number>>();
+    const rows = form.rows("members");
+    expectTypeOf(rows).toEqualTypeOf<KeyedRows<{ id: string; age: number }>>();
+    expectTypeOf(useRows(rows)).toEqualTypeOf<readonly Row[]>();
+    expectTypeOf(useFieldState(rows.field(row, "age"))).toEqualTypeOf<RowFieldState<number>>();
+    useTextRef(rows.field(row, "id"));
+    // @ts-expect-error typed text isn't a number
+    useTextRef(rows.field(row, "age"));
+    // @ts-expect-error title has no rows
+    form.rows("title");
+    // @ts-expect-error the title is required
+    useForm(team);
+    expectTypeOf(useForm(define({ defaultValues: { name: "" } }))).not.toHaveProperty("rows");
   };
   expectTypeOf(useMounted).toBeFunction();
 });

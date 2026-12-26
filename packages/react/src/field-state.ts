@@ -1,4 +1,4 @@
-import type { FieldState, StateHandle } from "@lunarhue/forms-core";
+import type { FieldState, RowFieldHandle, RowFieldState, StateHandle } from "@lunarhue/forms-core";
 import { useSyncExternalStore } from "#lunarhue/react";
 
 /**
@@ -14,6 +14,9 @@ import { useSyncExternalStore } from "#lunarhue/react";
  * The server render and hydration use the state the form started with. A field
  * edited before its component hydrates shows the edit right after.
  */
-export function useFieldState<T, E>(handle: StateHandle<T, E>): FieldState<T, E> {
+export function useFieldState<T, E>(handle: StateHandle<T, E>): FieldState<T, E>;
+/** Reads one field of a row, from `form.rows(name).field(row, key)`. Its state has only the value. */
+export function useFieldState<T>(handle: RowFieldHandle<T>): RowFieldState<T>;
+export function useFieldState(handle: RowFieldHandle<unknown> | StateHandle<unknown, unknown>): RowFieldState<unknown> {
   return useSyncExternalStore(handle.subscribe, handle.get, handle["~initial"] ?? handle.get);
 }
