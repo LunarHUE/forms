@@ -1,4 +1,4 @@
-import { childOf, hasOwn, isPlainObject } from "../store/tree.js";
+import { hasOwn, isPlainObject, own } from "../internal/equality.js";
 import type { DefaultField, Field, FieldInput, FieldOutput } from "./field.js";
 
 /**
@@ -50,21 +50,22 @@ type DefaultsArgs<T> = [MissingDefault<T>] extends [never]
   ? [defaults?: FieldsetDefaults<T>]
   : [defaults: FieldsetDefaults<T>];
 
-const isField = (node: object): node is Field<unknown> => childOf(node, "~field") === true;
+const isRecord = (value: unknown): value is object => typeof value === "object" && value !== null && isPlainObject(value);
+const isField = (node: object): node is Field<unknown> => own(node, "~field") === true;
 
 function resolve(fieldset: unknown, defaults: unknown, path: readonly string[]): object {
   const name = path.length > 0 ? `"${path.join(".")}"` : "The fieldset";
-  if (!isPlainObject(fieldset)) throw new Error(`${name} must be a field or a plain object of fields.`);
-  if (!isPlainObject(defaults)) throw new Error(`${name} needs a plain object of defaults.`);
+  if (!isRecord(fieldset)) throw new Error(`${name} must be a field or a plain object of fields.`);
+  if (!isRecord(defaults)) throw new Error(`${name} needs a plain object of defaults.`);
   // `fromEntries` defines each key, so a field named `__proto__` can't change the prototype.
   return Object.fromEntries(
     Object.entries(fieldset).map(([key, node]) => {
       const at = [...path, key];
       const supplied = hasOwn(defaults, key);
-      const value = childOf(defaults, key);
-      if (!isPlainObject(node) || !isField(node)) return [key, resolve(node, supplied ? value : {}, at)];
+      const value = own(defaults, key);
+      if (!isRecord(node) || !isField(node)) return [key, resolve(node, supplied ? value : {}, at)];
       if (supplied) return [key, value];
-      if (hasOwn(node, "defaultValue")) return [key, childOf(node, "defaultValue")];
+      if (hasOwn(node, "defaultValue")) return [key, own(node, "defaultValue")];
       throw new Error(`"${at.join(".")}" has no default. Declare one on the field or pass it in.`);
     }),
   );

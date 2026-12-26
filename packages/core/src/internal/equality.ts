@@ -1,4 +1,4 @@
-const hasOwn = (object: object, key: string): boolean => Object.prototype.hasOwnProperty.call(object, key);
+export const hasOwn = (object: object, key: string): boolean => Object.prototype.hasOwnProperty.call(object, key);
 
 /** The own property `key` of `object`, or undefined. An inherited name such as `constructor` doesn't count. */
 export const own = (object: object, key: string): unknown => (hasOwn(object, key) ? Reflect.get(object, key) : undefined);
