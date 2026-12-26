@@ -115,7 +115,7 @@ interface LooseDefinition {
  * other rows' removal keep it. It goes away with its row, and when `keyOf`
  * can't tell where the row is. Without `keyOf` that is so after any edit of
  * the row. An error with a top-level name is an ordinary user error, which any
- * edit of that field clears.
+ * edit of that field clears. The next successful submit clears both.
  *
  * A step of its own, so a form that only rejects top-level fields doesn't ship
  * the code that finds rows.

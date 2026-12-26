@@ -6,7 +6,6 @@ import { createFormState, type FormState } from "../internal/form-state.js";
 import { createTransactionState, type TransactionState } from "../internal/transaction.js";
 import type { FormResetOptions } from "../store.js";
 import type { Settlement, Snapshot, SubmissionEngine, SubmissionEngineFor } from "../submission/engine.js";
-import type { SubmittedErrors } from "../submission/place.js";
 import type { PlatformAbortSignal } from "../value.js";
 import type { Definition, ResolveArgs, ResolvedDefinition } from "./definition.js";
 import type { ConfigOption } from "./extension.js";
@@ -206,8 +205,10 @@ export function mountForm<V extends object, Output, Props, Result>(
       createStore: (resolved: ResolvedDefinition<V, Output, Props, Result> & Partial<Wired<V>>) => {
         const { defaultValues, "~submission": wiring } = resolved;
         const created = createFormState(defaultValues, equalValues);
-        const state = wrapState?.(created) ?? created;
+        const wrapped = wrapState?.(created) ?? created;
+        const state = wiring ? wiring.track(wrapped) : wrapped;
         const status = createTransactionState<Status>(idle);
+        const publish = (next: Status) => { status.set(next.status === "cancelled" ? idle : next); };
         let depth = 0;
         const refuseInRun = (name: string) => {
           if (depth > 0) throw new Error(`Call ${name}() after run(), not inside it.`);
@@ -246,8 +247,8 @@ export function mountForm<V extends object, Output, Props, Result>(
               // oxlint-disable-next-line typescript/no-unsafe-type-assertion
               return checked === true ? { input, output: input as unknown as Output } : checked;
             },
-            publish: (next: Status) => status.set(next.status === "cancelled" ? idle : next),
-            ...(wiring && { place: (input: V, errors: SubmittedErrors<V>) => wiring.place(state, input, errors) }),
+            publish,
+            ...wiring?.hooks(wiring.place, state, status, publish),
           },
         };
       },

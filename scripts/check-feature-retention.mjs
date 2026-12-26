@@ -78,7 +78,7 @@ for (const step of ["withReject", "withSubmission()"]) {
     export const define = pipe(defineForm, ${step});
   `);
   const submission = modules.flatMap(id => /\/submission\/(\w+)\.js$/.exec(id)?.[1] ?? []);
-  assert.deepEqual(submission.toSorted(), step === "withReject" ? ["place"] : ["arguments", "place"], `${step} build, submission modules`);
+  assert.deepEqual(submission.toSorted(), step === "withReject" ? ["place", "rejected"] : ["arguments", "place", "rejected"], `${step} build, submission modules`);
 }
 
 for (const tracked of [false, true]) {
@@ -96,9 +96,9 @@ for (const tracked of [false, true]) {
 // All the steps are imported, so only those in the pipe decide what a fieldset form bundles.
 for (const [steps, expected] of Object.entries({
   "": [],
-  ", withReject": ["place"],
-  ", withSubmission()": ["arguments", "place"],
-  ", withReject, withRowErrors": ["place", "place-rows"],
+  ", withReject": ["place", "rejected"],
+  ", withSubmission()": ["arguments", "place", "rejected"],
+  ", withReject, withRowErrors": ["place", "place-rows", "rejected"],
 })) {
   const { modules } = await bundle("fields-submission", `
     import { defineForm } from "../packages/core/dist/esm/define/definition.js";
