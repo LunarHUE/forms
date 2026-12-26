@@ -95,7 +95,7 @@ export function createArrayRows<V extends object, E, K extends ArrayKey<V>>(
   const release = state.beforeWrite((next, current) => {
     const items = itemsOf(next);
     // A transaction that ends on the array it started with changed no rows.
-    const known = [written, settled].find((list) => list?.items === items);
+    const known = [settled, written].find((list) => list?.items === items);
     written = undefined;
     lists.set(next, known ?? rows.replace(listOf(current), items));
   });

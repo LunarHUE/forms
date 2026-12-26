@@ -37,14 +37,14 @@ const few = validate((rows: readonly unknown[]) => (rows.length > 2 ? { message:
 function mount(members: Member[] = [a, b, c], { keyed = true, ...options }: FieldRowsOptions & { keyed?: boolean } = {}) {
   const onSubmit = vi.fn<(values: unknown) => void>();
   const declared = keyed ? each(row, { keyOf: ({ id }) => id }) : each(row);
-  let state: FormState<Record<string, unknown>, FieldsetError> | undefined;
+  let state: Pick<FormState<Record<string, unknown>, FieldsetError>, "get" | "update"> | undefined;
   const source: FieldRowsSource = (fields) => {
     const connection = fieldRows(options)(fields);
     return {
       ...connection,
       wrapState(given) {
         const wrapped = connection.wrapState(given);
-        state = wrapped as unknown as typeof state;
+        state = wrapped;
         return wrapped;
       },
     };
@@ -67,6 +67,7 @@ function mount(members: Member[] = [a, b, c], { keyed = true, ...options }: Fiel
   };
   return {
     ...mounted,
+    members,
     rows,
     at,
     onSubmit,
@@ -304,8 +305,7 @@ async function submitted(...args: Parameters<typeof mount>) {
   const made = mount(...args);
   await made.form.submit();
   const start = made.form.get();
-  const members = start.values.members as Member[];
-  return { ...made, start, restore: (options?: WriteOptions) => { made.form.field("members").setValue(members, options); } };
+  return { ...made, start, restore: (options?: WriteOptions) => { made.form.field("members").setValue(made.members, options); } };
 }
 
 describe("going back to the starting array inside a run", () => {
@@ -353,10 +353,10 @@ describe("going back to the starting array inside a run", () => {
     });
     rows.remove(at(0));
     const left = shown();
-    const items = form.get().values.members as Member[];
+    const items = rows.get().items;
     form.run(() => {
       rows.remove(at(0));
-      form.field("members").setValue(items);
+      rows.replace(items);
     });
     expect(shown()).toEqual(left);
   });
@@ -430,10 +430,10 @@ describe("going back to the starting array inside a run", () => {
       },
     });
     write = () => {
-      const items = form.get().values.members as Member[];
+      const items = rows.get().items;
       form.run(() => {
         rows.remove(at(1));
-        form.field("members").setValue(items);
+        rows.replace(items);
       });
     };
     rows.remove(at(0));
