@@ -1,10 +1,19 @@
 import { batch, createSignal } from "#solid";
+import * as solid from "solid-js";
 import { getOwner, onCleanup, type Accessor } from "solid-js";
 import { webSubmit, type SubmitTarget, type WebSubmit, type WebSubmitOptions } from "../../../bind/src/web.js";
 import type { ResolveArgs } from "../../../core/src/define/definition.js";
-import type { FieldRows } from "../../../core/src/define/field-rows.js";
+import type { FieldRows, RowsForm } from "../../../core/src/define/field-rows.js";
 import type { FieldTimingSource, Timed } from "../../../core/src/define/field-timing.js";
-import { mountForm, type HeadlessForm, type MountFormOptions, type SubmitStatus } from "../../../core/src/define/headless.js";
+import {
+  mountForm,
+  type FeaturesOption,
+  type HeadlessForm,
+  type LooseFeatures,
+  type MountedForm,
+  type MountFormOptions,
+  type SubmitStatus,
+} from "../../../core/src/define/headless.js";
 import {
   mountFields,
   type FieldsetError,
@@ -13,6 +22,7 @@ import {
   type MountTimedOptions,
 } from "../../../core/src/define/with-output.js";
 import type { FormError } from "../../../core/src/errors.js";
+import type { NoFeatures } from "../../../core/src/features/plan.js";
 import type { ArrayRows } from "../../../core/src/fields/array-rows.js";
 import type { Fieldset, FieldsetInput } from "../../../core/src/fields/fieldset.js";
 import type { RowList } from "../../../core/src/fields/rows.js";
@@ -61,25 +71,141 @@ export interface SolidRowsForm<F extends Fieldset, Result> extends SolidForm<Fie
   readonly rows: FieldRows<F>;
 }
 
-/** Disposes the form with the current owner and keeps whatever else it has, such as `rows`. */
-function adapt<V, Result, E>({ form, dispose }: { readonly form: HeadlessForm<V, Result, E>; dispose(this: void): void }): SolidForm<V, Result, E> {
-  onCleanup(dispose);
+/**
+ * What this needs from a feature named `connection`. Written out here, so that
+ * a substitute works and no form bundles core's `connection()` through this.
+ */
+interface Connectable {
+  connect(this: void): void;
+  disconnect(this: void): void;
+}
+
+/** The APIs of a form's features. Any names will do, but a `connection` must be one that this can drive. */
+interface AdapterFeatures {
+  readonly connection?: Connectable;
+  readonly [name: string]: unknown;
+}
+
+/** `Form` with the features' APIs. Without features it is `Form` itself. */
+type WithFeatures<Form, Features extends object> = [keyof Features] extends [never] ? Form : Form & Features;
+
+/** The form's `connection` feature, found by name. The overloads check that it is one. */
+function connectionOf(form: object): Connectable | undefined {
+  const { connection }: { readonly connection?: Connectable } = form;
+  return connection;
+}
+
+/**
+ * Runs `callback` after the first render, before the effects that are created
+ * after this one, such as a child's. That is `onMount` in Solid 1. Solid 2 has
+ * none, and its `onSettled` runs after every effect. Neither major runs the
+ * callback on the server. Solid 2 takes a hydration id for the effect there
+ * too, so call this in both places or in neither.
+ */
+function onMounted(callback: () => void) {
+  interface Calls {
+    readonly onMount?: (callback: () => void) => void;
+    readonly createEffect: (compute: () => void, apply: () => void) => void;
+  }
+  const { onMount, createEffect }: Calls = solid;
+  if (onMount) onMount(callback);
+  else createEffect(() => {}, callback);
+}
+
+/** Runs every task, even after one throws, then throws the first error. */
+function runAll(tasks: readonly (() => void)[]) {
+  let thrown: { readonly error: unknown } | undefined;
+  for (const task of tasks) {
+    try {
+      task();
+    } catch (error) {
+      thrown ??= { error };
+    }
+  }
+  if (thrown) throw thrown.error;
+}
+
+/**
+ * Connects once the current owner has mounted, and disposes the form with that
+ * owner. An owner that is disposed before that never connects. A `connect`
+ * that throws reaches the nearest error boundary, as from any other effect. The
+ * form is disposed first, because Solid 2 keeps the failed owner until the
+ * boundary goes, and what had started would run until then.
+ */
+function connectWithOwner(form: object, dispose: () => void) {
+  const connection = connectionOf(form);
+  if (!connection) {
+    onCleanup(dispose);
+    return;
+  }
+  let disposed = false;
+  let started = false;
+  const release = () => {
+    if (disposed) return;
+    disposed = true;
+    // First, so that the resources still run when the cancelled submission is published.
+    // Core's connection has stopped after it. A substitute may have registered no cleanup.
+    runAll([dispose, () => { if (started) connection.disconnect(); }]);
+  };
+  onCleanup(release);
+  onMounted(() => {
+    if (disposed) return;
+    // Set first, because a `connect` that throws may have started something.
+    started = true;
+    try {
+      connection.connect();
+    } catch (error) {
+      try {
+        release();
+      } catch {
+        // The start's error is why there is nothing to show, so report that one.
+      }
+      throw error;
+    }
+  });
+}
+
+/**
+ * `run` and `reset` with their commits batched. Core calls the listeners one
+ * by one. Solid 1 would run effects between them, and one that reads two
+ * fields would see half of the commit.
+ */
+function batchCommits<V>(form: Pick<HeadlessForm<V, unknown>, "run" | "reset">): Pick<HeadlessForm<V, unknown>, "run" | "reset"> {
   return {
-    ...form,
-    status: createSource(form.status),
-    // Core calls the listeners one by one. Solid 1 would run effects between
-    // them, and one that reads two fields would see half of the commit.
     run: (fn) => batch(() => form.run(fn)),
     reset: (to) => batch(() => form.reset(to)),
   };
 }
 
-/** Mounts a form that is disposed with the current owner. The props are read once, as the form is made. */
+/** `features` for the core form that has these types. */
+type AddFeatures<V, Result, E = FormError> = FeaturesOption<MountedForm<V, Result, E>, object>["features"];
+
+/** Gives `features` a form that batches its commits, like the one the component gets. */
+function batchFeatures<V, Result, E>(features: AddFeatures<V, Result, E>): AddFeatures<V, Result, E> {
+  return features && ((plan, form) => features(plan, { ...form, ...batchCommits(form) }));
+}
+
+/** Ties the form to the current owner and keeps whatever else it has, such as `rows` and its features. */
+function adapt<V, Result, E>({ form, dispose }: { readonly form: HeadlessForm<V, Result, E>; dispose(this: void): void }): SolidForm<V, Result, E> {
+  connectWithOwner(form, dispose);
+  return { ...form, ...batchCommits(form), status: createSource(form.status) };
+}
+
+/**
+ * Mounts a form that is disposed with the current owner. The props are read
+ * once, as the form is made. So are its `features`. One named `connection` is
+ * connected once the owner has mounted, so on the server the setups run but no
+ * resource starts.
+ */
+export function createHeadlessForm<V extends object, Props, Result, Features extends AdapterFeatures = NoFeatures>(
+  options: MountFormOptions<V, Props, Result> & FeaturesOption<MountedForm<V, Result>, Features>,
+  ...props: ResolveArgs<Props>
+): WithFeatures<SolidForm<V, Awaited<Result>>, Features>;
 export function createHeadlessForm<V extends object, Props, Result>(
-  options: MountFormOptions<V, Props, Result>,
+  options: MountFormOptions<V, Props, Result> & FeaturesOption<MountedForm<V, Result>, object>,
   ...props: ResolveArgs<Props>
 ): SolidForm<V, Awaited<Result>> {
-  return adapt(mountForm(options, ...props));
+  return adapt(mountForm({ ...options, features: batchFeatures(options.features) }, ...props));
 }
 
 /**
@@ -99,29 +225,36 @@ function batchTiming(timing: FieldTimingSource): FieldTimingSource {
 /**
  * `createHeadlessForm` for `mountFields`. With `rows: fieldRows()` the form has
  * `rows`. With `timing: fieldTiming()` it has `validate`, and its handles `handleBlur`.
+ * `features` get the form with its rows and timed handles.
  */
-export function createFieldsForm<F extends Fieldset, Props, Result>(
-  options: MountFieldRowsOptions<F, Props, Result> & MountTimedOptions<F, Props, Result>,
+export function createFieldsForm<F extends Fieldset, Props, Result, Features extends AdapterFeatures = NoFeatures>(
+  options: MountFieldRowsOptions<F, Props, Result> & MountTimedOptions<F, Props, Result> &
+    FeaturesOption<Timed<F, RowsForm<F, Result>>, Features>,
   ...props: ResolveArgs<Props>
-): Timed<F, { readonly form: SolidRowsForm<F, Awaited<Result>> }>["form"];
-export function createFieldsForm<F extends Fieldset, Props, Result>(
-  options: MountTimedOptions<F, Props, Result>,
+): WithFeatures<Timed<F, { readonly form: SolidRowsForm<F, Awaited<Result>> }>["form"], Features>;
+export function createFieldsForm<F extends Fieldset, Props, Result, Features extends AdapterFeatures = NoFeatures>(
+  options: MountTimedOptions<F, Props, Result> &
+    FeaturesOption<Timed<F, MountedForm<FieldsetInput<F>, Result, FieldsetError>>, Features>,
   ...props: ResolveArgs<Props>
-): Timed<F, { readonly form: SolidForm<FieldsetInput<F>, Awaited<Result>, FieldsetError> }>["form"];
-export function createFieldsForm<F extends Fieldset, Props, Result>(
-  options: MountFieldRowsOptions<F, Props, Result>,
+): WithFeatures<Timed<F, { readonly form: SolidForm<FieldsetInput<F>, Awaited<Result>, FieldsetError> }>["form"], Features>;
+export function createFieldsForm<F extends Fieldset, Props, Result, Features extends AdapterFeatures = NoFeatures>(
+  options: MountFieldRowsOptions<F, Props, Result> & FeaturesOption<RowsForm<F, Result>, Features>,
   ...props: ResolveArgs<Props>
-): SolidRowsForm<F, Awaited<Result>>;
-export function createFieldsForm<F extends Fieldset, Props, Result>(
-  options: MountFieldsOptions<F, Props, Result>,
+): WithFeatures<SolidRowsForm<F, Awaited<Result>>, Features>;
+export function createFieldsForm<F extends Fieldset, Props, Result, Features extends AdapterFeatures = NoFeatures>(
+  options: MountFieldsOptions<F, Props, Result> &
+    FeaturesOption<MountedForm<FieldsetInput<F>, Result, FieldsetError>, Features>,
   ...props: ResolveArgs<Props>
-): SolidForm<FieldsetInput<F>, Awaited<Result>, FieldsetError>;
+): WithFeatures<SolidForm<FieldsetInput<F>, Awaited<Result>, FieldsetError>, Features>;
 export function createFieldsForm<F extends Fieldset, Props, Result>(
-  options: MountFieldsOptions<F, Props, Result>,
+  options: MountFieldsOptions<F, Props, Result> & { readonly features?: LooseFeatures | undefined },
   ...props: ResolveArgs<Props>
 ): SolidForm<FieldsetInput<F>, Awaited<Result>, FieldsetError> {
   const { timing } = options;
-  return adapt(mountFields({ ...options, timing: timing && batchTiming(timing) }, ...props));
+  // The overloads typed it for the form that `rows` and `timing` give.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const features = options.features as AddFeatures<FieldsetInput<F>, Result, FieldsetError>;
+  return adapt(mountFields({ ...options, timing: timing && batchTiming(timing), features: batchFeatures(features) }, ...props));
 }
 
 /**
