@@ -227,6 +227,8 @@ async function checkHeadless({ define }) {
   respond = () => pending.promise;
   const attempt = form.submit("save");
   assert.equal(form.submit("again"), attempt);
+  await Promise.resolve();
+  assert.equal(saves.length, 3, "reset while the handler is awaiting its result");
   form.reset();
   // Resolve before awaiting, so a reset that doesn't cancel fails instead of hanging.
   pending.resolve("late");
