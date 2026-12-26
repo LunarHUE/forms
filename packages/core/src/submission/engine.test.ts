@@ -22,12 +22,12 @@ it("keeps the raw snapshot for placement while submitting transformed output", a
 
 it("settles cancellation even when validation never resolves and permits immediate retry", async () => {
   let called = 0;
-  let aborted = () => false;
+  let signalOfFirst: { readonly aborted: boolean } | undefined;
   const engine = createSubmissionEngine<string, string, number, never, string>({
     publish() {},
     prepare(signal, intent) {
       if (intent === 2) return { input: "new", output: "new" };
-      aborted = () => signal.aborted;
+      signalOfFirst = signal;
       return new Promise<undefined>(() => {});
     },
     execute(value) { called++; return value; },
@@ -35,7 +35,7 @@ it("settles cancellation even when validation never resolves and permits immedia
   const pending = engine.submit(1);
   engine.cancel();
   const retry = engine.submit(2);
-  expect(aborted()).toBe(true);
+  expect(signalOfFirst?.aborted).toBe(true);
   expect(await pending).toEqual({ status: "cancelled", intent: 1 });
   expect(await retry).toEqual({ status: "succeeded", intent: 2, result: "new" });
   expect(called).toBe(1);

@@ -62,9 +62,9 @@ export function createSubmissionEngine<V, O, I, E, R, P = void>(hooks: Submissio
       const result = await hooks.execute(output, {
         input, intent, signal,
         reject(errors) {
-          if (active !== run) return;
+          if (active !== run) return undefined;
           rejected = true;
-          if (errors !== undefined) return hooks.place?.(input, errors);
+          return errors === undefined ? undefined : hooks.place?.(input, errors);
         },
       });
       if (active !== run) return;
