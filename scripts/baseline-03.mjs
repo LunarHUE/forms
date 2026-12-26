@@ -18,7 +18,7 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 // The default sort compares code units, so the order doesn't depend on locale.
 const files = [...new Set(readFileSync(0, "utf8").split(/\r?\n/))]
   .filter((file) => file !== "" && existsSync(join(root, file)))
-  .sort();
+  .toSorted();
 
 // Only direct children of packages/ are released. The manifests nested deeper
 // are subpath stubs and compatibility fixtures.
@@ -32,7 +32,7 @@ const packages = files
       name: manifest.name,
       version: manifest.version,
       dir,
-      subpaths: Object.keys(manifest.exports ?? {}).sort(),
+      subpaths: Object.keys(manifest.exports ?? {}).toSorted(),
       runtimeTests: own.filter((file) => /\.test\.tsx?$/.test(file)),
       typeTests: own.filter((file) => /\.test-d\.tsx?$/.test(file)),
     };
