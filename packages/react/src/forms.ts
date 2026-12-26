@@ -496,6 +496,18 @@ const useBrowserLayoutEffect = typeof document === "undefined" ? useEffect : use
  */
 export const useForm: {
   /**
+   * Takes a definition whose fields are also checked on edits and blurs, as the next signature does. The form
+   * also has `validate`, and its handles have `handleBlur` and `pending`. Pass the
+   * `subscribe` and `get` of `pending` to `useSyncExternalStore`.
+   */
+  <V extends object, Props, Result, Timed extends { readonly field: unknown; readonly rows: unknown; readonly validate: unknown }, O = V>(
+    // As below. `Timed` has the form's own `field`, whose handles know more than those of `HeadlessForm`.
+    definition: DefinedForm<V, O, Props, unknown> & Pick<DefinedForm<V, O, Props, Result>, "resolve"> & {
+      readonly "~mount": (...props: readonly unknown[]) => { readonly form: Timed };
+    },
+    ...props: ResolveArgs<NoInfer<Props>>
+  ): Omit<HeadlessForm<V, Awaited<Result>>, "field"> & Timed;
+  /**
    * Takes a definition made with `withRows`, as the next signature does. The form also has `rows`,
    * which `useRows` takes the result of.
    */
