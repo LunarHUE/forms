@@ -69,6 +69,10 @@ jobs:
       - if: steps.setup.outputs.docs-only != 'true'
         run: bun scripts/check-feature-retention.mjs
       - if: steps.setup.outputs.docs-only != 'true'
+        name: Measure and exercise headless form bundles
+        shell: bash
+        run: bun scripts/size-headless.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: steps.setup.outputs.docs-only != 'true'
         run: bun run size
       # Builds a few real forms from source and prints their sizes, with no limits.
       - if: steps.setup.outputs.docs-only != 'true'
