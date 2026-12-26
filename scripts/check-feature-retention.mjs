@@ -48,6 +48,7 @@ for (const step of ["configOption", "withFields"]) {
     import { withFields } from "../packages/core/dist/esm/define/with-fields.js";
     import { mountForm } from "../packages/core/dist/esm/define/headless.js";
     import { mountFields } from "../packages/core/dist/esm/define/with-output.js";
+    import { withReject, withSubmission } from "../packages/core/dist/esm/define/with-submission.js";
 
     export const mount = mountForm;
     export const define = pipe(defineForm, ${step === "withFields" ? step : `configOption("summary")`});
@@ -57,6 +58,23 @@ for (const step of ["configOption", "withFields"]) {
   // `mountFields` is imported but unused, so a form that doesn't mount with it bundles no validation.
   const hasValidation = modules.some(id => /\/(with-output|issues|schema|validation\/\w+)\.js$/.test(id));
   assert.ok(!hasValidation, `${step} build, validation modules`);
+  const hasSubmission = modules.some(id => /\/(with-submission|submission\/\w+)\.js$/.test(id));
+  assert.ok(!hasSubmission, `${step} build, submission modules`);
+}
+
+// A form that only rejects doesn't bundle the arguments. Neither step brings an engine.
+for (const step of ["withReject", "withSubmission()"]) {
+  const { modules } = await bundle("submission", `
+    import { defineForm } from "../packages/core/dist/esm/define/definition.js";
+    import { mountForm } from "../packages/core/dist/esm/define/headless.js";
+    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
+    import { withReject, withSubmission } from "../packages/core/dist/esm/define/with-submission.js";
+
+    export const mount = mountForm;
+    export const define = pipe(defineForm, ${step});
+  `);
+  const submission = modules.flatMap(id => /\/submission\/(\w+)\.js$/.exec(id)?.[1] ?? []);
+  assert.deepEqual(submission.toSorted(), step === "withReject" ? ["place"] : ["arguments", "place"], `${step} build, submission modules`);
 }
 
 async function bundle(name, source) {
