@@ -21,16 +21,16 @@ import type { FieldState, StateHandle } from "../../../core/src/internal/field-h
 // The least a Solid adapter needs on the 0.3 headless form. It lives with the
 // tests and imports core's and bind's source by path, since neither exports its part yet.
 
-/** What core lets an adapter read: a field handle, the form's status or the form itself. */
+/** What core lets an adapter read: a field handle, its `pending`, the form's status or the form itself. */
 interface Source<S> {
   get(this: void): S;
   subscribe(this: void, listener: () => void): () => void;
 }
 
 /** Mirrors `source` in a signal until the current owner is disposed. Call it in a component or a root. */
-export function createSource<S extends object>(source: Source<S>): Accessor<S> {
+export function createSource<S extends object | boolean>(source: Source<S>): Accessor<S> {
   // A write can come from a component body or a computation, so the signal allows owned writes.
-  // Core's snapshots are plain objects, never functions, so the plain-value form of `createSignal` applies.
+  // Core's snapshots are plain objects or booleans, never functions, so the plain-value form of `createSignal` applies.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const [state, setState] = createSignal<S>(source.get() as Exclude<S, Function>, { ownedWrite: true });
   onCleanup(source.subscribe(() => setState(() => source.get())));
