@@ -92,7 +92,8 @@ function Members({ form, label }: { readonly form: TeamForm; readonly label: str
   return <ul>{rows.map((row) => <MemberRow key={row.id} form={form} row={row} />)}</ul>;
 }
 
-function Team({ label = "team" }: { readonly label?: string }) {
+function Team(props: { readonly label?: string }) {
+  const label = props.label ?? "team";
   const form = useFieldsForm({ definition: team, engine: createSubmissionEngine, rows: fieldRows({ onStale }) });
   const { status } = useSubmitStatus(form);
   useEffect(() => {
