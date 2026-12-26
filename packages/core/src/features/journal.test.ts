@@ -72,6 +72,16 @@ function log({ subscribe }: Journal): string[] {
 }
 
 describe("transactions", () => {
+  it("makes no patch of the touched cells of keyed rows", () => {
+    const { form, subscribe } = setup();
+    const listener = vi.fn<(transaction: JournalTransaction) => void>();
+    subscribe(listener);
+    form.setTouched("tags", [{ item: () => ({}) }]);
+    expect(listener).not.toHaveBeenCalled();
+    form.setTouched("tags");
+    expect(listener.mock.calls.map(([{ patches }]) => patches)).toEqual([[{ member: "touched", key: "tags", before: undefined, after: true }]]);
+  });
+
   it("has a patch for each changed key, and the snapshots on both sides", () => {
     const { form, subscribe } = setup();
     const seen: JournalTransaction[] = [];

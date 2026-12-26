@@ -5,6 +5,9 @@ export const hasOwn = (object: object, key: PathSegment): boolean => Object.prot
 /** The own property `key` of `object`, or undefined. An inherited name such as `constructor` doesn't count. */
 export const own = (object: object, key: PathSegment): unknown => (hasOwn(object, key) ? Reflect.get(object, key) : undefined);
 
+/** True when both records are one object, or hold the same value at `key`. */
+export const sameAt = (a: object, b: object, key: string): boolean => a === b || Object.is(own(a, key), own(b, key));
+
 /** True when both have the same own keys and `same` holds for each pair of values. Works on arrays too. */
 export function sameEntries(a: object, b: object, same: (a: unknown, b: unknown) => boolean = Object.is): boolean {
   if (a === b) return true;

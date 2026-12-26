@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { define, each, field, withFields, withRows, type FormRows, type HeadlessForm, type KeyedRows } from "../index.js";
+import { define, each, field, withFields, withRows, type FieldsetInput, type FormRows, type HeadlessForm, type KeyedRows } from "../index.js";
+import type { CellSnapshot } from "../internal/form-state.js";
 import type { DefinitionInstance } from "./definition.js";
 
 const defineRows = withRows(withFields(define));
@@ -163,11 +164,16 @@ describe("a row's field", () => {
   });
 });
 
+function flagsOf(handle: { get: () => { dirty: boolean; touched: boolean } }) {
+  const { dirty, touched } = handle.get();
+  return { dirty, touched };
+}
+/** The touched cells that the state holds, which its public type leaves out. */
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion
+const cellsOf = (form: Pick<HeadlessForm<Team, unknown>, "get">) => (form.get() as unknown as CellSnapshot)["~cells"];
+const day = (value: number) => ({ on: new Date(value) });
+
 describe("a row field's dirty and touched", () => {
-  const flagsOf = (handle: { get: () => { dirty: boolean; touched: boolean } }) => {
-    const { dirty, touched } = handle.get();
-    return { dirty, touched };
-  };
   const clean = { dirty: false, touched: false };
 
   it("are its own, and leave its siblings and the array's touched alone", () => {
@@ -223,6 +229,95 @@ describe("a row field's dirty and touched", () => {
     expect(rows.field(at(0), "name").get()).toEqual({ value: "Ada", dirty: true, touched: false });
   });
 
+  it("are forgotten with a removed row, also when its array comes back", () => {
+    const { form, rows, at } = mount(team);
+    const [first, second] = [at(0), at(1)];
+    const [name, other] = [rows.field(first, "name"), rows.field(second, "name")];
+    const { items } = rows.get();
+    name.setTouched();
+    other.setTouched();
+    // Not while a run could still go back, or when it ends with the row in place.
+    form.run(() => {
+      rows.remove(first);
+      form.field("members").setValue([...items]);
+      form.field("members").setValue(items as Member[]);
+    });
+    expect([name.get().touched, other.get().touched]).toEqual([true, true]);
+    expect(cellsOf(form)).toHaveLength(2);
+    rows.remove(first);
+    expect(cellsOf(form)).toHaveLength(1);
+    form.field("members").setValue(items as Member[]);
+    expect([at(0) === first, name.get().touched, other.get().touched]).toEqual([true, false, true]);
+  });
+
+  it("never show in the form's touched, or mix with a field whose name looks like theirs", () => {
+    // The first row's id, and separators in every name.
+    const cells = each({ name: field(""), "k0~name": field(""), "a.b": field("") });
+    const nested = each({ a: cells, "a~k0": cells, "a~k0~a": cells });
+    const names = ["members~k0~name", "members.k0.name", "members/k0/name", "k0", "members~k0"] as const;
+    const cell = { name: "", "k0~name": "", "a.b": "" };
+    const fields = { members: cells, "members~k0~a": cells, nested, "members~k0~name": field(""), "members.k0.name": field(""), "members/k0/name": field(""), k0: field(""), "members~k0": field("") };
+    const { form: mounted } = defineRows({
+      fields,
+      defaultValues: { members: [cell], "members~k0~a": [cell], nested: [{ a: [cell, cell], "a~k0": [cell], "a~k0~a": [cell] }] },
+    })["~mount"]();
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const form = mounted as typeof mounted & HeadlessForm<FieldsetInput<typeof fields>, unknown>;
+    const inner = form.rows("nested");
+    const parent = rowAt(inner, 0);
+    const lists = [form.rows("members"), form.rows("members~k0~a"), inner.rows(parent, "a"), inner.rows(parent, "a~k0"), inner.rows(parent, "a~k0~a")];
+    const all = lists.flatMap((list) =>
+      list.get().rows.flatMap((row) => (["name", "k0~name", "a.b"] as const).map((key) => list.field(row, key))),
+    );
+    const array = vi.fn<() => void>();
+    form.field("members").subscribe(array);
+    for (const handle of all) {
+      const listeners = all.map((other) => {
+        const listener = vi.fn<() => void>();
+        const stop = other.subscribe(listener);
+        return { other, listener, stop };
+      });
+      handle.setTouched();
+      expect(all.filter((other) => other.get().touched)).toEqual([handle]);
+      expect(listeners.filter(({ listener }) => listener.mock.calls.length > 0).map(({ other }) => other)).toEqual([handle]);
+      expect(names.some((name) => form.field(name).get().touched)).toBe(false);
+      expect(Reflect.ownKeys(form.get().touched)).toEqual([]);
+      handle.setTouched(false);
+      for (const { stop } of listeners) stop();
+    }
+    expect(array).not.toHaveBeenCalled();
+    for (const name of names) form.field(name).setTouched();
+    expect(all.some((handle) => handle.get().touched)).toBe(false);
+    all[0]?.setTouched();
+    form.field("members~k0~name").setTouched(false);
+    expect(all[0]?.get().touched).toBe(true);
+    form.field("members").setTouched();
+    expect(form.get().touched).toStrictEqual({ "members.k0.name": true, "members/k0/name": true, k0: true, "members~k0": true, members: true });
+    expect(all.filter((handle) => handle.get().touched)).toHaveLength(1);
+    form.reset();
+    expect([form.get().touched, all.some((handle) => handle.get().touched)]).toEqual([{}, false]);
+  });
+
+  it("don't commit when a run leaves them as they were, and keep a flag it changes back", () => {
+    const { form, rows, at } = mount(team);
+    const [name, other] = [rows.field(at(0), "name"), rows.field(at(1), "name")];
+    const before = form.get();
+    form.run(() => { name.setTouched(); name.setTouched(false); });
+    expect(form.get()).toBe(before);
+    name.setTouched();
+    const touched = form.get();
+    name.setTouched();
+    expect(form.get()).toBe(touched);
+    expect(() => form.run(() => { other.setTouched(); form.run(() => { name.setTouched(false); }); throw new Error("undo"); })).toThrow("undo");
+    expect([form.get() === touched, name.get().touched, other.get().touched]).toEqual([true, true, false]);
+    form.field("members").setTouched();
+    form.field("members").setTouched(false);
+    expect([name.get().touched, form.get().touched]).toEqual([true, {}]);
+    // A refused reset keeps them.
+    expect(() => form.reset({ values: { title: "", members: [ada, ada] } })).toThrow("Two rows have the key");
+    expect(name.get().touched).toBe(true);
+  });
+
   it("are cleared by a reset, which wakes the field", () => {
     const { form, rows, at } = mount(team);
     const [first, second] = [at(0), at(1)];
@@ -267,7 +362,6 @@ describe("a row field's dirty and touched", () => {
 
   it("compare by content, and stay clean through a move without a key function", () => {
     const events = each({ on: field(new Date(0)) });
-    const day = (value: number) => ({ on: new Date(value) });
     const form = defineRows({ fields: { events }, defaultValues: { events: [day(1), day(2)] } })["~mount"]().form;
     const rows = form.rows("events");
     const first = rowAt(rows, 0);

@@ -1,8 +1,8 @@
 import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
-import { createItemRows, type EachKey, type EachRows } from "../fields/keyed-rows.js";
+import { createItemRows, type EachKey, type EachRows, type FormAround } from "../fields/keyed-rows.js";
+import type { Cell } from "../internal/form-state.js";
 import type { DefinitionInstance } from "./definition.js";
 import type { ConfigOption, ExtendedDefinition } from "./extension.js";
-import type { HeadlessForm } from "./headless.js";
 import type { FieldsConfig, FieldsDefine, FieldsOption } from "./with-fields.js";
 
 /** Returns the rows of the top-level `each` field at `key`, the same object on every call. */
@@ -42,7 +42,7 @@ export type RowsDefine<Options extends ConfigOption> = <F extends Fieldset, Prop
  * returns them, and they stay with `ada` when it moves.
  *
  * A row's field has its own `dirty` and `touched`, which move with the row.
- * `form.get().touched` holds the `touched` ones too, under internal keys with a `~`.
+ * Removing the row for good forgets them. `form.get().touched` has only the form's own fields.
  *
  * `keyOf` matches rows when the whole array is replaced or reset. Without it
  * they stay by index. Two rows of one array with the same key make the mount throw. Later
@@ -65,13 +65,19 @@ export function withRows<Options extends ConfigOption>(define: FieldsDefine<Opti
       ...definition,
       "~mount": (...props) => {
         const instance = mount(...props);
-        // `define` mounts a headless form.
+        // `define` mounts a headless form, which has all of these.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        const form = instance.form as HeadlessForm<Record<string, unknown>, unknown>;
+        const form = instance.form as FormAround;
         // Mounting just resolved the config, so these are this instance's own fields.
-        const { rows, track } = createItemRows(fields, (member) => form.get()[member], form.field, form.field);
+        const { rows, track } = createItemRows(fields, (member) => form.get()[member], form.field, form);
         track(form.get().values);
         form.beforeWrite(({ values }) => { track(values); });
+        // Lets go of the cells of removed rows. Once committed, no rollback brings them back.
+        form.subscribe(({ "~cells": cells }) => {
+          // The one place that changes a list in place, since writing a new one would commit again.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+          (cells as Cell[]).splice(0, cells.length, ...cells.filter(({ item }) => item("values")));
+        });
         // `FormRows` allows only the names of `each` fields.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         return { ...instance, form: { ...form, rows: rows as unknown as FormRows<F> } };

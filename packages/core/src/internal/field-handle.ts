@@ -1,8 +1,8 @@
 import type { FormError } from "../errors.js";
 import type { HandleBase, NamedFieldHandle, WriteOptions } from "../handle.js";
 import type { DeepReadonly } from "../value.js";
-import { own, sameEntries } from "./equality.js";
-import { type FormKey, type FormState, listAt } from "./form-state.js";
+import { own, sameAt, sameEntries } from "./equality.js";
+import { type Cell, type FormKey, type FormState, listAt } from "./form-state.js";
 import { memo } from "./memo.js";
 import { errorList, written } from "./write.js";
 
@@ -46,9 +46,6 @@ type Loose = FieldState<unknown, unknown>;
 const sameField = (a: Loose, b: Loose): boolean =>
   Object.is(a.value, b.value) && a.dirty === b.dirty && a.touched === b.touched && sameEntries(a.errors, b.errors);
 
-/** True when both records are one object, or hold the same value at `key`. */
-const sameAt = (a: object, b: object, key: string): boolean => a === b || Object.is(own(a, key), own(b, key));
-
 /**
  * Makes the handles of one form, each on first access. Call it once per form,
  * right after `createFormState` and outside `run`, so that every reader of
@@ -73,10 +70,10 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
 
   // Runs for every field listener on every commit, so it makes no objects and
   // skips the records the commit left alone.
-  const unchanged = (now: typeof committed, previous: typeof committed, key: string, flag: string): boolean =>
+  const unchanged = (now: typeof committed, previous: typeof committed, key: string): boolean =>
     sameAt(now.values, previous.values, key) &&
     sameAt(now.dirty, previous.dirty, key) &&
-    sameAt(now.touched, previous.touched, flag) &&
+    sameAt(now.touched, previous.touched, key) &&
     (sameAt(now.errors, previous.errors, key) || sameEntries(listAt(now.errors, key), listAt(previous.errors, key)));
 
   const make = (key: string) => {
@@ -102,19 +99,18 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
       key,
       get,
       "~initial": () => (initial ??= known(read(started, key))),
-      // Keyed rows pass a `flag`, the key in `touched` of one of their fields.
-      subscribe: (listener: () => void, flag = key) =>
+      subscribe: (listener: () => void) =>
         state.subscribe((now, previous) => {
-          if (!unchanged(now, previous, key, flag)) listener();
+          if (!unchanged(now, previous, key)) listener();
         }),
       setValue(value: unknown, options?: WriteOptions & { readonly replace?: boolean }) {
         state.setValue(key, written(own(state.get().values, key), value, options), options);
       },
-      setTouched: (touched?: boolean) => state.setTouched(key, touched),
+      // Keyed rows pass a list of cells.
+      setTouched: (touched?: boolean | readonly Cell[]) => state.setTouched(key, touched),
       setErrors: (errors: unknown) => state.setErrors(key, errorList(errors)),
     };
   };
 
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return memo(new Map(), make) as unknown as FieldHandles<V, E>;
+  return memo(new Map(), make);
 }

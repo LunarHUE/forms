@@ -1,6 +1,7 @@
-import { equalValues, own, sameEntries } from "../internal/equality.js";
-import type { StateHandle } from "../internal/field-handle.js";
+import { equalValues, own, sameAt, sameEntries } from "../internal/equality.js";
+import type { Cell, CellSnapshot, FormStateSnapshot } from "../internal/form-state.js";
 import { memo } from "../internal/memo.js";
+import type { TransactionState } from "../internal/transaction.js";
 import type { DeepReadonly } from "../value.js";
 import type { EachField } from "./each.js";
 import type { Fieldset, FieldsetInput } from "./fieldset.js";
@@ -23,8 +24,8 @@ export interface RowFieldHandle<T> {
   /** Internal: the state the form started with, which the adapters hydrate with. The current one for a row added later. */
   readonly "~initial": (this: void) => RowFieldState<T>;
   /**
-   * Calls `listener` after each commit that changed the array or this field's
-   * `touched`, so also when this state is the same. `get` then returns the
+   * Calls `listener` after each commit that changed the array, its baseline or
+   * this field's `touched`, so also when this state is the same. `get` then returns the
    * same object. Returns the function that unsubscribes.
    */
   subscribe(this: void, listener: () => void): () => void;
@@ -78,21 +79,19 @@ type Item = Readonly<Record<string, unknown>>;
 /** An item in the form's values or in its baseline. Undefined when that one doesn't have it. */
 type ItemIn = (this: void, member: "values" | "baseline") => Item | undefined;
 
-/**
- * Where an array is written, which is a form's field or, for a nested array, a
- * row's. `flag` is the key in the form's `touched` to watch in place of the
- * array's own.
- */
-interface ArrayHandle {
-  readonly setValue: (this: void, value: unknown) => void;
-  readonly subscribe: (this: void, listener: () => void, flag?: string) => () => void;
+/** Where an array is written, which is a form's field or, for a nested array, a row's. */
+type ArrayHandle = Pick<RowFieldHandle<unknown>, "setValue" | "subscribe">;
+
+/** The form's field that the rows are in, at any depth. It takes what the internal handle does. */
+interface RootHandle extends ArrayHandle {
+  readonly key: string;
+  readonly setTouched: (this: void, cells: readonly Cell[]) => void;
 }
 
-/** A row's field, which may itself be an array. */
-type CellHandle = Omit<RowFieldHandle<unknown>, "subscribe"> & ArrayHandle;
-
-/** Returns the form's handle of any key. A row's field keeps its `touched` at a key of its own. */
-type FlagHandles = (key: string) => Pick<StateHandle<unknown>, "get" | "setTouched">;
+/** The form around the rows, with the internal parts that its public type leaves out. */
+export interface FormAround extends Pick<TransactionState<FormStateSnapshot<Item, unknown> & CellSnapshot>, "get" | "subscribe" | "beforeWrite"> {
+  readonly field: (this: void, key: string) => RootHandle;
+}
 
 /** The rows of one array, with what only this module and `withRows` use. */
 interface TrackedRows extends KeyedRows<Item> {
@@ -114,21 +113,25 @@ interface ItemRows {
 
 /**
  * Keeps the rows of every `each` field directly in `fields`. `field` returns
- * the handle of one. In a row, `flags` is the form's own `field` and `prefix`
- * has the ids of the rows around, so each of the form's cells has its own flag.
+ * the handle of one. In a row, `root` is the form's field around it.
  */
+export function createItemRows(fields: Fieldset, itemIn: ItemIn, field: (key: string) => RootHandle, form: FormAround): ItemRows;
+export function createItemRows(fields: Fieldset, itemIn: ItemIn, field: (key: string) => ArrayHandle, form: FormAround, root: RootHandle): ItemRows;
 export function createItemRows(
   fields: Fieldset,
-  item: ItemIn,
+  itemIn: ItemIn,
   field: (key: string) => ArrayHandle,
-  flags: FlagHandles,
-  prefix = "",
+  form: FormAround,
+  root?: RootHandle,
 ): ItemRows {
   const made = new Map<string, TrackedRows>();
   for (const [key, node] of Object.entries(fields)) {
-    // Only `each` fields have it.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    if (own(node, "~each")) made.set(key, createKeyedRows(node as EachField, item, key, field(key), flags, prefix));
+    if (own(node, "~each")) {
+      const array = field(key);
+      // Only `each` fields have `~each`, and without a `root` the overload asked for handles that are one.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      made.set(key, createKeyedRows(node as EachField, itemIn, key, array, form, root ?? (array as RootHandle)));
+    }
   }
   return {
     rows: (key) => made.get(key),
@@ -155,8 +158,8 @@ function createKeyedRows(
   parent: ItemIn,
   key: string,
   array: ArrayHandle,
-  flags: FlagHandles,
-  outer: string,
+  form: FormAround,
+  root: RootHandle,
 ): TrackedRows {
   // The field's rows are what its `keyOf` takes.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
@@ -185,10 +188,10 @@ function createKeyedRows(
   const partsOf = memo(new WeakMap<Row, ItemRows & { readonly field: (name: string) => RowFieldHandle<unknown> }>(), (row) => {
     const item: ItemIn = (member) => itemOf(listIn(member), row);
     const started = itemOf(first, row);
-    const prefix = `${outer}${key}~${row.id}~`;
 
-    const field = memo(new Map<string, CellHandle>(), (name) => {
-      const flag = flags(prefix + name);
+    const field = memo(new Map<string, RowFieldHandle<unknown>>(), (name) => {
+      const cell: Cell = { item };
+      const isTouched = () => form.get()["~cells"].includes(cell);
       const initial: RowFieldState<unknown> = { value: started?.[name], dirty: false, touched: false };
       // The last state read. A row can be gone before a late component hydrates with it, so its first one counts.
       let state = initial;
@@ -196,7 +199,7 @@ function createKeyedRows(
         const current = item("values");
         if (current) {
           const value = current[name];
-          const next = { value, dirty: !equalValues(value, item("baseline")?.[name]), touched: flag.get().touched };
+          const next = { value, dirty: !equalValues(value, item("baseline")?.[name]), touched: isTouched() };
           if (!sameEntries(next, state)) state = next;
         }
         return state;
@@ -205,17 +208,26 @@ function createKeyedRows(
         key: name,
         get: read,
         "~initial": () => (started ? initial : read()),
-        subscribe: (listener, watched = prefix + name) => array.subscribe(listener, watched),
+        subscribe: (listener) =>
+          form.subscribe((now, previous) => {
+            if (
+              !sameAt(now.values, previous.values, root.key) ||
+              !sameAt(now.baseline, previous.baseline, root.key) ||
+              now["~cells"].includes(cell) !== previous["~cells"].includes(cell)
+            )
+              listener();
+          }),
         setValue(value) {
           const current = item("values");
           if (current && !Object.is(current[name], value)) set(row, { ...current, [name]: value });
         },
-        setTouched(touched) {
-          if (item("values")) flag.setTouched(touched);
+        setTouched(on = true) {
+          const cells = form.get()["~cells"];
+          if (item("values") && isTouched() !== on) root.setTouched(on ? [...cells, cell] : cells.filter((other) => other !== cell));
         },
       };
     });
-    return { field, ...createItemRows(each.row, item, field, flags, prefix) };
+    return { field, ...createItemRows(each.row, item, field, form, root) };
   });
 
   return {
@@ -237,7 +249,7 @@ function createKeyedRows(
     },
     subscribe: array.subscribe,
     field: (row, name) => partsOf(row).field(name),
-    rows: (row, key) => partsOf(row).rows(key),
+    rows: (row, name) => partsOf(row).rows(name),
     insert: edit(rows.insert),
     set,
     remove: edit(rows.remove),

@@ -78,6 +78,7 @@ function Order() {
 
 const input = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
 const shown = () => screen.queryAllByRole<HTMLInputElement>("textbox").map((element) => `${element.getAttribute("aria-label")}: ${element.value}`);
+const flags = () => screen.queryAllByRole("textbox").map((element) => `${element.getAttribute("aria-label")}: ${element.dataset["flags"]}`);
 
 function mounted() {
   if (!form) throw new Error("No form is mounted.");
@@ -124,7 +125,6 @@ it("renders only the inner row that was edited, and only its list for a move", (
 it("shows dirty and touched on the edited input alone, through moves, a removal and a reset", () => {
   render(<Order />);
   const { form: made, rows, pen, inner, red, blue } = mounted();
-  const flags = () => screen.queryAllByRole("textbox").map((element) => `${element.getAttribute("aria-label")}: ${element.dataset["flags"]}`);
   commits.clear();
   fireEvent.blur(input("pen red"));
   fireEvent.change(input("pen red"), { target: { value: "crimson" } });
