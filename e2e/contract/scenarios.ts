@@ -8,6 +8,7 @@ import { inspectScenario } from "./scenarios/inspect.js";
 import { maskScenario } from "./scenarios/mask.js";
 import { persistScenario } from "./scenarios/persist.js";
 import { rendersScenario } from "./scenarios/renders.js";
+import { rowsScenario } from "./scenarios/rows.js";
 import { rulesScenario } from "./scenarios/rules.js";
 import { saveScenario } from "./scenarios/save.js";
 import { standaloneScenario } from "./scenarios/standalone.js";
@@ -27,6 +28,7 @@ export const scenarios = [
   bindScenario,
   inspectScenario,
   standaloneScenario,
+  rowsScenario,
 ] as const;
 
 export type ScenarioId = (typeof scenarios)[number]["id"];

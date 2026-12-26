@@ -11,6 +11,7 @@ import { InspectPage } from "./pages/inspect.js";
 import { MaskPage } from "./pages/mask.js";
 import { PersistPage } from "./pages/persist.js";
 import { RendersPage } from "./pages/renders.js";
+import { RowsPage } from "./pages/rows.js";
 import { RulesPage } from "./pages/rules.js";
 import { SavePage } from "./pages/save.js";
 import { StandalonePage } from "./pages/standalone.js";
@@ -29,6 +30,7 @@ const pages: Pages<Component> = {
   bind: BindPage,
   inspect: InspectPage,
   standalone: StandalonePage,
+  rows: RowsPage,
 };
 
 interface AppProps {
