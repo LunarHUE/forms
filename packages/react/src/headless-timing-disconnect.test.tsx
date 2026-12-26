@@ -15,7 +15,8 @@ import { createSubmissionEngine } from "../../core/src/submission/engine.js";
 import { debounceAsync } from "../../core/src/validation/debounce-async.js";
 import type { FieldsetFailure } from "../../core/src/validation/fieldset.js";
 import { validateAsync } from "../../core/src/validation/validate-async.js";
-import { useFieldPending, useFieldsForm, useFieldState } from "./test/headless.js";
+import { useFieldPending } from "./index.js";
+import { useFieldsForm, useFieldState } from "./test/headless.js";
 
 // The timed checks of `mountFields`, stopped and started by React's effects.
 // Testing Library renders everything here under StrictMode.

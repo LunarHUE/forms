@@ -3,7 +3,7 @@ import { fieldTiming, type TimedHandle } from "../../core/src/define/field-timin
 import { withTimedValidation, withValidation } from "../../core/src/define/with-validation.js";
 import { schemaField } from "../../core/src/fields/schema.js";
 import type { DefinedForm, FormRows, HeadlessForm, KeyedRows, Row, RowFieldHandle, StandardSchemaV1 } from "./index.js";
-import { define, each, field, pipe, useFieldState, useForm, useRows, useTextRef, withFields, withRows } from "./index.js";
+import { define, each, field, pipe, useFieldPending, useFieldState, useForm, useRows, useTextRef, withFields, withRows } from "./index.js";
 
 // Definitions with timed checks. `withTimedValidation` isn't exported yet, so it comes from core's source.
 
@@ -43,6 +43,10 @@ it("adds validate, handleBlur and pending to a timed form, and keeps the rest", 
     expectTypeOf(due).toEqualTypeOf<TimedHandle<string>>();
     expectTypeOf(due.pending.get()).toEqualTypeOf<boolean>();
     expectTypeOf(useFieldState(due).value).toEqualTypeOf<string>();
+    expectTypeOf(useFieldPending(due)).toEqualTypeOf<boolean>();
+    expectTypeOf(useFieldPending(form.field("lines"))).toEqualTypeOf<boolean>();
+    // @ts-expect-error a row's fields are checked with their array
+    useFieldPending(form.rows("lines").field(row, "due"));
     useTextRef(due);
     // @ts-expect-error due is edited as text
     due.setValue(new Date());
@@ -84,6 +88,10 @@ it("leaves the other forms without them", () => {
     expectTypeOf(forms[2]).not.toHaveProperty("validate");
     expectTypeOf(forms[0].field("title")).not.toHaveProperty("handleBlur");
     expectTypeOf(forms[0].field("title")).not.toHaveProperty("pending");
+    // @ts-expect-error it checks only on a submit
+    useFieldPending(forms[0].field("title"));
+    // @ts-expect-error it has no checks
+    useFieldPending(forms[2].field("title"));
     expectTypeOf(forms[1].field("lines")).not.toHaveProperty("handleBlur");
     expectTypeOf(forms[2].field("title")).not.toHaveProperty("handleBlur");
   };

@@ -7,6 +7,7 @@ import { schemaField } from "../../../core/src/fields/schema.js";
 import { validateWith } from "../../../core/src/validation/dependencies.js";
 import { validateAsync } from "../../../core/src/validation/validate-async.js";
 import {
+  createFieldPending,
   createFieldState,
   createForm,
   createRows,
@@ -20,7 +21,6 @@ import {
   withRows,
 } from "../index.js";
 import { get, mount, settle, typeText } from "./dom.js";
-import { createSource } from "./headless-form.js";
 import { createEffect } from "./solid.js";
 
 // `createForm` with timed checks. `withTimedValidation` isn't exported yet, so it comes from core's source.
@@ -75,7 +75,7 @@ const text = (errors: readonly { readonly message: string }[]) => errors.map(({ 
 function TextField(props: { readonly handle: TimedHandle<string> }) {
   const { handle } = props;
   const state = createFieldState(handle);
-  const pending = createSource(handle.pending);
+  const pending = createFieldPending(handle);
   return (
     <input
       name={handle.key}
@@ -112,7 +112,7 @@ function mountOrder() {
     const rows = form.rows("lines");
     const list = createRows(rows);
     const [password, confirm, code] = [createFieldState(form.field("password")), createFieldState(form.field("confirm")), createFieldState(form.field("code"))];
-    const pending = createSource(form.field("code").pending);
+    const pending = createFieldPending(form.field("code"));
     createEffect(() => `${password().value}/${confirm().value} ${text(confirm().errors)}`.trim(), (now) => void seen.push(now));
     createEffect(() => `${pending() ? "pending" : "idle"} ${text(code().errors)}`.trim(), (now) => void seen.push(now));
     return (
@@ -233,4 +233,39 @@ it("drops its pending checks for good when its owner is disposed", async () => {
   form.field("code").setValue("b");
   expect([calls.length, form.get().errors, seen]).toEqual([1, {}, []]);
   expect(form.validate()).toEqual({ status: "cancelled" });
+});
+
+it("reads the pending state with its owner's subscription, and without one untracked", async () => {
+  let live = 0;
+  let form: ReturnType<typeof createOrder> | undefined;
+  const { host, dispose } = mount(() => {
+    form = createOrder();
+    const { pending } = form.field("lines");
+    const shown = createFieldPending({
+      pending: {
+        get: pending.get,
+        subscribe(listener) {
+          live++;
+          const stop = pending.subscribe(listener);
+          return () => {
+            live--;
+            stop();
+          };
+        },
+      },
+    });
+    return <p>{shown() ? "checking" : "idle"}</p>;
+  });
+  if (!form) throw new Error("No form is mounted.");
+  expect([host.textContent, live]).toEqual(["idle", 1]);
+  const code = form.field("code");
+  const pending = createFieldPending(code);
+  expect(pending()).toBe(false);
+  code.handleBlur();
+  expect(pending()).toBe(true);
+  await settle();
+  // Another field's check.
+  expect(host.textContent).toBe("idle");
+  dispose();
+  expect([pending(), live]).toEqual([false, 0]);
 });

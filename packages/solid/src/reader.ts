@@ -24,7 +24,7 @@ export function snapshotReader<S>(
   if (getOwner() === null) return read;
   const hydrating = isHydrating();
   const initial = hydrating ? serverRead() : read();
-  // Snapshots are frozen objects, never functions, so the plain-value form of `createSignal` applies.
+  // Snapshots are frozen objects or booleans, never functions, so the plain-value form of `createSignal` applies.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const [snapshot, setSnapshot] = createSignal<S>(initial as Exclude<S, Function>, { ownedWrite: true });
   const sync = () => {

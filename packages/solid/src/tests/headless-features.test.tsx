@@ -12,6 +12,7 @@ import { each } from "../../../core/src/fields/each.js";
 import { field, validate } from "../../../core/src/fields/field.js";
 import { createSubmissionEngine } from "../../../core/src/submission/engine.js";
 import { validateAsync } from "../../../core/src/validation/validate-async.js";
+import { createFieldPending } from "../index.js";
 import { get, getAs, mount, settle, typeText } from "./dom.js";
 import { createFieldsForm, createHeadlessForm, createSource } from "./headless-form.js";
 import { createEffect, Errored } from "./solid.js";
@@ -495,7 +496,7 @@ describe("fields form", () => {
       const form = make();
       made = form;
       const title = createSource(form.field("title"));
-      const pending = createSource(form.field("slug").pending);
+      const pending = createFieldPending(form.field("slug"));
       const members = createSource(form.field("members"));
       return (
         <>

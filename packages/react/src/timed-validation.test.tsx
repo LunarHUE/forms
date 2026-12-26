@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { Activity, useEffect } from "react";
+import { Activity, Suspense, use, useEffect } from "react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import { fieldTiming, type TimedHandle } from "../../core/src/define/field-timing.js";
 import { withTimedValidation } from "../../core/src/define/with-validation.js";
@@ -14,14 +16,14 @@ import {
   pipe,
   type RowFieldHandle,
   type StandardSchemaV1,
+  useFieldPending,
   useFieldState,
   useForm,
   useRows,
   withFields,
   withRows,
 } from "./index.js";
-import { useFieldPending } from "./test/headless.js";
-import { settle } from "./test/helpers.js";
+import { type Commits, settle, useCommits } from "./test/helpers.js";
 
 // `useForm` with timed checks. `withTimedValidation` isn't exported yet, so it comes from core's source.
 
@@ -228,4 +230,122 @@ it("drops its pending checks when it unmounts", async () => {
   form.field("code").setValue("b");
   expect([calls.length, form.get().errors]).toEqual([1, {}]);
   expect(form.validate()).toEqual({ status: "cancelled" });
+});
+
+const profile = pipe(define, withFields, withRows, withTimedValidation(fieldTiming({ on: "input" })))({
+  fields: { name: field("", ask), email: field("", ask), tags: each({ id: field(""), text: field("", ask) }, { keyOf: ({ id }) => id }) },
+  defaultValues: { tags: [{ id: "a", text: "" }] },
+});
+const useProfile = () => useForm(profile);
+let edited: ReturnType<typeof useProfile> | undefined;
+const commits: Commits = new Map();
+
+function Spinner({ label, handle }: { readonly label: string; readonly handle: Parameters<typeof useFieldPending>[0] }) {
+  useCommits(commits, label);
+  return <p aria-label={label}>{useFieldPending(handle) ? "checking" : "idle"}</p>;
+}
+
+function Profile({ shows }: { readonly shows: "name" | "email" }) {
+  const form = useProfile();
+  useEffect(() => {
+    edited = form;
+  }, [form]);
+  return (
+    <>
+      <Spinner label="field" handle={form.field(shows)} />
+      <Spinner label="tags" handle={form.field("tags")} />
+    </>
+  );
+}
+
+const spinner = (label: string) => screen.getByLabelText(label).textContent;
+
+it("renders a component again only when the pending state of its field changes", async () => {
+  const { rerender } = render(<Profile shows="name" />);
+  const form = edited;
+  commits.clear();
+  act(() => form?.field("email").setValue("a"));
+  expect([spinner("field"), commits.size]).toEqual(["idle", 0]);
+  act(() => form?.field("name").setValue("A"));
+  act(() => form?.field("name").setValue("Ada"));
+  expect(spinner("field")).toBe("checking");
+  expect(Object.fromEntries(commits)).toEqual({ field: 1 });
+  await answer("Taken");
+  expect(spinner("field")).toBe("idle");
+  expect(Object.fromEntries(commits)).toEqual({ field: 2 });
+
+  // The array is pending as a whole, whichever row is checked.
+  const tags = form?.rows("tags");
+  const [row] = tags?.get().rows ?? [];
+  act(() => { if (row) tags?.field(row, "text").setValue("new"); });
+  expect([spinner("field"), spinner("tags")]).toEqual(["idle", "checking"]);
+  await answer();
+  expect(spinner("tags")).toBe("idle");
+
+  // Given another handle, it reads that one.
+  act(() => form?.field("email").setValue("b"));
+  rerender(<Profile shows="email" />);
+  expect(spinner("field")).toBe("checking");
+  await answer();
+  expect(spinner("field")).toBe("idle");
+});
+
+it("unsubscribes when the component unmounts or gets another handle", () => {
+  const live = { a: 0, b: 0 };
+  const counted = (key: keyof typeof live) => ({
+    pending: {
+      get: () => key === "b",
+      subscribe: () => {
+        live[key]++;
+        return () => { live[key]--; };
+      },
+    },
+  });
+  const [a, b] = [counted("a"), counted("b")];
+  const { rerender, unmount } = render(<Spinner label="counted" handle={a} />);
+  expect([spinner("counted"), live]).toEqual(["idle", { a: 1, b: 0 }]);
+  rerender(<Spinner label="counted" handle={b} />);
+  expect([spinner("counted"), live]).toEqual(["checking", { a: 0, b: 1 }]);
+  unmount();
+  expect(live).toEqual({ a: 0, b: 0 });
+});
+
+/** Set by a test to hold back the hydration of `Late`. */
+let held: Promise<void> | undefined;
+
+function Late({ form }: { readonly form: ReturnType<typeof useProfile> }) {
+  if (held) use(held);
+  return <Spinner label="late" handle={form.field("name")} />;
+}
+
+function LatePage() {
+  const form = useProfile();
+  useEffect(() => {
+    edited = form;
+  }, [form]);
+  return <Suspense fallback={null}><Late form={form} /></Suspense>;
+}
+
+it("hydrates as idle, then shows a check that started before", async () => {
+  held = undefined;
+  const container = document.body.appendChild(document.createElement("div"));
+  container.innerHTML = renderToString(<LatePage />);
+  const served = screen.getByLabelText("late");
+  expect(spinner("late")).toBe("idle");
+  let release: (() => void) | undefined;
+  held = new Promise((resolve) => {
+    release = resolve;
+  });
+  const onRecoverableError = vi.fn<(error: unknown) => void>();
+  const root = await act(async () => hydrateRoot(container, <LatePage />, { onRecoverableError }));
+  act(() => edited?.field("name").setValue("Ada"));
+  expect(spinner("late")).toBe("idle");
+  await act(async () => release?.());
+  expect(onRecoverableError).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("late")).toBe(served);
+  expect(spinner("late")).toBe("checking");
+  await answer();
+  expect(spinner("late")).toBe("idle");
+  act(() => root.unmount());
+  container.remove();
 });
