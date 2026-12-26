@@ -1,4 +1,4 @@
-import { batch, createSignal, isServer } from "#solid";
+import { batch, createSignal, isHydrating, isServer } from "#solid";
 import * as solid from "solid-js";
 import { getOwner, onCleanup, type Accessor } from "solid-js";
 import { webSubmit, type SubmitTarget, type WebSubmit, type WebSubmitOptions } from "../../../bind/src/web.js";
@@ -71,6 +71,47 @@ export function createRowList(state: Accessor<Pick<RowsState<unknown, unknown>, 
   return () => {
     if (!isServer) keepFocus();
     return state().rows;
+  };
+}
+
+/** What a text input needs of the value it edits. */
+interface TextSource {
+  /** The form's current text, not a signal's. Undefined once its row is gone. */
+  readonly get: () => string | undefined;
+  /** Saves what the user typed, as the input's own handler does. */
+  readonly edit: (text: string) => void;
+}
+
+/**
+ * A ref for a text input that may hold text from before hydration. Solid
+ * doesn't write `value` while it hydrates, so the input would show text that
+ * the form doesn't have. Once hydration is over, that text is saved as an edit
+ * if the form still has what the server rendered. If the form has changed
+ * since, the input shows the form's text. Create it in the component that
+ * renders the input.
+ */
+export function createTextRef({ get, edit }: TextSource): (element: HTMLInputElement) => void {
+  if (isServer || !isHydrating()) return () => {};
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+  });
+  return (element) => {
+    // `defaultValue` is the attribute, which typing doesn't change.
+    const { value: typed, defaultValue: served, selectionStart, selectionEnd, selectionDirection } = element;
+    // An edit now would change what the rest of the page hydrates with.
+    queueMicrotask(() => {
+      const current = get();
+      if (disposed || current === undefined) return;
+      const keep = typed !== served && current === served;
+      const text = keep ? typed : current;
+      if (element.value !== text) {
+        element.value = text;
+        // A write since then replaced the typed text. Email and number inputs have no selection.
+        if (keep && selectionStart !== null) element.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+      }
+      if (keep) edit(typed);
+    });
   };
 }
 

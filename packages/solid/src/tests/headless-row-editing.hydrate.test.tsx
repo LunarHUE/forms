@@ -39,19 +39,28 @@ async function settle() {
   await Promise.resolve();
 }
 
-async function hydrateRoster() {
+interface Changes {
+  /** Runs while the page hydrates, before its rows render. */
+  readonly during?: (form: RosterForm) => void;
+  /** Runs right after, in the same task. */
+  readonly after?: (form: RosterForm) => void;
+}
+
+async function hydrateRoster({ during, after }: Changes = {}) {
   const log: string[] = [];
   let live = 0;
   let made: RosterForm | undefined;
   const dispose = hydrate(
-    () => <RosterApp log={log} onForm={(form) => { made = form; }} onLive={(change) => { live += change; }} onSubmit={onSubmit} />,
+    () => <RosterApp log={log} onForm={(form) => { made = form; during?.(form); }} onLive={(change) => { live += change; }} onSubmit={onSubmit} />,
     host,
   );
   stop = dispose;
-  flush();
-  await settle();
   if (!made) throw new Error("The form was not created.");
   const form = made;
+  after?.(form);
+  flush();
+  await settle();
+  await settle();
   const rows = form.rows("people");
   return {
     form,
@@ -107,6 +116,22 @@ function typeOver(text: string) {
   activeElement.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
+/** Types into the server's input and leaves "da" selected. */
+function typeEarly(): HTMLInputElement {
+  const element = input("Name 1");
+  element.focus();
+  typeText(element, "Ada!");
+  element.setSelectionRange(1, 3, "backward");
+  return element;
+}
+
+/** Moves the first person to the second place. */
+const moveFirst = ({ rows }: RosterForm) => {
+  const people = rows("people");
+  const [row] = people.get().rows;
+  if (row) people.move(row, 1);
+};
+
 it("adopts the server's rows, labels and focused input, and then edits that row", async () => {
   const served = [...host.querySelectorAll("*")];
   const grace = input("Name 2");
@@ -127,6 +152,97 @@ it("adopts the server's rows, labels and focused input, and then edits that row"
   expect(people().map(({ name }) => name)).toEqual(["Ada", "Glce", "Alan"]);
   expect(shown()).toEqual(shownFor(people()));
   expect(caret(grace).slice(0, 2)).toEqual([2, 2]);
+});
+
+describe("text typed before hydration", () => {
+  const typed = { id: 1, name: "Ada!", email: "ada@example.com" };
+  const [ada, grace, alan] = roster;
+
+  it("is in the input and the form after it, follows the row and is submitted", async () => {
+    const element = typeEarly();
+    const { form, people, live } = await hydrateRoster();
+    expect(element.value).toBe("Ada!");
+    expect(people()).toEqual([typed, grace, alan]);
+    expect(shown()).toEqual(shownFor([typed, ...roster.slice(1)]));
+    expect(document.activeElement).toBe(element);
+    expect(caret(element)).toEqual([1, 3, "backward"]);
+    expect(form.field("people").get().dirty).toBe(true);
+
+    moveFirst(form);
+    await settle();
+    expect(input("Name 2")).toBe(element);
+    expect(element.value).toBe("Ada!");
+    expect(people()).toEqual([grace, typed, alan]);
+    expect(shown()).toEqual(shownFor(people()));
+    expect(document.activeElement).toBe(element);
+    expect(caret(element)).toEqual([1, 3, "backward"]);
+    expect(live()).toBe(3);
+
+    expect((await form.submit()).status).toBe("succeeded");
+    expect(onSubmit.mock.calls[0]?.[0]).toEqual({ people: [grace, typed, alan] });
+  });
+
+  it("follows a row that moves in the same task as the hydration", async () => {
+    const element = typeEarly();
+    const { people } = await hydrateRoster({ after: moveFirst });
+    expect(people()).toEqual([grace, typed, alan]);
+    expect(input("Name 2")).toBe(element);
+    expect(shown()).toEqual(shownFor(people()));
+    expect(document.activeElement).toBe(element);
+    expect(caret(element)).toEqual([1, 3, "backward"]);
+  });
+
+  it("is kept for every input of a row, also an emptied one", async () => {
+    typeEarly();
+    const email = input("Email 1");
+    typeText(email, "");
+    const { form, people } = await hydrateRoster();
+    expect(people()).toEqual([{ id: 1, name: "Ada!", email: "" }, grace, alan]);
+    expect(shown()).toEqual(shownFor(people()));
+    expect((await form.submit()).status).toBe("invalid");
+    await settle();
+    expect(description(email)).toBe("Enter an email");
+  });
+
+  it.each(["during", "after"] as const)("gives way to a change the program made %s hydration, which untouched inputs show too", async (when) => {
+    const element = typeEarly();
+    const early = input("Name 3");
+    typeText(early, "Alan!");
+    const changed = [{ ...typed, name: "Lovelace" }, { id: 2, name: "Hopper", email: "grace@example.com" }];
+    const { people } = await hydrateRoster({
+      [when]: (form: RosterForm) => {
+        const rows = form.rows("people");
+        rows.get().rows.forEach((row, index) => {
+          const person = changed[index];
+          if (person) rows.set(row, person);
+        });
+      },
+    });
+    // The third row has no change of its own, so its typed text stays.
+    expect(people()).toEqual([...changed, { id: 3, name: "Alan!", email: "alan@example.com" }]);
+    expect(shown()).toEqual(shownFor(people()));
+    expect(document.activeElement).toBe(element);
+  });
+
+  it("changes nothing in a page nobody typed in, or one that goes away at once", async () => {
+    const quiet = await hydrateRoster();
+    expect(quiet.people()).toEqual([ada, grace, alan]);
+    expect(quiet.form.field("people").get().dirty).toBe(false);
+    quiet.dispose();
+
+    host.innerHTML = rosterHtml;
+    Object.assign(globalThis, { _$HY: { events: [], completed: new WeakSet(), r: {}, fe() {} } });
+    typeEarly();
+    let gone: RosterForm | undefined;
+    await hydrateRoster({
+      after: (form) => {
+        gone = form;
+        stop?.();
+        stop = undefined;
+      },
+    });
+    expect(gone?.get().values.people).toEqual(roster);
+  });
 });
 
 describe("a reorder", () => {

@@ -10,7 +10,7 @@ import { each } from "../../../core/src/fields/each.js";
 import { field, validate } from "../../../core/src/fields/field.js";
 import type { Row } from "../../../core/src/fields/rows.js";
 import { createSubmissionEngine } from "../../../core/src/submission/engine.js";
-import { createFieldsForm, createHeadlessForm, createRowList, createRowsSource, createSource, type SolidRowsForm } from "./headless-form.js";
+import { createFieldsForm, createHeadlessForm, createRowList, createRowsSource, createSource, createTextRef, type SolidRowsForm } from "./headless-form.js";
 import { version } from "./solid.js";
 
 // Forms with a resource, for the server rendering and hydration tests of
@@ -106,18 +106,22 @@ function PersonRow(props: Pick<RosterProps, "onLive"> & { readonly form: RosterF
   const error = () => state().errors.find(({ path }) => path?.[1] === index() && path[2] === "email")?.message;
   // Handlers read the form, not `state`. Solid 2 shows a write there only after a flush, so a second edit would undo the first.
   const indexNow = () => rows.get().rows.indexOf(row);
+  const personNow = () => rows.get().items[indexNow()];
   const edit = (change: Partial<Person>) => {
-    const now = rows.get().items[indexNow()];
+    const now = personNow();
     if (now) rows.set(row, { ...now, ...change });
   };
+  const nameRef = createTextRef({ get: () => personNow()?.name, edit: (name) => edit({ name }) });
+  const emailRef = createTextRef({ get: () => personNow()?.email, edit: (email) => edit({ email }) });
   // From the row, not the index, so a label keeps its input when the row moves.
   const id = `roster-${row.id}`;
   return (
     <li>
       <label for={`${id}-name`}>{`Name ${index() + 1}`}</label>
-      <input id={`${id}-name`} value={person()?.name ?? ""} onInput={(event) => edit({ name: event.currentTarget.value })} />
+      <input ref={nameRef} id={`${id}-name`} value={person()?.name ?? ""} onInput={(event) => edit({ name: event.currentTarget.value })} />
       <label for={`${id}-email`}>{`Email ${index() + 1}`}</label>
       <input
+        ref={emailRef}
         id={`${id}-email`}
         value={person()?.email ?? ""}
         aria-invalid={error() ? "true" : undefined}
