@@ -12,7 +12,7 @@ interface Values {
 }
 type Form = HeadlessForm<Values, void>;
 
-const base = featurePlan<Form>({ field: true, get: true, subscribe: true, run: true, status: true, submit: true, reset: true });
+const base = featurePlan<Form>({ beforeWrite: true, field: true, get: true, subscribe: true, run: true, status: true, submit: true, reset: true });
 const history = feature({
   name: "history",
   requires: ["journal"],

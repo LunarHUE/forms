@@ -27,7 +27,7 @@ export type SubmitStatus<Result, Intent = undefined> =
  * `Call` is what `submit` takes to make them. An ordinary form has neither.
  */
 export interface HeadlessForm<V, Result, E = FormError, Intent = undefined, Call extends readonly unknown[] = []>
-  extends Pick<FormState<V, E>, "get" | "subscribe" | "run"> {
+  extends Pick<FormState<V, E>, "get" | "subscribe" | "run" | "beforeWrite"> {
   /** Returns the handle of a top-level field, the same one on every call. */
   readonly field: FieldHandles<V, E>;
   /** It changes on its own, so subscribe to it apart from the form's state. */
@@ -321,6 +321,7 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
           field,
           get: state.get,
           subscribe: state.subscribe,
+          beforeWrite: state.beforeWrite,
           run,
           status: { get: status.get, subscribe: status.subscribe },
           submit(...call) {

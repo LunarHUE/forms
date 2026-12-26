@@ -256,6 +256,58 @@ describe("in a run", () => {
     expect(now()).toEqual(["Ada", 1]);
   });
 
+  it("moves the steps when several replays pass through the clean form", () => {
+    const { form, undo, redo, name, now, status } = setup();
+    for (const next of ["A", "", "B", "C"]) name.setValue(next);
+    const { dirty } = form.get();
+    form.run(() => {
+      undo();
+      undo();
+      form.run(() => { undo(); });
+    });
+    expect(now()).toEqual(["A", 1]);
+    // The form keeps a member whose contents are the same again.
+    expect(form.get().dirty).toBe(dirty);
+    expect(status.get()).toEqual(flags(true, true));
+    form.run(() => {
+      redo();
+      redo();
+    });
+    expect(now()).toEqual(["B", 1]);
+    expect(form.get().dirty).toBe(dirty);
+    expect([redo(), redo()]).toEqual([true, false]);
+    expect(now()).toEqual(["C", 1]);
+  });
+
+  it("makes an ordinary step of replays through the clean form with another write", () => {
+    const { form, undo, redo, name, now } = setup();
+    for (const next of ["A", "", "B"]) name.setValue(next);
+    form.run(() => {
+      undo();
+      undo();
+      name.setTouched();
+    });
+    expect(now()).toEqual(["A", 1]);
+    expect(redo()).toBe(false);
+    undo();
+    expect(now()).toEqual(["B", 1]);
+  });
+
+  it("keeps the steps when replays through the clean form roll back", () => {
+    const { form, undo, redo, name, now } = setup();
+    for (const next of ["A", "", "B"]) name.setValue(next);
+    form.run(() => {
+      expect(() => form.run(() => {
+        undo();
+        undo();
+        throw new Error("no");
+      })).toThrow("no");
+    });
+    expect(redo()).toBe(false);
+    expect(undo()).toBe(true);
+    expect(now()).toEqual(["", 1]);
+  });
+
   it("keeps the steps when an undo and a redo cancel out", () => {
     const { form, undo, redo, name, now, undoAll } = setup();
     name.setValue("A");
