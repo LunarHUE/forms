@@ -33,6 +33,7 @@ interface Form {
 type Intent = "save" | "publish";
 
 declare const engine: SubmissionEngine;
+declare const numeric: ExtendedDefinition<Audit, Values, number, Props, Promise<Saved>>;
 declare const values: Values;
 declare function save(name: string): Promise<Saved>;
 
@@ -136,7 +137,6 @@ describe("a mounted definition with two options", () => {
 
 describe("a transformed definition with an option", () => {
   it("keeps the output apart from the input", () => {
-    const numeric = {} as ExtendedDefinition<Audit, Values, number, Props, Promise<Saved>>;
     const options = { definition: numeric, engine, features, createForm };
     const mounted = mount({
       ...options,
