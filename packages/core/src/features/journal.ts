@@ -65,14 +65,18 @@ export interface Journal<S extends AnySnapshot = AnySnapshot, P extends AnyPatch
    *
    * A throw doesn't stop the others. The write that started the delivery then
    * throws the first error.
+   *
+   * Does nothing once the form is disposed.
    */
   subscribe(this: void, listener: (transaction: JournalTransaction<S, P>) => void): () => void;
 }
 
-/** The members of a form the journal reads. `FormState` and `HeadlessForm` have them. */
+/** What the journal needs of a form. `FormState` and `HeadlessForm` have it. */
 export interface JournalSource {
+  /** Only its type is used. In an open `run` it has writes that may roll back. */
   get(this: void): AnySnapshot;
-  subscribe(this: void, listener: (state: AnySnapshot) => void): () => void;
+  /** `previous` is the last committed state this listener knows, also on its first call. */
+  subscribe(this: void, listener: (state: AnySnapshot, previous: AnySnapshot) => void): () => void;
 }
 
 type JournalOf<Form extends JournalSource> = Journal<ReturnType<Form["get"]>, JournalPatch<ReturnType<Form["get"]>>>;
@@ -101,14 +105,17 @@ function diff(before: AnySnapshot, after: AnySnapshot): AnyPatch[] {
 function createJournal(source: JournalSource): { readonly journal: Journal; readonly stop: () => void } {
   const subscribers = new Set<Subscriber>();
   const queue: { readonly transaction: JournalTransaction; readonly to: readonly Subscriber[] }[] = [];
-  let last = source.get();
+  let last: AnySnapshot | undefined;
   let delivering = false;
+  let stopped = false;
 
-  const unsubscribe = source.subscribe((after) => {
+  const unsubscribe = source.subscribe((after, previous) => {
     if (subscribers.size === 0) {
       last = after;
       return;
     }
+    // Only the first time. Later ones chain from `last`, which a commit without patches leaves behind.
+    last ??= previous;
     const patches = diff(last, after);
     // `last` stays, so the next transaction still starts where this subscriber left off.
     if (patches.length === 0) return;
@@ -137,12 +144,15 @@ function createJournal(source: JournalSource): { readonly journal: Journal; read
   return {
     journal: {
       subscribe(listener) {
+        // Nothing would call it or let go of it any more.
+        if (stopped) return () => {};
         const subscriber = { listener };
         subscribers.add(subscriber);
         return () => void subscribers.delete(subscriber);
       },
     },
     stop() {
+      stopped = true;
       unsubscribe();
       subscribers.clear();
     },

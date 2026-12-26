@@ -344,6 +344,80 @@ describe("writes from listeners", () => {
   });
 });
 
+describe("installed inside an open run", () => {
+  const plan = pipe(featurePlan<Pick<Form, "get" | "subscribe">>({ get: true, subscribe: true }), journal());
+  const open = () => {
+    const state = createFormState<Values>({ name: "", age: 1 }, equalValues);
+    const seen: JournalTransaction[] = [];
+    const install = (subscribe = true) => {
+      const { journal: api } = installFeatures(plan, { get: state.get, subscribe: state.subscribe }, () => {});
+      const add = () => { api.subscribe((transaction) => { seen.push(transaction); }); };
+      if (subscribe) add();
+      return add;
+    };
+    return { state, seen, install, start: state.get() };
+  };
+
+  it("includes what the run wrote before, once it commits", () => {
+    const { state, seen, install, start } = open();
+    state.run(() => {
+      state.setValue("name", "Ada");
+      install();
+      expect(seen).toEqual([]);
+      state.setValue("age", 2);
+    });
+    expect(seen.map(values)).toEqual(['name: "" > "Ada", age: 1 > 2']);
+    expect(seen[0]?.before).toBe(start);
+    state.setValue("age", 3);
+    expect(seen[1]?.before).toBe(seen[0]?.after);
+  });
+
+  it("starts from the state before the run when it throws", () => {
+    const { state, seen, install, start } = open();
+    expect(() => state.run(() => {
+      state.setValue("name", "lost");
+      install();
+      throw new Error("outer");
+    })).toThrow("outer");
+    expect(seen).toEqual([]);
+    state.setValue("age", 2);
+    expect(seen.map(values)).toEqual(["age: 1 > 2"]);
+    expect(seen[0]?.before).toBe(start);
+    expect(seen[0]?.patches.map(({ member, key }) => `${member}.${key}`)).toEqual(["values.age", "dirty.age"]);
+  });
+
+  it("starts there too when a nested run throws and the outer one commits", () => {
+    const { state, seen, install, start } = open();
+    state.run(() => {
+      state.setValue("name", "Ada");
+      expect(() => state.run(() => {
+        state.setValue("name", "lost");
+        install();
+        throw new Error("inner");
+      })).toThrow("inner");
+    });
+    expect(seen.map(values)).toEqual(['name: "" > "Ada"']);
+    expect(seen[0]?.before).toBe(start);
+  });
+
+  it("has nothing for a run that ends where it began, or that ended before anyone subscribed", () => {
+    const { state, seen, install } = open();
+    const add = state.run(() => {
+      state.setValue("name", "x");
+      const later = install(false);
+      state.setValue("name", "");
+      return later;
+    });
+    state.setValue("name", "early");
+    const committed = state.get();
+    add();
+    expect(seen).toEqual([]);
+    state.setValue("name", "late");
+    expect(seen.map(values)).toEqual(['name: "early" > "late"']);
+    expect(seen[0]?.before).toBe(committed);
+  });
+});
+
 describe("as a feature", () => {
   type Reads = FeatureContext<{ readonly journal: Journal }>;
   const record = ({ form }: Reads) => ({ seen: log(form.journal) });
@@ -431,6 +505,21 @@ describe("as a feature", () => {
     form.journal.subscribe((transaction) => { seen.push(values(transaction)); });
     form.setValue("name", "still gone");
     expect(seen).toHaveLength(1);
+  });
+
+  it("doesn't keep a listener that subscribes after disposal", () => {
+    const { dispose, subscribe } = setup();
+    dispose();
+    const late = vi.fn<() => void>();
+    const add = vi.spyOn(Set.prototype, "add");
+    try {
+      const stop = subscribe(late);
+      const kept = add.mock.calls.filter(([item]: unknown[]) => typeof item === "object" && item !== null && Object.values(item).includes(late));
+      expect(kept).toEqual([]);
+      expect(stop).not.toThrow();
+    } finally {
+      add.mockRestore();
+    }
   });
 
   it("delivers nothing more once a subscriber disposes the form", () => {
