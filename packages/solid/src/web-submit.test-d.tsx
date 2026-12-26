@@ -1,12 +1,12 @@
 import { expectTypeOf, test } from "vitest";
-import { webSubmit } from "../../bind/src/web.js";
 import { defineForm } from "../../core/src/define/definition.js";
 import { mountForm } from "../../core/src/define/headless.js";
 import { pipe } from "../../core/src/define/pipe.js";
 import { withSubmission } from "../../core/src/define/with-submission.js";
 import { createSubmissionEngine as engine } from "../../core/src/submission/engine.js";
+import { createWebSubmit } from "./tests/headless-form.js";
 
-// Relative imports above, because bind and core don't export these yet.
+// Relative imports above, because core doesn't export these yet.
 
 interface SaveArguments {
   action: "draft" | "publish";
@@ -17,8 +17,8 @@ const define = pipe(defineForm, withSubmission<SaveArguments>());
 const post = define({ defaultValues: { title: "" }, submitDefaults: { action: "draft", notify: false } });
 const strict = define({ defaultValues: { title: "" } });
 
-const web = webSubmit(mountForm({ definition: post, engine }).form);
-const whole = webSubmit(mountForm({ definition: strict, engine }).form, { fallback: { action: "draft", notify: false } });
+const web = createWebSubmit(mountForm({ definition: post, engine }).form);
+const whole = createWebSubmit(mountForm({ definition: strict, engine }).form, { fallback: { action: "draft", notify: false } });
 
 function Post(props: { readonly action: "draft" | "publish"; readonly typed: boolean }) {
   return (

@@ -1,5 +1,6 @@
 import { batch, createSignal } from "#solid";
-import { onCleanup, type Accessor } from "solid-js";
+import { getOwner, onCleanup, type Accessor } from "solid-js";
+import { webSubmit, type SubmitTarget, type WebSubmit, type WebSubmitOptions } from "../../../bind/src/web.js";
 import type { ResolveArgs } from "../../../core/src/define/definition.js";
 import type { FieldRows } from "../../../core/src/define/field-rows.js";
 import type { FieldTimingSource, Timed } from "../../../core/src/define/field-timing.js";
@@ -18,7 +19,7 @@ import type { RowList } from "../../../core/src/fields/rows.js";
 import type { FieldState, StateHandle } from "../../../core/src/internal/field-handle.js";
 
 // The least a Solid adapter needs on the 0.3 headless form. It lives with the
-// tests and imports core's source by path, since core doesn't export that form yet.
+// tests and imports core's and bind's source by path, since neither exports its part yet.
 
 /** What core lets an adapter read: a field handle, the form's status or the form itself. */
 interface Source<S> {
@@ -121,4 +122,29 @@ export function createFieldsForm<F extends Fieldset, Props, Result>(
 ): SolidForm<FieldsetInput<F>, Awaited<Result>, FieldsetError> {
   const { timing } = options;
   return adapt(mountFields({ ...options, timing: timing && batchTiming(timing) }, ...props));
+}
+
+/**
+ * `webSubmit` for Solid, which never calls a ref with null. Whatever reads
+ * `ref`, such as a spread, unlinks the button when it runs again or is disposed.
+ * So a button that stays without its props submits with the fallback.
+ */
+export function createWebSubmit<Call extends readonly [unknown?]>(
+  form: SubmitTarget<Call>,
+  ...options: WebSubmitOptions<Call>
+): WebSubmit<Call> {
+  const { formProps, submitProps } = webSubmit(form, ...options);
+  return {
+    formProps,
+    submitProps: (...call) => ({
+      type: "submit",
+      // A new ref for each read. Solid 2 calls a ref again only if it is another
+      // one, and Solid 1 also reads it in an effect that never calls it.
+      get ref() {
+        const { ref } = submitProps(...call);
+        if (getOwner()) onCleanup(() => ref(null));
+        return ref;
+      },
+    }),
+  };
 }
