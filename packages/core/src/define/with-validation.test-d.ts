@@ -3,9 +3,11 @@ import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
 import type { KeyedRows, RowFieldHandle } from "../fields/keyed-rows.js";
 import type { Row } from "../fields/rows.js";
+import { schemaField } from "../fields/schema.js";
+import type { StandardSchemaV1 } from "../standard-schema.js";
 import { validateWith } from "../validation/dependencies.js";
 import { define } from "./define.js";
-import type { InputOf, OutputOf, PropsOf, ResultOf } from "./definition.js";
+import type { InputOf, OutputOf, PropsOf, ResultOf, SubmitContext } from "./definition.js";
 import { configOption, type ConfigOption } from "./extension.js";
 import { pipe } from "./pipe.js";
 import { withFields } from "./with-fields.js";
@@ -15,6 +17,11 @@ import { type ValidatedDefine, withValidation } from "./with-validation.js";
 interface Label extends ConfigOption {
   readonly label?: (values: this["~form"]["input"]) => string;
 }
+interface Summary extends ConfigOption {
+  readonly summary?: (output: this["~form"]["output"]) => void;
+}
+
+declare const date: StandardSchemaV1<string, Date>;
 
 describe("withValidation", () => {
   const defineChecked = withValidation(withRows(withFields(configOption<Label>("label")(define))));
@@ -46,6 +53,36 @@ describe("withValidation", () => {
       rows("title");
     };
     expectTypeOf(useRow).toBeFunction();
+  });
+
+  it("gives onSubmit the output of the schemas, nested rows included, and keeps the input's types on the form", () => {
+    type Input = { due: string; lines: { id: string; due: string; parts: { due: string }[] }[] };
+    type Output = { due: Date; lines: { id: string; due: Date; parts: { due: Date }[] }[] };
+    const defineSummed = withValidation(withRows(withFields(configOption<Summary>("summary")(define))));
+    const lines = each({ id: field(""), due: schemaField(date, ""), parts: each({ due: schemaField(date, "") }) });
+    const plan = defineSummed(({ due }: { due: string }) => ({
+      fields: { due: schemaField(date), lines },
+      defaultValues: { due },
+      summary: (output) => { expectTypeOf(output).toEqualTypeOf<Output>(); },
+      onSubmit: async (values, ctx) => {
+        expectTypeOf(values).toEqualTypeOf<Output>();
+        expectTypeOf(ctx).toEqualTypeOf<SubmitContext<Input, { due: string }>>();
+        return values.due.getTime();
+      },
+    }));
+    expectTypeOf<InputOf<typeof plan>>().toEqualTypeOf<Input>();
+    expectTypeOf<OutputOf<typeof plan>>().toEqualTypeOf<Output>();
+    expectTypeOf<ResultOf<typeof plan>>().toEqualTypeOf<number>();
+    const useRow = (row: Row) => {
+      const rows = plan["~mount"]({ due: "" }).form.rows("lines");
+      expectTypeOf(rows.field(row, "due")).toEqualTypeOf<RowFieldHandle<string>>();
+      expectTypeOf(rows.rows(row, "parts")).toEqualTypeOf<KeyedRows<{ due: string }>>();
+    };
+    expectTypeOf(useRow).toBeFunction();
+    // @ts-expect-error onSubmit gets a date
+    defineChecked({ fields: { due: schemaField(date, "") }, onSubmit: (values: { due: string }) => values });
+    // @ts-expect-error the default is the schema's input
+    defineChecked({ fields: { due: schemaField(date) }, defaultValues: { due: new Date() } });
   });
 
   it("composes in a pipe, last, and needs the rows", () => {
