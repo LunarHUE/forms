@@ -28,7 +28,7 @@ interface Consumer {
   readonly links: Readonly<Record<string, string>>;
 }
 
-const plugins = (adapter: string, hook: string, fieldHook: string, textRef: string, rowsHook: string) => `
+const plugins = (adapter: string, hook: string, fieldHook: string, pendingHook: string, textRef: string, rowsHook: string) => `
 import {
   configOption,
   createForms,
@@ -38,6 +38,7 @@ import {
   field,
   ${hook},
   ${fieldHook},
+  ${pendingHook},
   ${textRef},
   ${rowsHook},
   pipe,
@@ -92,6 +93,7 @@ export const useStreet = () => useContact().field("address");
 export const readContact = () => useContact().get();
 export const readStreet = () => useStreet().get();
 export const useStreetState = () => ${fieldHook}(useStreet());
+export const usePending = (handle: Parameters<typeof ${pendingHook}>[0]) => ${pendingHook}(handle);
 export const useNameRef = () => ${textRef}(${hook}(profile).field("name"));
 export const members = each({ id: field(""), name: field("") }, { keyOf: ({ id }) => id });
 export const defineRows = withRows(defineContact);
