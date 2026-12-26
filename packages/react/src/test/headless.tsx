@@ -12,16 +12,23 @@ import type { FieldState, StateHandle } from "../../../core/src/internal/field-h
 import type { SubmissionEngine } from "../../../core/src/submission/engine.js";
 import { type AsyncChecks, createAsyncChecks } from "../../../core/src/validation/async.js";
 
-/** Makes what a hook returns, given the engine and the row checks to use. */
-type Mount<T> = (engine: SubmissionEngine, checks: AsyncChecks<Row>) => T;
+/** What a hook mounts its form with. */
+interface Connection {
+  /** The given engine, which refuses submissions while disconnected. */
+  readonly engine: SubmissionEngine;
+  readonly isConnected: () => boolean;
+  /** Calls `stop` on every disconnect, before the pending submission is cancelled. It must not throw. */
+  readonly onDisconnect: (stop: () => void) => void;
+}
 
 /**
- * Calls `mount` with an engine and row checks that can be turned off and on
- * again. `dispose` can't do that, since it is final. They start connected, so
- * a child's first mount effects can submit and start checks.
+ * Calls `mount` with a connection that can be turned off and on again.
+ * `dispose` can't do that, since it is final. It starts connected, so a
+ * child's first mount effects can submit.
  */
-function createConnection<T>(engine: SubmissionEngine, mount: Mount<T>) {
+function createConnection<T>(engine: SubmissionEngine, mount: (connection: Connection) => T) {
   let connected = true;
+  const stops: (() => void)[] = [];
   let cancel: (() => void) | undefined;
   const gated: SubmissionEngine = (hooks) => {
     const inner = engine(hooks);
@@ -31,23 +38,22 @@ function createConnection<T>(engine: SubmissionEngine, mount: Mount<T>) {
       cancel,
     };
   };
-  const inner = createAsyncChecks<Row>();
-  const checks: AsyncChecks<Row> = {
-    ...inner,
-    run: (row, check, apply) => (connected ? inner.run(row, check, apply) : Promise.resolve({ status: "cancelled" })),
-  };
-  const mounted = mount(gated, checks);
+  const mounted = mount({
+    engine: gated,
+    isConnected: () => connected,
+    onDisconnect: (stop) => { stops.push(stop); },
+  });
   return {
     mounted,
     connect(this: void) {
       connected = true;
     },
-    /** Cancels the pending submission and row checks and refuses others until `connect`. The state stays. */
+    /** Cancels the pending work and refuses more until `connect`. The state stays. */
     disconnect(this: void) {
-      // Set first, because cancelling notifies listeners and one of them may submit or start a check.
+      // Set first, because cancelling notifies listeners and one of them may submit or start other work.
       connected = false;
       // Before the submission, whose status listeners may throw.
-      inner.cancelAll();
+      for (const stop of stops) stop();
       cancel?.();
     },
   };
@@ -55,12 +61,11 @@ function createConnection<T>(engine: SubmissionEngine, mount: Mount<T>) {
 
 /**
  * Makes a form on the first render and keeps it as long as React keeps the
- * component's state. `mount` runs only then, with an engine and row checks
- * this can turn off.
+ * component's state. `mount` runs only then, with a connection this can turn off.
  *
  * React runs the same effect cleanups when it unmounts a component, when an
  * `Activity` hides it and when StrictMode mounts it twice, and doesn't say
- * which. So each of them cancels the pending submission and row checks and
+ * which. So each of them cancels the pending submission and any row checks,
  * refuses others, and keeps the state. If the effects run again, the form
  * takes them again but restarts none itself. A check that must resume belongs
  * in an effect. After an unmount they never run again, and a remount makes a
@@ -73,7 +78,7 @@ function createConnection<T>(engine: SubmissionEngine, mount: Mount<T>) {
  * An adapter for forms with features needs a way to stop and restart them, as
  * `onActive` does in 0.2.
  */
-function useConnection<T>(engine: SubmissionEngine, mount: Mount<T>): T {
+function useConnection<T>(engine: SubmissionEngine, mount: (connection: Connection) => T): T {
   const [{ mounted, connect, disconnect }] = useState(() => createConnection(engine, mount));
   // A layout effect, so that it runs before the children's effects, which may submit.
   useLayoutEffect(connect, [connect]);
@@ -88,7 +93,7 @@ export function useHeadlessForm<V extends object, Props, Result>(
   options: MountFormOptions<V, Props, Result>,
   ...props: ResolveArgs<Props>
 ): HeadlessForm<V, Awaited<Result>> {
-  return useConnection(options.engine, (engine) => mountForm({ ...options, engine }, ...props).form);
+  return useConnection(options.engine, ({ engine }) => mountForm({ ...options, engine }, ...props).form);
 }
 
 /** `mountFields` for a component. With `rows: fieldRows()` the form has `rows`. */
@@ -104,20 +109,27 @@ export function useFieldsForm<F extends Fieldset, Props, Result>(
   options: MountFieldsOptions<F, Props, Result>,
   ...props: ResolveArgs<Props>
 ): HeadlessForm<FieldsetInput<F>, Awaited<Result>, FieldsetError> {
-  return useConnection(options.engine, (engine) => mountFields({ ...options, engine }, ...props).form);
+  return useConnection(options.engine, ({ engine }) => mountFields({ ...options, engine }, ...props).form);
 }
 
 /**
  * `useFieldsForm` with `fieldRows()` and asynchronous checks of its rows. A
  * check is cancelled when its row is removed or edited, before `onStale` is
- * called, and when React disconnects the component.
+ * called, and when React disconnects the component. Only this hook makes
+ * checks, so the plain ones don't pay for them.
  */
 export function useCheckedRows<F extends Fieldset, Props, Result>(
   options: Omit<MountFieldsOptions<F, Props, Result>, "rows"> & FieldRowsOptions,
   ...props: ResolveArgs<Props>
 ): { readonly form: RowsForm<F, Result>["form"]; readonly checks: AsyncChecks<Row> } {
-  return useConnection(options.engine, (engine, checks) => {
+  return useConnection(options.engine, ({ engine, isConnected, onDisconnect }) => {
     const { onStale, ...rest } = options;
+    const inner = createAsyncChecks<Row>();
+    onDisconnect(inner.cancelAll);
+    const checks: AsyncChecks<Row> = {
+      ...inner,
+      run: (row, check, apply) => (isConnected() ? inner.run(row, check, apply) : Promise.resolve({ status: "cancelled" })),
+    };
     const rows = fieldRows({
       onStale(row) {
         checks.cancel(row);
