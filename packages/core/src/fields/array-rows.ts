@@ -21,12 +21,18 @@ export interface ArrayRowsOptions<T> {
   readonly onStale?: ((row: Row) => void) | undefined;
 }
 
-/** What else can be read of an array's rows. For `createBaselineRows`, so that its rows are the same objects. */
+/** What features need of an array's rows, so that theirs are the same objects. */
 export interface RowTracking<T> {
   /** The rows of `values` in any snapshot of the form, also one about to be written. Empty once disposed. */
   listOf(this: void, snapshot: { readonly values: object }): RowList<T>;
   /** As in `Rows`. The new rows have ids that no other row of the array has. */
   replace: Rows<T>["replace"];
+  /**
+   * Commits the list that `change` makes, with the rows it gives the items.
+   * Its rows must come from the list it gets or be new. Returning that list
+   * writes nothing. Does nothing once disposed.
+   */
+  write(this: void, change: (list: RowList<T>) => RowList<T>): void;
   /** The option, when there is one. */
   keyOf?(this: void, item: T): RowKey;
 }
@@ -145,7 +151,7 @@ export function createArrayRows<V extends object, E, K extends ArrayKey<V>>(
 
   return {
     get,
-    "~tracking": { listOf: read, replace: rows.replace, ...(keyOf && { keyOf }) },
+    "~tracking": { listOf: read, replace: rows.replace, write, ...(keyOf && { keyOf }) },
     replace: (items) => { write((list) => rows.replace(list, items)); },
     insert: (index, item) => { write((list) => rows.insert(list, index, item)); },
     set: (row, item) => { write((list) => rows.set(list, row, item)); },
