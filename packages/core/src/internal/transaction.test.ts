@@ -396,4 +396,25 @@ describe("the value aside", () => {
     })).toThrow("listener");
     expect(aside.current).toBe("kept");
   });
+
+  it("calls settled once the outermost run can't roll back, after the listeners", () => {
+    const { set, run, aside, subscribe } = createTransactionState<number, string>(0);
+    const calls: unknown[] = [];
+    aside.settled = () => { calls.push(aside.current); };
+    subscribe(() => { calls.push("listener"); });
+    run(() => {
+      run(() => { aside.current = "a"; });
+      set(1);
+      expect(calls).toEqual([]);
+    });
+    expect(calls).toEqual(["listener", "a"]);
+    expect(() => run(() => {
+      aside.current = "b";
+      throw new Error("undo");
+    })).toThrow("undo");
+    expect(calls).toEqual(["listener", "a", "a"]);
+    subscribe(fail("listener"));
+    expect(() => run(() => { set(2); })).toThrow("listener");
+    expect(calls).toEqual(["listener", "a", "a", "listener", "a"]);
+  });
 });

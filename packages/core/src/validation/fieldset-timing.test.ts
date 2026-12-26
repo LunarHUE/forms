@@ -14,6 +14,7 @@ import { createSubmissionEngine } from "../submission/engine.js";
 import { submitWhen, validateWhen } from "./conditions.js";
 import { validateWith } from "./dependencies.js";
 import { createFieldsetTiming, type FieldsetTimingOptions } from "./fieldset-timing.js";
+import { validateAsync, type AsyncCheckContext } from "./validate-async.js";
 
 type Result<Output> = StandardSchemaV1.Result<Output>;
 
@@ -362,6 +363,47 @@ describe("a run that throws", () => {
     }).toThrow("stop");
     timing.edit("password", "");
     expect(form.get().issues).toEqual({});
+  });
+});
+
+/** A form whose requests never settle. */
+function ask() {
+  const signals: AsyncCheckContext["signal"][] = [];
+  const fields = {
+    name: field("", validateAsync((_name: string, { signal }: AsyncCheckContext) => {
+      signals.push(signal);
+      return new Promise<undefined>(() => undefined);
+    })),
+  };
+  const form = createFormState({ name: "" }, equalValues);
+  return { form, fields, aborted: () => signals.map((signal) => signal?.aborted) };
+}
+
+describe("abort signals", () => {
+  it("follow the form's own run and reset", () => {
+    const { form, fields, aborted } = ask();
+    const timing = createFieldsetTiming(form, fields);
+    timing.blur("name");
+    expect(() => form.run(() => {
+      timing.edit("name", "a");
+      form.reset();
+      throw new Error("stop");
+    })).toThrow("stop");
+    expect(aborted()).toEqual([false, true]);
+    form.reset();
+    expect(aborted()).toEqual([true, true]);
+  });
+
+  it("abort the check of another timing of the form", () => {
+    const { form, fields, aborted } = ask();
+    const [first, second] = [createFieldsetTiming(form, fields), createFieldsetTiming(form, fields)];
+    first.blur("name");
+    second.edit("name", "a");
+    expect(aborted()).toEqual([true, false]);
+    first.edit("name", "b");
+    expect(aborted()).toEqual([true, true, false]);
+    first.dispose();
+    expect(aborted()).toEqual([true, true, true]);
   });
 });
 

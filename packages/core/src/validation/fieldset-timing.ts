@@ -3,6 +3,7 @@ import { own } from "../internal/equality.js";
 import type { CheckMark } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
 import type { ValidateTiming } from "../validator.js";
+import type { PlatformAbortSignal } from "../value.js";
 import type { FieldRecord } from "./check.js";
 import { createEditSelector } from "./dependencies.js";
 import {
@@ -14,6 +15,8 @@ import {
 } from "./fieldset.js";
 import { toError } from "./fieldset-issues.js";
 import { createTimedWrites, markChecked, type TimedForm, type TimedWrites } from "./timing.js";
+
+declare const AbortController: new () => { readonly signal: PlatformAbortSignal; abort(): void };
 
 export interface FieldsetTimingOptions {
   /** What first checks a field, as in 0.2. Defaults to `"blur"`. After that, every edit does. */
@@ -42,6 +45,11 @@ export interface FieldsetTiming<T extends Fieldset> extends TimedWrites<Fieldset
     this: void,
     keys: Keys,
   ): FieldsetResult<ScopedOutput<T, Keys>> | Promise<FieldsetResult<ScopedOutput<T, Keys>>>;
+  /**
+   * Aborts what is pending, at once even inside a `run`. From then on no check
+   * writes issues or reports a failure, and `validate` returns `cancelled`.
+   */
+  dispose(this: void): void;
 }
 
 /**
@@ -60,10 +68,19 @@ export interface FieldsetTiming<T extends Fieldset> extends TimedWrites<Fieldset
  * the form was written without `edit`, a result about the old value clears
  * the field's issues. A `run` that throws brings back the check it superseded.
  *
+ * **Aborting.** The checks from `validateAsync` in one top-level field share a
+ * signal. It aborts when a newer check of that field, a submit that wrote its
+ * issues, a reset or `dispose` made their answer useless. The other fields of
+ * the same `validate` go on. Inside a `run` it waits until the outermost one
+ * ends, since a throw may still bring the check back. A submit that hasn't
+ * written yet aborts nothing. The promise of `validate` waits for a check that
+ * ignores its signal.
+ *
  * **Thrown checks.** A check, condition or schema that throws or rejects says
  * nothing about the value, so it isn't an issue on the field, unlike in
  * `createValidationTiming`. As when a submit fails, the fields in that check's
- * scope keep the issues they had, even if other checks found new ones.
+ * scope keep the issues they had, even if other checks found new ones. What a
+ * superseded check threw, such as its `AbortError`, doesn't count.
  * `validate` returns `failed` with what was thrown. An edit is kept, and
  * `onFailure` gets it.
  *
@@ -88,35 +105,70 @@ export function createFieldsetTiming<T extends Fieldset>(
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const affected = createEditSelector<FieldRecord>(fieldset as unknown as FieldRecord);
 
+  /** The signals of each pending check that aren't aborted, by field. Only for fields that asked for one. */
+  const pending = new Map<CheckMark, Map<string, InstanceType<typeof AbortController>>>();
+  let disposed = false;
+
+  /** Whether `mark` is still the field's latest check, or the one a submit found and hasn't replaced yet. */
+  const isLatest = (key: string, mark: CheckMark | undefined): boolean => {
+    const latest = checked.current?.get(key);
+    // A submit that hasn't written yet may still throw, so the check it found pending goes on.
+    return checked.current?.has(key) === true && (latest === mark || latest?.older === mark);
+  };
+
+  const abortObsolete = () => {
+    for (const [mark, controllers] of pending) {
+      for (const [key, controller] of controllers) {
+        if (!disposed && isLatest(key, mark)) continue;
+        // First, since aborting calls listeners, which may write to the form.
+        controllers.delete(key);
+        controller.abort();
+      }
+      if (controllers.size === 0) pending.delete(mark);
+    }
+  };
+  const settledBefore = checked.settled;
+  // Another timing of the same form has its own pending checks.
+  checked.settled = () => {
+    settledBefore?.();
+    abortObsolete();
+  };
+
   /** Validates `keys`, which have been marked as checked, and writes their issues. */
   const check = (keys: readonly Key[]): Result | Promise<Result> => {
     // The snapshot is only typed deeply readonly. Checks take the plain input.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const input = form.get().values as FieldsetInput<T>;
-    const result = validateFieldset<T, readonly Key[]>(fieldset, input, { keys });
+    const controllers = new Map<string, InstanceType<typeof AbortController>>();
+    const signalFor = (key: string) => {
+      const controller = controllers.get(key) ?? new AbortController();
+      controllers.set(key, controller);
+      return controller.signal;
+    };
+    const result = validateFieldset<T, readonly Key[]>(fieldset, input, { keys, signalFor });
     const mark: CheckMark | undefined = result instanceof Promise ? {} : undefined;
+    if (mark && controllers.size > 0) pending.set(mark, controllers);
     // Supersedes the earlier checks. A synchronous one only copies the record if there may be any.
     if (mark || keys.some((key) => checked.current?.get(key))) markChecked(form, keys, mark);
 
-    const finish = (settled: Result): Result =>
-      run(() => {
+    const finish = (settled: Result): Result => {
+      if (mark) pending.delete(mark);
+      if (disposed) return { status: "cancelled" };
+      return run(() => {
         const values: object = form.get().values;
         const changed = Object.keys(fieldset).filter((key) => !Object.is(own(values, key), own(input, key)));
         const stale = affected(changed);
-        const found = settled.status === "invalid" ? settled.issues : [];
+        const found = "issues" in settled ? settled.issues : [];
+        const superseded: readonly PropertyKey[] = keys.filter((key) => !isLatest(key, mark));
+        const failed = settled.status === "failed" && settled.failures.some(({ path: [key = ""] }) => !superseded.includes(key));
         const settledKeys: Key[] = [];
-        let current = true;
+        let current = superseded.length === 0;
         for (const key of keys) {
-          const latest = checked.current?.get(key);
-          // A submit that hasn't written yet may still throw, so the check it found pending goes on.
-          if (!checked.current?.has(key) || (latest !== mark && latest?.older !== mark)) {
-            current = false;
-            continue;
-          }
+          if (superseded.includes(key)) continue;
           const outdated = stale.includes(key);
           if (outdated) current = false;
-          else if (settled.status === "failed") continue;
-          else if (latest === mark) settledKeys.push(key);
+          else if (failed) continue;
+          else if (checked.current?.get(key) === mark) settledKeys.push(key);
           const issues = outdated ? [] : found.filter(({ path }) => path[0] === key);
           setIssues<Record<string, unknown>>(form, key, issues.map(toError));
         }
@@ -124,6 +176,7 @@ export function createFieldsetTiming<T extends Fieldset>(
         if (mark && settledKeys.length > 0) markChecked(form, settledKeys);
         return current ? settled : { status: "cancelled" };
       });
+    };
     return result instanceof Promise ? result.then(finish) : finish(result);
   };
 
@@ -152,5 +205,9 @@ export function createFieldsetTiming<T extends Fieldset>(
     // The output has what is in `keys`, which the overloads say and `Partial` doesn't.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     validate: validate as FieldsetTiming<T>["validate"],
+    dispose() {
+      disposed = true;
+      abortObsolete();
+    },
   };
 }

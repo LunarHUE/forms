@@ -61,14 +61,14 @@ export type FieldTimingSource = <F extends Fieldset>(fields: F) => FieldTimingCo
  * submit validates, the newer check decides its errors. Until that one
  * settles, the field shows the submit's errors that the edit didn't make stale.
  * A check that was pending when the submit started still writes until the
- * submit does. If the submit is cancelled or a check in it throws, it writes
+ * submit does, which aborts it. If the submit is cancelled or a check in it throws, it writes
  * nothing, and the pending check goes on.
  *
  * What a check throws goes to `onFailure` after an edit or blur, and into the
  * settlement after a submit. `onFailure` is shared by every form mounted with
  * this. It may be called inside the edit's commit, so don't submit from it.
  *
- * After `dispose`, late results are dropped, writes no longer check and
+ * After `dispose`, pending checks are aborted, late results are dropped, writes no longer check and
  * `validate` returns `cancelled`.
  *
  * ```ts
@@ -142,8 +142,7 @@ export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource 
               dispose();
             } finally {
               disposed = true;
-              // A late result finds no mark, so it writes nothing.
-              state.aside.current = undefined;
+              timing.dispose();
             }
           },
         };

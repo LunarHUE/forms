@@ -6,14 +6,18 @@ import type { StandardSchemaV1 } from "../standard-schema.js";
 import { createSubmissionEngine } from "../submission/engine.js";
 import { validateWhen } from "../validation/conditions.js";
 import { validateWith } from "../validation/dependencies.js";
+import { validateAsync, type AsyncCheckContext } from "../validation/validate-async.js";
 import type { FieldsetFailure } from "../validation/fieldset.js";
 import type { FieldsetTimingOptions } from "../validation/fieldset-timing.js";
+import type { PlatformAbortSignal } from "../value.js";
 import { defineForm } from "./definition.js";
 import { fieldRows } from "./field-rows.js";
 import { fieldTiming } from "./field-timing.js";
 import { pipe } from "./pipe.js";
 import { withFields } from "./with-fields.js";
 import { mountFields, withOutput } from "./with-output.js";
+
+declare const AbortController: new () => { readonly signal: PlatformAbortSignal; abort(): void };
 
 const engine = createSubmissionEngine;
 const define = pipe(defineForm, withFields, withOutput);
@@ -461,6 +465,243 @@ describe("asynchronous checks", () => {
   });
 });
 
+/** Core compiles without the DOM lib, whose signals also have listeners. */
+const isTarget = (signal: object): signal is { addEventListener(type: "abort", listener: () => void): void } => "addEventListener" in signal;
+const onAbort = (signal: PlatformAbortSignal | undefined, listener: () => void) => {
+  if (!signal || !isTarget(signal)) throw new Error("There is no real signal.");
+  signal.addEventListener("abort", listener);
+};
+
+/** Checks that ask a server, which the test answers by hand. An aborted request rejects, as `fetch` does. */
+function mountRequests(options?: FieldsetTimingOptions) {
+  interface Request {
+    readonly name: string;
+    readonly signal: PlatformAbortSignal | undefined;
+    readonly answer: (message?: string) => void;
+    readonly fail: (cause: unknown) => void;
+  }
+  const requests: Request[] = [];
+  const ask = (name: string) =>
+    validateAsync((_value: unknown, { signal }: AsyncCheckContext) =>
+      new Promise<{ message: string } | undefined>((resolve, reject) => {
+        onAbort(signal, () => { reject(new Error("aborted")); });
+        requests.push({ name, signal, fail: reject, answer: (message) => { resolve(message === undefined ? undefined : error(message)); } });
+      }));
+  const mounted = mountFields({
+    definition: define({
+      fields: {
+        name: field("", ask("name")),
+        other: field("", ask("other")),
+        plain: field("", validate((value: string) => (value ? undefined : error("Required")))),
+        confirm: field("", validateWith(["plain"], (_confirm: string, _values: { plain: string }) => undefined), ask("confirm")),
+      },
+    }),
+    engine,
+    timing: fieldTiming(options),
+  });
+  const request = (index: number) => {
+    const found = requests[index];
+    if (!found) throw new Error(`There is no request ${index}.`);
+    return found;
+  };
+  const aborted = () => requests.map(({ signal }) => signal?.aborted);
+  return { ...mounted, requests, request, aborted };
+}
+
+describe("abort signals", () => {
+  it("abort a field's check when an edit replaces it, and leave the others alone", async () => {
+    const onFailure = vi.fn<(failures: readonly FieldsetFailure[]) => void>();
+    const { form, request, aborted } = mountRequests({ onFailure });
+    form.field("name").handleBlur();
+    form.field("other").handleBlur();
+    expect(aborted()).toEqual([false, false]);
+    form.field("plain").setValue("a");
+    form.field("plain").handleBlur();
+    form.field("name").setTouched(false);
+    form.field("name").setErrors([]);
+    expect(aborted()).toEqual([false, false]);
+    form.field("name").setValue("Ada");
+    expect(aborted()).toEqual([true, false, false]);
+    request(1).answer("Taken");
+    request(2).answer("Taken too");
+    await settle();
+    expect(form.get().issues).toEqual({ other: [at("Taken", "other")], name: [at("Taken too", "name")] });
+    form.field("name").setValue("Grace");
+    // An answered request is over, so nothing aborts it.
+    expect(aborted()).toEqual([true, false, false, false]);
+    expect(onFailure).not.toHaveBeenCalled();
+  });
+
+  it("abort a check that reads the edited field", () => {
+    const { form, requests, aborted } = mountRequests();
+    form.field("confirm").handleBlur();
+    form.field("plain").setValue("a");
+    expect(requests.map(({ name }) => name)).toEqual(["confirm", "confirm"]);
+    expect(aborted()).toEqual([true, false]);
+  });
+
+  it("abort only the edited field of a scope, whose other fields still get their issues", async () => {
+    const { form, request, aborted } = mountRequests();
+    const result = form.validate(["name", "other"]);
+    form.field("name").setValue("Ada");
+    expect(aborted()).toEqual([true, false, false]);
+    request(1).answer("Taken");
+    expect(await result).toEqual({ status: "cancelled" });
+    // What the aborted request threw doesn't count.
+    expect(form.get().issues).toEqual({ other: [at("Taken", "other")] });
+    request(2).answer("Used");
+    await settle();
+    expect(form.get().issues).toHaveProperty("name");
+  });
+
+  it("abort what a newer validate checks again", async () => {
+    const { form, request, aborted } = mountRequests();
+    const first = form.validate(["name", "other"]);
+    const second = form.validate(["other"]);
+    expect(aborted()).toEqual([false, true, false]);
+    request(0).answer("Taken");
+    request(2).answer();
+    expect(await first).toEqual({ status: "cancelled" });
+    expect(await second).toEqual({ status: "valid", output: { other: "" } });
+    expect(form.get().issues).toEqual({ name: [at("Taken", "name")] });
+  });
+
+  it("wait for the outermost run, and spare the earlier check when it throws", async () => {
+    const { form, request, aborted } = mountRequests();
+    form.field("name").handleBlur();
+    form.run(() => {
+      form.run(() => { form.field("name").setValue("a"); });
+      expect(aborted()).toEqual([false, false]);
+      form.field("name").setValue("b");
+    });
+    expect(aborted()).toEqual([true, true, false]);
+    expect(() => form.run(() => {
+      form.field("name").setValue("c");
+      expect(aborted()).toEqual([true, true, false, false]);
+      undo();
+    })).toThrow("undo");
+    expect(aborted()).toEqual([true, true, false, true]);
+    request(2).answer("Taken");
+    await settle();
+    expect(form.get()).toMatchObject({ values: { name: "b" }, issues: { name: [at("Taken", "name")] } });
+  });
+
+  it("spare a check that a submit found until the submit has written", async () => {
+    const { form, requests, request, aborted } = mountRequests();
+    const offline = new Error("offline");
+    form.field("name").handleBlur();
+    const thrown = form.submit();
+    expect(requests).toHaveLength(4);
+    form.field("plain").setValue("a");
+    form.field("plain").setValue("");
+    request(1).fail(offline);
+    request(2).answer();
+    request(3).answer();
+    expect(await thrown).toMatchObject({ status: "failed", error: offline });
+    // The dependent `confirm` was asked again for each edit of `plain`.
+    expect(requests).toHaveLength(6);
+    expect(aborted()).toEqual([false, false, false, false, true, false]);
+
+    const refused = form.submit();
+    const last = requests.length;
+    for (const { answer } of requests.slice(-3)) answer();
+    expect(aborted()[0]).toBe(false);
+    expect(await refused).toMatchObject({ status: "invalid" });
+    expect(aborted()[0]).toBe(true);
+    expect(requests).toHaveLength(last);
+  });
+
+  it("leave a submit's own requests to the submission when a field is edited", async () => {
+    const { form, aborted } = mountRequests();
+    const submitted = form.submit();
+    form.field("name").setValue("Ada");
+    form.field("name").setValue("Grace");
+    expect(aborted()).toEqual([false, false, false, true, false]);
+    form.reset();
+    expect(aborted()).toEqual([true, true, true, true, true]);
+    expect(await submitted).toMatchObject({ status: "cancelled" });
+  });
+
+  it("abort on reset, of a pristine form too, but not a check that started after it", async () => {
+    const { form, request, aborted } = mountRequests();
+    const result = form.validate(["name"]);
+    form.reset();
+    expect(aborted()).toEqual([true]);
+    expect(await result).toEqual({ status: "cancelled" });
+    form.field("name").handleBlur();
+    expect(aborted()).toEqual([true, false]);
+    request(1).answer("Taken");
+    await settle();
+    expect(form.get().issues).toEqual({ name: [at("Taken", "name")] });
+  });
+
+  it("abort on dispose, for good even if a run around it throws", async () => {
+    const onFailure = vi.fn<(failures: readonly FieldsetFailure[]) => void>();
+    const { form, dispose, aborted } = mountRequests({ onFailure });
+    form.field("name").handleBlur();
+    const result = form.validate(["other"]);
+    expect(() => form.run(() => {
+      form.field("name").setValue("Ada");
+      dispose();
+      expect(aborted()).toEqual([true, true, true]);
+      undo();
+    })).toThrow("undo");
+    expect(await result).toEqual({ status: "cancelled" });
+    await settle();
+    expect(form.get().issues).toEqual({});
+    expect(onFailure).not.toHaveBeenCalled();
+  });
+
+  it("let an abort listener write to the form", async () => {
+    const { form, request, aborted } = mountRequests();
+    form.field("name").handleBlur();
+    onAbort(request(0).signal, () => { form.field("name").setValue("from listener"); });
+    form.field("name").setValue("Ada");
+    expect(form.get().values.name).toBe("from listener");
+    expect(aborted()).toEqual([true, true, false]);
+    request(2).answer("Taken");
+    await settle();
+    expect(form.get().issues).toEqual({ name: [at("Taken", "name")] });
+  });
+
+  it("make no controller for synchronous checks and cached answers", () => {
+    const abort = vi.fn<() => void>();
+    const made = vi.fn<() => void>();
+    const Native = AbortController;
+    vi.stubGlobal("AbortController", class extends Native {
+      constructor() {
+        super();
+        made();
+      }
+    });
+    try {
+      const { form } = mountFields({
+        definition: define({
+          fields: {
+            plain: field("", validate((value: string) => (value ? undefined : error("Required")))),
+            cached: field("", validateAsync((value: string, { signal }: AsyncCheckContext) => {
+              onAbort(signal, abort);
+              return value ? undefined : error("Required");
+            })),
+          },
+        }),
+        engine,
+        timing: fieldTiming(),
+      });
+      form.field("plain").handleBlur();
+      form.field("plain").setValue("a");
+      expect(made).not.toHaveBeenCalled();
+      form.field("cached").handleBlur();
+      expect(form.get().issues).toEqual({ cached: [at("Required", "cached")] });
+      form.field("cached").setValue("a");
+      expect(form.get().issues).toEqual({});
+      expect(abort).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 interface Member {
   id: number;
   email: string;
@@ -561,6 +802,28 @@ describe("rows", () => {
     for (let index = 6; index < 9; index++) run(index).settle();
     await settle();
     expect(paths()).toEqual(["members.0.email", "members.1.email", "members.2.email"]);
+  });
+
+  it("aborts the requests of all rows when one of them is written", () => {
+    const signals: AsyncCheckContext["signal"][] = [];
+    const row = {
+      id: field(0),
+      email: field("", validateAsync((_email: string, { signal }: AsyncCheckContext) => {
+        signals.push(signal);
+        return new Promise<undefined>(() => undefined);
+      })),
+    };
+    const { form } = mountFields({
+      definition: define({ fields: { members: each(row, { keyOf: ({ id }) => id }) }, defaultValues: { members: [bad, good] } }),
+      engine,
+      rows: fieldRows(),
+      timing: fieldTiming(),
+    });
+    form.field("members").handleBlur();
+    const [first] = form.rows("members").get().rows;
+    if (!first) throw new Error("There are no rows.");
+    form.rows("members").move(first, 1);
+    expect(signals.map((signal) => signal?.aborted)).toEqual([true, true, false, false]);
   });
 
   it("releases the rows and the checks on dispose", async () => {

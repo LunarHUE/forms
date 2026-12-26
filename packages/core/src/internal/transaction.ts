@@ -43,8 +43,11 @@ export interface TransactionState<S, A = undefined> {
    * `current` commits nothing and tells nobody. When a `run` throws, it goes
    * back to what it was when that `run` started, even if the state never
    * changed. Replace the value, never mutate it.
+   *
+   * `settled` is called whenever an outermost `run` has ended, by a throw too,
+   * after the listeners. No rollback can bring back an earlier value then.
    */
-  readonly aside: { current?: A | undefined };
+  readonly aside: { current?: A | undefined; settled?: (() => void) | undefined };
 }
 
 /** Makes an independent transactional state. States are compared with `Object.is`. */
@@ -54,7 +57,7 @@ export function createTransactionState<S, A = undefined>(initial: S): Transactio
   let depth = 0;
   const subscriptions = new Set<Subscription<S>>();
   const hooks = new Set<(next: S, current: S) => void>();
-  const aside: { current?: A | undefined } = {};
+  const aside: TransactionState<S, A>["aside"] = {};
 
   const commit = () => {
     if (depth > 0 || Object.is(state, committed)) return;
@@ -100,8 +103,12 @@ export function createTransactionState<S, A = undefined>(initial: S): Transactio
         throw error;
       } finally {
         depth--;
-        // Does nothing after an outermost rollback, so it can't replace the error from `fn`.
-        commit();
+        try {
+          // Does nothing after an outermost rollback, so it can't replace the error from `fn`.
+          commit();
+        } finally {
+          if (depth === 0) aside.settled?.();
+        }
       }
     },
     subscribe(listener) {
