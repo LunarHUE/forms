@@ -187,7 +187,7 @@ describe("synchronous checks", () => {
 
   it("don't copy the record of first checks", () => {
     const { form, timing } = make();
-    timing.validate(["password", "confirm"]);
+    expect(timing.validate(["password", "confirm"])).toMatchObject({ status: "valid" });
     const record = form.aside.current;
     timing.edit("password", "x");
     timing.edit("password", "");
@@ -344,7 +344,7 @@ describe("a run that throws", () => {
         throw new Error("stop");
       });
     }).toThrow("stop");
-    for (const { resolve } of runs.slice(1)) resolve(refused("Lost"));
+    for (const run of runs.slice(1)) run.resolve(refused("Lost"));
     expect(await lost).toEqual({ status: "cancelled" });
     expect(form.get().issues).toEqual({});
     runs[0]?.resolve(refused("Kept"));
@@ -356,7 +356,7 @@ describe("a run that throws", () => {
     const { form, timing } = make();
     expect(() => {
       form.run(() => {
-        timing.validate(["password"]);
+        expect(timing.validate(["password"])).toMatchObject({ status: "valid" });
         throw new Error("stop");
       });
     }).toThrow("stop");
@@ -378,7 +378,7 @@ describe("a check that throws", () => {
   it("fails as submit does and leaves the form's issues alone", async () => {
     const form = createFormState({ name: "", other: "x" }, equalValues);
     const timing = createFieldsetTiming(form, throwing);
-    timing.validate();
+    expect(timing.validate()).toMatchObject({ status: "invalid" });
     const { issues } = form.get();
     form.setValue("name", "bad");
     form.setValue("other", "");

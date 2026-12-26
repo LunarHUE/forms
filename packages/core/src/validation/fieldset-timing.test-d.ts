@@ -33,6 +33,7 @@ interface Output {
 }
 declare const values: Values;
 declare const form: FormState<Values>;
+declare const missingStart: FormState<{ end: number }>;
 declare const wrongForm: FormState<Omit<Values, "name"> & { name: number }>;
 declare const list: readonly ("name" | "event")[];
 declare const either: "name" | "event";
@@ -63,7 +64,7 @@ it("makes a key optional when it may not be in scope", () => {
   expectTypeOf<ScopedOutput<typeof fields, typeof step>>().toEqualTypeOf<
     { name: string; token?: string } | { event: { due: Date }; rows: { due: Date }[] }
   >();
-  expectTypeOf<ScopedOutput<typeof fields, []>>().toEqualTypeOf<{}>();
+  expectTypeOf<keyof ScopedOutput<typeof fields, []>>().toBeNever();
 });
 
 it("types the timing by the fieldset", async () => {
@@ -91,5 +92,5 @@ it("refuses a form or a fieldset that doesn't fit", () => {
   // @ts-expect-error The form holds a number there.
   createFieldsetTiming(wrongForm, fields);
   // @ts-expect-error There is no "start".
-  createFieldsetTiming(undefined as unknown as FormState<{ end: number }>, { end: field(0, validateWith(["start"], afterStart)) });
+  createFieldsetTiming(missingStart, { end: field(0, validateWith(["start"], afterStart)) });
 });
