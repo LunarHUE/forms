@@ -1,7 +1,7 @@
 import type { FormError, RawThrownError } from "../errors.js";
 import type { FormState } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
-import { checkFields, type CheckFailure, type FieldInputs, type FieldRecord } from "./check.js";
+import { checkFields, type CheckFailure, type FieldInputs, type FieldReads, type FieldRecord } from "./check.js";
 
 export interface ValidateFieldsOptions<S extends FieldRecord> {
   /** The fields to check. Checks all of `fields` without it, and none for an empty list. */
@@ -17,12 +17,12 @@ export interface ValidateFieldsOptions<S extends FieldRecord> {
  * errors there are.
  *
  * All checks get the values from before the first one ran, even if a check
- * writes to the form. If `mapError` throws, nothing changes and the error is
- * rethrown.
+ * writes to the form. That goes for the other fields a check reads too. If
+ * `mapError` throws, nothing changes and the error is rethrown.
  *
  * A function apart from the form, so a form without checks doesn't ship it.
  */
-export function validateFields<V extends FieldInputs<S>, S extends FieldRecord>(
+export function validateFields<V extends FieldInputs<S> & FieldReads<S[keyof S]>, S extends FieldRecord>(
   form: Pick<FormState<V>, "get" | "run" | "update">,
   fields: S,
   { keys, mapError = ({ message }) => ({ message }) }: ValidateFieldsOptions<S> = {},
@@ -30,7 +30,7 @@ export function validateFields<V extends FieldInputs<S>, S extends FieldRecord>(
   return form.run(() => {
     // The snapshot is only typed deeply readonly. Checks take the plain input.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    const results = checkFields(fields, form.get().values as FieldInputs<S>, keys);
+    const results = checkFields(fields, form.get().values as V, keys);
     let passed = true;
     for (const [key, failures] of results) {
       const toError = (failure: CheckFailure): FormError => {
