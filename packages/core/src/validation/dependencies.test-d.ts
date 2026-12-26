@@ -37,6 +37,13 @@ describe("dependsOn", () => {
   });
 });
 
+interface Values {
+  start: string;
+  end: string;
+  note?: string;
+}
+declare const form: FormState<Values>;
+
 describe("createEditSelector", () => {
   const start = field("");
   const end = field("", dependsOn("start"));
@@ -65,12 +72,6 @@ describe("createEditSelector", () => {
   });
 
   it("checks against the form's values when it gets them", () => {
-    interface Values {
-      start: string;
-      end: string;
-      note?: string;
-    }
-    const form = {} as FormState<Values>;
     const fields = { end };
     const select = createEditSelector(fields, form.get().values);
     expectTypeOf(select).toEqualTypeOf<EditSelector<"start" | "end" | "note", "end">>();
