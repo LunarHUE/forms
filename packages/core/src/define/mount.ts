@@ -1,6 +1,6 @@
 import { installFeatures, type FeaturePlan, type OnCleanup } from "../features/plan.js";
 import type { Settlement, SubmissionEngine, SubmissionHooks } from "../submission/engine.js";
-import type { Definition, ResolveArgs, ResolvedDefinition } from "./definition.js";
+import type { ResolveArgs, ResolvedDefinition } from "./definition.js";
 
 /** Starts and cancels one instance's submissions. */
 export interface Submission<Intent, Result> {
@@ -20,6 +20,12 @@ export interface MountHooks<Input, Output, Result, Intent, Errors, Placed>
   ) => ReturnType<EngineHooks<Input, Output, Result, Intent, Errors, Placed>["prepare"]>;
 }
 
+/** A definition whose `resolve` type is kept whole, so its custom config options reach `createStore`. */
+interface MountDefinition<Input, Output, Props, Result, Resolved> {
+  // Infer the raw handler return here. The definition metadata already unwraps promises.
+  readonly resolve: (...args: ResolveArgs<Props>) => Resolved & ResolvedDefinition<Input, Output, Props, Result>;
+}
+
 export interface MountOptions<
   Input,
   Output,
@@ -31,8 +37,9 @@ export interface MountOptions<
   Intent,
   Errors,
   Placed,
+  Resolved extends ResolvedDefinition<Input, Output, Props, Result> = ResolvedDefinition<Input, Output, Props, Result>,
 > {
-  readonly definition: Definition<Input, Output, Props, Result>;
+  readonly definition: MountDefinition<Input, Output, Props, Result, Resolved>;
   readonly features: FeaturePlan<Form, Features>;
   /** Required, so this module never imports an engine the caller didn't pick. */
   readonly engine: SubmissionEngine;
@@ -40,7 +47,7 @@ export interface MountOptions<
    * Makes one instance's store and engine hooks from its resolved config.
    * Write it before `createForm`, which gets its types from what this returns.
    */
-  readonly createStore: (resolved: ResolvedDefinition<Input, Output, Props, Result>) => {
+  readonly createStore: (resolved: NoInfer<Resolved>) => {
     readonly store: Store;
     readonly hooks: MountHooks<Input, Output, Awaited<Result>, Intent, Errors, Placed>;
   };
@@ -78,8 +85,9 @@ export function mount<
   Intent,
   Errors,
   Placed,
+  Resolved extends ResolvedDefinition<Input, Output, Props, Result> = ResolvedDefinition<Input, Output, Props, Result>,
 >(
-  options: MountOptions<Input, Output, Props, Result, Form, Features, Store, Intent, Errors, Placed>,
+  options: MountOptions<Input, Output, Props, Result, Form, Features, Store, Intent, Errors, Placed, Resolved>,
   ...props: ResolveArgs<Props>
 ): Mounted<Form & Features, Intent, Awaited<Result>> {
   type Settled = Awaited<Result>;
