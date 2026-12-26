@@ -204,10 +204,11 @@ export function mountForm<V extends object, Output, Props, Result>(
             // Everything is in place before any listener runs. That includes the
             // aborted signal's, which may submit again as soon as `cancel` is called.
             status.run(() => {
-              status.set(idle);
               try {
                 state.run(() => {
+                  // First, since it may throw. The submission is then still pending, and its status stays.
                   state.reset(options);
+                  status.set(idle);
                   submission.cancel();
                 });
               } catch (error) {
