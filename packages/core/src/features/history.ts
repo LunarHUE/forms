@@ -1,4 +1,5 @@
-import { sameEntries } from "../internal/equality.js";
+import { own as valueAt, sameEntries } from "../internal/equality.js";
+import { resetHooks } from "../internal/reset-hooks.js";
 import { createTransactionState, type TransactionState } from "../internal/transaction.js";
 import { feature, type FeatureContext } from "./feature.js";
 import type { AnyPatch, AnySnapshot, OriginJournal } from "./journal.js";
@@ -7,6 +8,8 @@ import type { AnyPatch, AnySnapshot, OriginJournal } from "./journal.js";
 export interface HistoryForm {
   /** Must give the state objects that the journal's transactions have as `after`. */
   get(this: void): Pick<AnySnapshot, "values">;
+  /** As in `FormState`. */
+  beforeWrite(this: void, hook: (next: AnySnapshot, current: AnySnapshot) => void): () => void;
   // `never`, since a form's own keys and values are narrower than any wide type here.
   field(this: void, key: never): {
     readonly setValue: (this: void, value: never, options: { readonly replace: true }) => void;
@@ -50,6 +53,17 @@ interface Place {
   readonly done: number;
 }
 
+/** One reset, told apart by identity. `values` is what it left. */
+interface Reset {
+  readonly values: object;
+}
+
+/** The step from one form's values to another's. */
+const stepBetween = (from: object, to: object): Step =>
+  Object.keys({ ...from, ...to })
+    .map((key): AnyPatch => ({ member: "values", key, before: valueAt(from, key), after: valueAt(to, key) }))
+    .filter(({ before, after }) => !Object.is(before, after));
+
 function createHistory(journal: OriginJournal, form: HistoryForm, limit: number) {
   const own = {};
   // The first `done` can be undone and the rest redone. Every new step makes a new list.
@@ -59,6 +73,14 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
   // journal delivers those, so a rollback needs no cleanup.
   const places = new WeakMap<object, Place>();
   const status = createTransactionState<HistoryStatus>({ canUndo: false, canRedo: false });
+
+  // The latest reset behind each state of the form, so a rollback needs no cleanup here either.
+  const resets = new WeakMap<object, Reset | undefined>();
+  const latest = () => resets.get(form.get());
+  // The one that `steps` come after. Until the journal delivers something newer than the
+  // form's latest reset, the two differ and `steps` are out of date.
+  let base: Reset | undefined;
+  let resetting = 0;
 
   const settle = (next: readonly Step[], count: number) => {
     steps = next;
@@ -75,6 +97,7 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
   };
 
   const replay = (by: 1 | -1): boolean => {
+    if (latest() !== base) return false;
     // On top of writes that aren't in `steps` yet, it still takes the next one of those.
     const from = placeOf(form.get().values) ?? done;
     const step = steps[by < 0 ? from - 1 : from];
@@ -94,13 +117,39 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
 
   const clear = () => { settle([], 0); };
 
+  const release = form.beforeWrite((next, current) => { resets.set(next, resets.get(current)); });
+
+  resetHooks.set(form.get, () => {
+    const state = form.get();
+    // A reset that changes nothing leaves the very state that was there.
+    const before = resets.get(state);
+    resets.set(state, { values: state.values });
+    resetting++;
+    return (kept) => {
+      resetting--;
+      if (!kept) resets.set(state, before);
+      // If the journal has delivered this reset, `steps` are the edits since. One inside another waits for it.
+      else if (resetting === 0 && latest() !== base) clear();
+    };
+  });
+
   const unsubscribe = journal.subscribe(({ origin, patches, after }) => {
+    const reset = resets.get(after);
+    // A listener has reset the form since this commit.
+    if (reset !== latest()) return;
+    let step: Step;
+    if (reset && reset !== base) {
+      base = reset;
+      steps = [];
+      done = 0;
+      // Only what was written after the reset, if the same transaction has any of that.
+      step = stepBetween(reset.values, after.values);
+      if (step.length === 0) clear();
+    } else {
+      step = patches.filter(({ member }) => member === "values");
+    }
     const place = origin === own ? placeOf(after.values) : undefined;
-    const step = patches.filter(({ member }) => member === "values");
-    // Only a reset moves the baseline or makes it the values, since an edit always makes a
-    // new object. Before the first edit they are the same too, but then there are no steps.
-    if (patches.some(({ member }) => member === "baseline") || after.values === after.baseline) clear();
-    else if (place !== undefined) settle(steps, place);
+    if (place !== undefined) settle(steps, place);
     else if (step.length > 0) {
       const next = [...steps.slice(0, done), step];
       const kept = next.slice(Math.max(0, next.length - limit));
@@ -118,6 +167,8 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
     api,
     stop(this: void) {
       unsubscribe();
+      release();
+      resetHooks.delete(form.get);
       clear();
     },
   };
@@ -143,10 +194,10 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
  * it. Touched flags aren't part of a step. A field that was missing comes back
  * as undefined. Rows match as after any `setValue` of the whole array.
  *
- * A reset that changes neither the values nor the baseline makes no
- * transaction with either, so it leaves the steps. One to a new object equal
- * to the baseline is a step. Call `clear` to forget them then. Disposing the
- * form also forgets them.
+ * A reset forgets the steps even when it changes nothing. One that throws and
+ * rolls back keeps them. What a listener writes in answer to a reset is a step
+ * of its own, which undoes to what the reset left. Disposing the form also
+ * forgets the steps.
  */
 export const history = /* @__PURE__ */ feature({
   name: "history",
