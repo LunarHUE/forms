@@ -1,4 +1,5 @@
 import type {
+  AnyDefinition,
   defineForm,
   Definition,
   DefinitionConfig,
@@ -6,6 +7,7 @@ import type {
   ResolveArgs,
   ResolvedDefinition,
 } from "./definition.js";
+import type { FieldsDefine } from "./with-fields.js";
 
 /**
  * Describes one custom config option. Extend it and declare the option under
@@ -33,7 +35,7 @@ type ForForm<Options extends ConfigOption, Input, Output, Props, Result> = Optio
  * What the options in `Options` add to one form's config. `NoInfer` keeps
  * `defaultValues` and `onSubmit` the only places the form's types come from.
  */
-type OptionsFor<Options extends ConfigOption, Input, Output, Props, Result> = Pick<
+export type OptionsFor<Options extends ConfigOption, Input, Output, Props, Result> = Pick<
   ForForm<Options, NoInfer<Input>, NoInfer<Output>, NoInfer<Props>, NoInfer<Result>>,
   OptionKeys<Options>
 >;
@@ -83,16 +85,35 @@ type OptionName<Option extends ConfigOption, Name = OptionKeys<Option>> = [Name]
     : OptionError<"An option's key must be a string literal.">;
 
 /** `unknown` when no earlier option has `Added`'s key. */
-type CheckFree<Added extends ConfigOption, Options extends ConfigOption> = [
+export type CheckFree<Added extends ConfigOption, Options extends ConfigOption> = [
   OptionKeys<Added> & OptionKeys<Options>,
 ] extends [never]
   ? unknown
   : OptionError<`Option "${OptionKeys<Added> & OptionKeys<Options> & string}" is already defined.`>;
 
+/** `defineForm`, or what an earlier step made from it. */
+export type AnyDefine =
+  | typeof defineForm
+  | {
+      (config: never): AnyDefinition;
+      readonly "~options"?: ConfigOption;
+      readonly optionNames: readonly string[];
+    };
+
+/** Every custom option a define function has so far. */
+export type OptionsOf<D extends AnyDefine> = D extends { readonly "~options"?: infer Options extends ConfigOption }
+  ? Options
+  : ConfigOption;
+
+/** `D` with one more option. A define function that takes `fields` still takes them. */
+type WithOption<D extends AnyDefine, Added extends ConfigOption> = "~others" extends keyof D
+  ? FieldsDefine<NonNullable<D["~others"]> & Added>
+  : ExtendedDefine<OptionsOf<D> & Added>;
+
 /** A step that adds one option to `defineForm`, or to a define function that already has some. */
-export type OptionStep<Added extends ConfigOption> = <Options extends ConfigOption = ConfigOption>(
-  define: (typeof defineForm | ExtendedDefine<Options>) & CheckFree<Added, Options>,
-) => ExtendedDefine<Options & Added>;
+export type OptionStep<Added extends ConfigOption> = <D extends AnyDefine>(
+  define: D & CheckFree<Added, OptionsOf<D>>,
+) => WithOption<D, Added>;
 
 const reserved: Readonly<Record<ReservedName, true>> = { defaultValues: true, onSubmit: true, props: true };
 
@@ -110,15 +131,15 @@ const reserved: Readonly<Record<ReservedName, true>> = { defaultValues: true, on
  */
 export function configOption<Added extends ConfigOption = never>(name: OptionName<Added> & string): OptionStep<Added> {
   if (Object.keys(reserved).includes(name)) throw new Error(`Option "${name}" is reserved.`);
-  return <Options extends ConfigOption>(define: typeof defineForm | ExtendedDefine<Options>) => {
+  const step = (define: AnyDefine): unknown => {
     const names = "optionNames" in define ? define.optionNames : [];
     if (names.includes(name)) throw new Error(`Option "${name}" is already defined.`);
     // `defineForm` copies every config key to each instance, so only the types change.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const base = define as typeof defineForm;
     const extended: typeof defineForm = (config) => base(config);
-    const result: unknown = Object.assign(extended, { optionNames: [...names, name] });
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    return result as ExtendedDefine<Options & Added>;
+    return Object.assign(extended, { optionNames: [...names, name] });
   };
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  return step as OptionStep<Added>;
 }
