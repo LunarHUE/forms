@@ -67,6 +67,8 @@ jobs:
       - if: steps.setup.outputs.docs-only != 'true'
         run: bun test ./packages/core/test/boundaries.test.mjs
       - if: steps.setup.outputs.docs-only != 'true'
+        run: bun scripts/check-feature-retention.mjs
+      - if: steps.setup.outputs.docs-only != 'true'
         run: bun run size
       # Builds a few real forms from source and prints their sizes, with no limits.
       - if: steps.setup.outputs.docs-only != 'true'
