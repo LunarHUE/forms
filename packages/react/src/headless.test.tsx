@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { type ReactNode, useEffect, useState } from "react";
+import { Activity, type ReactNode, Suspense, use, useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it } from "vitest";
 import { defineForm } from "../../core/src/define/definition.js";
 import { type HeadlessForm, mountForm } from "../../core/src/define/headless.js";
@@ -100,6 +101,39 @@ function Toggle({ children }: { readonly children: ReactNode }) {
   );
 }
 
+/** Hides its children in an `Activity`, which keeps their state, where `Toggle` unmounts them. */
+function Hideable({ children }: { readonly children: ReactNode }) {
+  const [shown, setShown] = useState(true);
+  return (
+    <>
+      <button type="button" onClick={() => setShown(!shown)}>
+        hide or show
+      </button>
+      <Activity mode={shown ? "visible" : "hidden"}>{children}</Activity>
+    </>
+  );
+}
+
+function Text({ text }: { readonly text: Promise<string> }) {
+  return <p>{use(text)}</p>;
+}
+
+/** Shows `text` next to its children on a click. A fallback replaces both until it resolves. */
+function Loader({ text, children }: { readonly text: Promise<string>; readonly children: ReactNode }) {
+  const [loading, setLoading] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setLoading(true)}>
+        load
+      </button>
+      <Suspense fallback={<p>loading</p>}>
+        {children}
+        {loading && <Text text={text} />}
+      </Suspense>
+    </>
+  );
+}
+
 const input = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
 const type = (label: string, value: string) => fireEvent.change(input(label), { target: { value } });
 const status = (label = "status") => screen.getByLabelText(label).textContent;
@@ -116,6 +150,23 @@ function current(): ContactForm {
   const form = forms[forms.length - 1];
   if (!form) throw new Error("No form is mounted.");
   return form;
+}
+
+/** Wraps a handle to count its live subscriptions. */
+function countSubscriptions(source: StateHandle<string>) {
+  let live = 0;
+  const handle: StateHandle<string> = {
+    ...source,
+    subscribe(listener) {
+      live++;
+      const stop = source.subscribe(listener);
+      return () => {
+        live--;
+        stop();
+      };
+    },
+  };
+  return { handle, live: () => live };
 }
 
 describe("fields", () => {
@@ -225,15 +276,36 @@ it("keeps two forms of one definition apart", async () => {
 });
 
 describe("lifecycle", () => {
-  it("replaces the form that StrictMode's extra unmount disposed", async () => {
+  it("keeps the form through StrictMode's extra unmount", async () => {
     render(<Contact name="Ada" />);
-    expect(forms).toHaveLength(2);
-    expect(await forms[0]?.submit()).toMatchObject({ status: "cancelled" });
-    expect(saves).toEqual([]);
+    expect(forms).toHaveLength(1);
     await submit();
+    expect(saves).toHaveLength(1);
     saves[0]?.done("saved");
     await act(settle);
     expect(status()).toBe("succeeded: saved");
+  });
+
+  it("keeps what a child's mount effect writes and submits in StrictMode", async () => {
+    const results: Promise<{ readonly status: string }>[] = [];
+    function Prefill({ form }: { readonly form: ContactForm }) {
+      useEffect(() => {
+        form.field("email").setValue(`${form.field("email").get().value}x`);
+        results.push(form.submit());
+      }, [form]);
+      return <Field handle={form.field("email")} label="email" />;
+    }
+    const options = { definition: contact, engine: createSubmissionEngine };
+    function Page() {
+      return <Prefill form={useHeadlessForm(options, { name: "Ada" })} />;
+    }
+    render(<Page />);
+    await act(settle);
+    // The effect ran twice on one form. The unmount in between cancelled its first submission.
+    expect(input("email").value).toBe("xx");
+    expect(saves.map(({ values }) => values.email)).toEqual(["xx"]);
+    saves[0]?.done("saved");
+    expect((await Promise.all(results)).map((result) => result.status)).toEqual(["cancelled", "succeeded"]);
   });
 
   it("reads the props on the first render only", () => {
@@ -280,28 +352,126 @@ describe("lifecycle", () => {
     expect(saves).toHaveLength(1);
   });
 
+  it("keeps the form and its edits while an Activity hides it", async () => {
+    render(<Hideable><Contact name="Ada" /></Hideable>);
+    const form = current();
+    type("name", "Grace");
+    fireEvent.blur(input("name"));
+    for (let round = 0; round < 2; round++) {
+      click("hide or show");
+      expect(form.get()).toMatchObject({ values: { name: "Grace" }, dirty: { name: true }, touched: { name: true } });
+      click("hide or show");
+      expect(input("name").value).toBe("Grace");
+      expect(input("name").dataset).toMatchObject({ dirty: "true", touched: "true" });
+    }
+    expect(forms).toEqual([form]);
+    type("email", "grace@example.com");
+    await submit();
+    expect(saves.map(({ values }) => values)).toEqual([{ name: "Grace", email: "grace@example.com" }]);
+    saves[0]?.done("saved");
+    await act(settle);
+    expect(status()).toBe("succeeded: saved");
+    click("reset");
+    expect(input("name").value).toBe("Ada");
+  });
+
+  it("cancels the pending submission on hide and refuses others until it is shown", async () => {
+    render(<Hideable><Contact name="Ada" /></Hideable>);
+    const form = current();
+    type("name", "Grace");
+    await submit();
+    const pending = form.submit();
+    // A listener that submits as soon as the hide cancels is refused too.
+    let retry: Promise<unknown> | undefined;
+    const stop = form.status.subscribe(() => { retry ??= form.submit(); });
+    click("hide or show");
+    stop();
+    expect(form.status.get()).toEqual({ status: "idle" });
+    expect(await pending).toEqual({ status: "cancelled", intent: undefined });
+    expect(await retry).toEqual({ status: "cancelled", intent: undefined });
+    expect(await form.submit()).toEqual({ status: "cancelled", intent: undefined });
+    expect(saves).toHaveLength(1);
+
+    click("hide or show");
+    expect(status()).toBe("idle");
+    await submit();
+    expect(status()).toBe("submitting");
+    // The first save ends during the second, whose status it must not change.
+    saves[0]?.done("late");
+    await act(settle);
+    expect(status()).toBe("submitting");
+    saves[1]?.done("saved");
+    await act(settle);
+    expect(status()).toBe("succeeded: saved");
+    expect(saves[1]?.values.name).toBe("Grace");
+  });
+
+  it("starts a new form after an unmount while hidden", async () => {
+    render(<Toggle><Hideable><Contact name="Ada" /></Hideable></Toggle>);
+    const form = current();
+    type("name", "Grace");
+    click("hide or show");
+    click("toggle");
+    expect(await form.submit()).toMatchObject({ status: "cancelled" });
+    click("toggle");
+    expect(current()).not.toBe(form);
+    expect(input("name").value).toBe("Ada");
+    expect(saves).toEqual([]);
+  });
+
+  it("keeps the pending submission while a Suspense fallback is shown", async () => {
+    let load!: (text: string) => void;
+    const text = new Promise<string>((done) => { load = done; });
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    // No StrictMode here. It runs the effects of revealed content twice in
+    // development, which cancels the submission like any other unmount.
+    act(() => root.render(<Loader text={text}><Contact name="Ada" /></Loader>));
+    type("name", "Grace");
+    await submit();
+    // Awaited, because React warns when a component suspends in a synchronous `act`.
+    await act(async () => {
+      click("load");
+      await settle();
+    });
+    expect(screen.getByText("loading")).toBeTruthy();
+    expect(current().status.get()).toEqual({ status: "submitting" });
+    await act(async () => {
+      load("loaded");
+      await settle();
+    });
+    expect(screen.getByText("loaded")).toBeTruthy();
+    saves[0]?.done("saved");
+    await act(settle);
+    expect(status()).toBe("succeeded: saved");
+    expect(input("name").value).toBe("Grace");
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  it("drops a field's subscription while hidden and shows what was written meanwhile", () => {
+    const { form } = mountForm({ definition: contact, engine: createSubmissionEngine }, { name: "Ada" });
+    const { handle, live } = countSubscriptions(form.field("name"));
+    render(<Hideable><Field handle={handle} label="name" /></Hideable>);
+    expect(live()).toBe(1);
+    click("hide or show");
+    expect(live()).toBe(0);
+    act(() => form.field("name").setValue("Grace"));
+    click("hide or show");
+    expect(live()).toBe(1);
+    expect(input("name").value).toBe("Grace");
+  });
+
   it("drops a field's subscription on unmount and leaves the form alone", () => {
     const { form, dispose } = mountForm({ definition: contact, engine: createSubmissionEngine }, { name: "Ada" });
-    const name = form.field("name");
-    let live = 0;
-    const counted: StateHandle<string> = {
-      ...name,
-      subscribe(listener) {
-        live++;
-        const stop = name.subscribe(listener);
-        return () => {
-          live--;
-          stop();
-        };
-      },
-    };
-    render(<Toggle><Field handle={counted} label="name" /></Toggle>);
-    expect(live).toBe(1);
+    const { handle, live } = countSubscriptions(form.field("name"));
+    render(<Toggle><Field handle={handle} label="name" /></Toggle>);
+    expect(live()).toBe(1);
     type("name", "Grace");
     click("toggle");
-    expect(live).toBe(0);
+    expect(live()).toBe(0);
     click("toggle");
-    expect(live).toBe(1);
+    expect(live()).toBe(1);
     expect(input("name").value).toBe("Grace");
     dispose();
   });
