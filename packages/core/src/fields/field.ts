@@ -56,9 +56,9 @@ type CheckFirst<First> = unknown extends First
   ? unknown
   : [Extract<First, (...args: never) => unknown>] extends [never]
     ? unknown
-    : [First] extends [(field: never) => Field<unknown>]
+    : [First] extends [(field: Field<never>) => Field<unknown>]
       ? unknown
-      : FieldError<"A field's default can't be a function.">;
+      : FieldError<"A function must accept a field without a default or metadata.">;
 
 type Step<A, B> = (field: A) => B;
 

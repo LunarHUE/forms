@@ -59,6 +59,13 @@ describe("steps", () => {
 });
 
 it("refuses what doesn't fit", () => {
+  const needsDefault = (target: DefaultField<string, string>) => target;
+  const needsLimit = (target: Field<string> & { maxLength: number }) => target;
+  // @ts-expect-error The starting field has no default.
+  field(needsDefault);
+  // @ts-expect-error No earlier step supplied maxLength.
+  field(needsLimit);
+  expectTypeOf(field("", needsDefault, limit(40), needsLimit).maxLength).toEqualTypeOf<number>();
   // @ts-expect-error The check takes a string.
   field(false, validate(required));
   // @ts-expect-error The check takes a narrower value than the field holds.
