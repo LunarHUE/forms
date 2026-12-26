@@ -283,6 +283,41 @@ describe("a run that throws", () => {
     expect(form.get().errors).toEqual({ owner: [manual] });
   });
 
+  it("undoes only its own writes, whatever the runs around it wrote", async () => {
+    const { form, refuse } = setup();
+    const names = ["title", "owner", "members"] as const;
+    const take = (name: (typeof names)[number]) => { form.field(name).setErrors([manual]); };
+    const rejectAll = () => refuse({ title: taken, owner: taken, members: taken });
+
+    // The inner run wrote, the outer one had not. Then the outer one writes and throws too.
+    await rejectAll();
+    stopIn(form, () => {
+      stopIn(form, () => { take("title"); });
+      take("owner");
+    });
+    await form.submit();
+    expect(form.get().errors).toEqual({});
+
+    // The outer run wrote before and after an inner one that throws.
+    await rejectAll();
+    form.run(() => {
+      take("title");
+      stopIn(form, () => { take("owner"); });
+      form.run(() => { take("members"); });
+    });
+    await form.submit();
+    expect(form.get().errors).toEqual({ title: [manual], members: [manual] });
+
+    // An inner run that returned goes back with the outer one.
+    await rejectAll();
+    stopIn(form, () => {
+      form.run(() => { take("title"); });
+      take("owner");
+    });
+    await form.submit();
+    expect(form.get().errors).toEqual({});
+  });
+
   it("undoes a rejection, so the manual errors before it stay manual", async () => {
     let attempts = 0;
     const definition = pipe(defineForm, withReject)({

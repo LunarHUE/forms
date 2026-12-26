@@ -1,3 +1,4 @@
+import { own } from "../internal/equality.js";
 import type { FormState } from "../internal/form-state.js";
 import type { TransactionState } from "../internal/transaction.js";
 
@@ -32,25 +33,34 @@ export interface RejectedErrors {
 /** Tracks one form's rejections. Made by the submission steps, so other forms don't ship it. */
 export function trackRejected(): RejectedErrors {
   let attempt = { quiet: false };
-  // Replaced and never changed, so that `run` can put an earlier one back.
-  let owners: ReadonlyMap<string, typeof attempt | undefined> = new Map();
-  const own = (key: string, owner?: typeof attempt) => { owners = new Map(owners).set(key, owner); };
+  // Only the fields with a rejection's errors.
+  let owners = new Map<string, typeof attempt>();
+  // Whether a `run` may put `owners` back, so that the next change needs a copy.
+  let saved = false;
+  const change = () => {
+    if (saved) owners = new Map(owners);
+    saved = false;
+    return owners;
+  };
   return {
     track: (form) => ({
       ...form,
       run: (fn) =>
         form.run(() => {
           const before = owners;
+          saved = true;
           try {
             return fn();
           } catch (error) {
             owners = before;
+            // An outer run may have saved the same map.
+            saved = true;
             throw error;
           }
         }),
       setErrors(key, errors) {
         // First, since the write may wake a listener, which can write or submit too.
-        own(key);
+        if (owners.has(key)) change().delete(key);
         form.setErrors(key, errors);
       },
     }),
@@ -58,9 +68,9 @@ export function trackRejected(): RejectedErrors {
       const claiming: typeof form = {
         ...form,
         setErrors(key, errors) {
-          // `place` runs in one transaction, so no listener is called before `own`.
+          // `place` runs in one transaction, so no listener is called in between.
           form.setErrors(key, errors);
-          own(key, attempt);
+          change().set(key, attempt);
         },
       };
       const settle = (outcome: string, quiet: boolean) => {
@@ -69,13 +79,19 @@ export function trackRejected(): RejectedErrors {
         attempt = { quiet: false };
         if (outcome !== "succeeded") return;
         try {
-          form.run(() => {
-            // Only `setErrors` adds a key, so each is one of the form's.
-            // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-            for (const [key, owner] of owners as ReadonlyMap<Parameters<typeof form.setErrors>[0], typeof attempt | undefined>) {
-              if (owner && (!quiet || owner.quiet)) form.setErrors(key, []);
-            }
-          });
+          // In one write, since each `setErrors` copies the whole record.
+          const { errors, issues } = form.get();
+          const left: Record<string, unknown> = { ...errors };
+          for (const [key, owner] of owners) {
+            if (quiet && !owner.quiet) continue;
+            const list = own(issues, key);
+            if (list) left[key] = list;
+            else delete left[key];
+            change().delete(key);
+          }
+          // It has only lists that the form had.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+          form.update({ errors: left as typeof errors });
         } catch {
           // A listener threw after the commit. As for any error once an attempt has settled, nobody can get it.
         }
