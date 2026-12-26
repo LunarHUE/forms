@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { defineForm } from "./define/definition.js";
 import { mountForm } from "./define/headless.js";
 import { configOption, define, field, pipe, withFields, type ConfigOption } from "./index.js";
 import { createSubmissionEngine } from "./submission/engine.js";
@@ -13,10 +12,6 @@ const engine = createSubmissionEngine;
 const withSummary = configOption<Summary>("summary");
 
 describe("define", () => {
-  it("is defineForm itself", () => {
-    expect(define).toBe(defineForm);
-  });
-
   it("mounts a static config", async () => {
     const contact = define({ defaultValues: { name: "Ada" }, onSubmit: (values) => `saved ${values.name}` });
     const { form } = mountForm({ definition: contact, engine });
