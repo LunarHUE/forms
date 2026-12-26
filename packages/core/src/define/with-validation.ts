@@ -1,25 +1,26 @@
 import type { FormError } from "../errors.js";
-import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
+import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
 import { type CellHandle, type Place, places, type TrackedRows } from "../fields/keyed-rows.js";
 import { listAt, type FormState } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
-import type { CheckSiblings } from "../validation/fieldset.js";
-import type { ConfigOption } from "./extension.js";
+import type { ConfigOption, ExtendedDefinition } from "./extension.js";
 import { checkWith } from "./headless.js";
 import type { ValidationHooks } from "./with-engine.js";
-import type { FieldsConfig } from "./with-fields.js";
-import { checkOutput, type FieldsetError } from "./with-output.js";
+import type { FieldsConfig, FieldsOption } from "./with-fields.js";
+import { checkOutput, type FieldsetError, type OutputConfig } from "./with-output.js";
 import type { RowsDefine, RowsDefinition } from "./with-rows.js";
 
-/** A config whose checks may only read the fields beside their own. */
-type ValidatedConfig<Options extends ConfigOption, F extends Fieldset, Props, Result> = FieldsConfig<Options, F, Props, Result> & {
-  readonly fields: CheckSiblings<F>;
-};
+/** A definition whose forms have `rows`, and whose `onSubmit` takes the output of its fields. */
+export interface ValidatedDefinition<Options extends ConfigOption, F extends Fieldset, Props, Result>
+  extends ExtendedDefinition<Options & FieldsOption<F>, FieldsetInput<F>, FieldsetOutput<F>, Props, Result> {
+  /** Internal, as in `Definition`. */
+  readonly "~mount": RowsDefinition<Options, F, Props, Result>["~mount"];
+}
 
-/** A define function that needs `fields`, gives its forms `rows` and checks the fields on every submit. */
+/** A define function that needs `fields`, gives its forms `rows` and `onSubmit` the output of the checks on every submit. */
 export type ValidatedDefine<Options extends ConfigOption> = <F extends Fieldset, Props = undefined, Result = undefined>(
-  config: ValidatedConfig<Options, F, Props, Result> | ((props: Props) => ValidatedConfig<Options, F, Props, Result>),
-) => RowsDefinition<Options, F, Props, Result>;
+  config: OutputConfig<Options, F, Props, Result> | ((props: Props) => OutputConfig<Options, F, Props, Result>),
+) => ValidatedDefinition<Options, F, Props, Result>;
 
 type Values = Record<string, unknown>;
 type RowsOf = (this: void, key: string) => TrackedRows | undefined;
@@ -98,12 +99,9 @@ function validation(fields: Fieldset): ValidationHooks<Values>["~validation"] {
         const now = found?.();
         return found && now ? placed(error, found, now, path.slice(now.path.length)) : error;
       };
-      // `onSubmit` is typed to take the values as they were edited, not the output.
-      const settle = (passed: false | object) => passed !== false && { input: context.input, output: context.input };
       // The values come from `fields`, and the define function's type checked them.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      const passed = checkOutput(form as Pick<FormState<FieldsetInput<Fieldset>>, "get" | "run" | "update">, fields, context as never, undefined, place);
-      return passed instanceof Promise ? passed.then(settle) : settle(passed);
+      return checkOutput(form as Pick<FormState<FieldsetInput<Fieldset>>, "get" | "run" | "update">, fields, context as never, undefined, place);
     }),
   };
 }
@@ -124,18 +122,22 @@ function validation(fields: Fieldset): ValidationHooks<Values>["~validation"] {
  * until the next submit, as for any field. An issue about a whole row is only
  * in the errors of the top-level array, and follows the row too.
  *
- * `onSubmit` gets the values as they were edited, not what the schemas return.
+ * `onSubmit` gets what the schemas return, in new objects and arrays, without
+ * the fields whose `submitWhen` is false. The form keeps the values as they
+ * were edited, which are also in the context's `input`.
  */
 export function withValidation<Options extends ConfigOption>(define: RowsDefine<Options>): ValidatedDefine<Options> {
   return <F extends Fieldset, Props, Result>(
-    config: ValidatedConfig<Options, F, Props, Result> | ((props: Props) => ValidatedConfig<Options, F, Props, Result>),
-  ): RowsDefinition<Options, F, Props, Result> => {
+    config: OutputConfig<Options, F, Props, Result> | ((props: Props) => OutputConfig<Options, F, Props, Result>),
+  ): ValidatedDefinition<Options, F, Props, Result> => {
     const definition = define<F, Props, Result>((props: Props) => {
-      const made = typeof config === "function" ? config(props) : config;
+      // The steps before this one pass `onSubmit` and the other options on without calling them.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      const made = (typeof config === "function" ? config(props) : config) as unknown as FieldsConfig<Options, F, Props, Result>;
       // `define` copies every config key to the instance, and mounts with this one.
       return { ...made, "~validation": validation(made.fields) };
     });
-    return {
+    const validated = {
       ...definition,
       "~mount": (...props) => {
         const instance = definition["~mount"](...props);
@@ -145,6 +147,9 @@ export function withValidation<Options extends ConfigOption>(define: RowsDefine<
         formRows.set(get, rows);
         return instance;
       },
-    };
+    } satisfies RowsDefinition<Options, F, Props, Result>;
+    // As above, only the types of `onSubmit` and the options change.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    return validated as unknown as ValidatedDefinition<Options, F, Props, Result>;
   };
 }

@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
 import type { Row } from "../fields/rows.js";
+import { schemaField } from "../fields/schema.js";
+import type { StandardSchemaV1 } from "../standard-schema.js";
 import { validateAsync } from "../validation/validate-async.js";
 import { validateRows } from "../validation/validate-rows.js";
 import { define } from "./define.js";
@@ -77,7 +79,7 @@ describe("withValidation", () => {
     expect([form.get().errors, form.get().issues]).toEqual([{}, {}]);
   });
 
-  it("keeps an issue through edits until a submit passes, which gets the edited values", async () => {
+  it("keeps an issue through edits until a submit passes", async () => {
     const { form, rows, onSubmit } = mount([task("a", ""), task("b", "B")]);
     const name = rows.field(at(rows, 0), "name");
     await form.submit();
@@ -88,7 +90,7 @@ describe("withValidation", () => {
     expect(name.get().errors).toEqual([issue(0, "name")]);
     const { values } = form.get();
     expect(await form.submit()).toMatchObject({ status: "succeeded", result: "saved" });
-    expect(onSubmit.mock.calls[0]?.[0]).toBe(values);
+    expect(onSubmit.mock.calls[0]?.[0]).toEqual(values);
     expect([form.get().errors, name.get().errors]).toEqual([{}, []]);
   });
 
@@ -223,5 +225,108 @@ describe("withValidation", () => {
     settleAll();
     expect(await second).toMatchObject({ status: "cancelled" });
     expect(form.get().errors).toEqual({});
+  });
+});
+
+const toNumber = (value: string) => (value && !Number.isNaN(Number(value)) ? { value: Number(value) } : { issues: [{ message: "Not a number" }] });
+
+/** A schema that turns text into a number, and refuses other text. */
+const amount = (wait: (value: string) => Promise<void> | undefined = () => undefined): StandardSchemaV1<string, number> => ({
+  "~standard": {
+    version: 1,
+    vendor: "test",
+    validate: (value) => {
+      const text = String(value);
+      return wait(text)?.then(() => toNumber(text)) ?? toNumber(text);
+    },
+  },
+});
+
+type Order = { total: string; lines: { id: string; count: string; parts: { id: string; size: string }[] }[] };
+type Sent = { total: number; lines: { id: string; count: number; parts: { id: string; size: number }[] }[] };
+
+function mountOrder(defaultValues: Order, schema = amount()) {
+  const parts = each({ id: field(""), size: schemaField(schema, "") }, { keyOf: ({ id }) => id });
+  const lines = each({ id: field(""), count: schemaField(schema, ""), parts }, { keyOf: ({ id }) => id });
+  const onSubmit = vi.fn<(output: Sent, ctx: { readonly input: Order }) => number>(({ total }) => total);
+  const definition = defineChecked({ fields: { total: schemaField(schema, ""), lines }, defaultValues, onSubmit });
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const form = definition["~mount"]().form as unknown as HeadlessForm<Order, number> & { readonly rows: FormRows<{ lines: typeof lines }> };
+  return { form, rows: form.rows("lines"), onSubmit };
+}
+
+const order: Order = {
+  total: "3",
+  lines: [{ id: "a", count: "1", parts: [{ id: "p", size: "10" }] }, { id: "b", count: "2", parts: [] }],
+};
+const sent: Sent = {
+  total: 3,
+  lines: [{ id: "a", count: 1, parts: [{ id: "p", size: 10 }] }, { id: "b", count: 2, parts: [] }],
+};
+
+describe("the output of withValidation", () => {
+  it("submits what the schemas return, at any depth, and keeps the edited values", async () => {
+    const { form, rows, onSubmit } = mountOrder(order);
+    const before = form.get();
+    expect(await form.submit()).toMatchObject({ status: "succeeded", result: 3 });
+    expect(onSubmit.mock.calls[0]?.[0]).toEqual(sent);
+    expect(onSubmit.mock.calls[0]?.[1].input).toBe(before.values);
+    expect(form.get()).toBe(before);
+    // The next submit starts from the text again, not from the last output.
+    rows.field(at(rows, 1), "count").setValue("20");
+    await form.submit();
+    expect(onSubmit.mock.calls[1]?.[0]).toEqual({ ...sent, lines: [sent.lines[0], { id: "b", count: 20, parts: [] }] });
+    expect(form.get().values).toEqual({ ...order, lines: [order.lines[0], { id: "b", count: "20", parts: [] }] });
+  });
+
+  it("submits the asynchronous output of the values it started with", async () => {
+    const waiting: (() => void)[] = [];
+    const { form, rows, onSubmit } = mountOrder(order, amount(() => new Promise((resolve) => { waiting.push(resolve); })));
+    const { values } = form.get();
+    const pending = form.submit();
+    const a = at(rows, 0);
+    rows.field(a, "count").setValue("100");
+    rows.move(a, 1);
+    expect(onSubmit).not.toHaveBeenCalled();
+    // Last first, so the output's order isn't the order they settle in.
+    while (waiting.length > 0) waiting.pop()?.();
+    expect(await pending).toMatchObject({ status: "succeeded", result: 3 });
+    expect(onSubmit.mock.calls[0]?.[0]).toEqual(sent);
+    expect(onSubmit.mock.calls[0]?.[1].input).toBe(values);
+    expect(form.get().values.lines).toEqual([order.lines[1], { ...order.lines[0], count: "100" }]);
+  });
+
+  it.each([
+    ["synchronous", undefined],
+    ["asynchronous", () => Promise.resolve()],
+  ])("submits nothing when a %s schema refuses a nested row", async (_name, wait) => {
+    const { form, rows, onSubmit } = mountOrder({ ...order, lines: [{ id: "a", count: "1", parts: [{ id: "p", size: "big" }] }] }, amount(wait));
+    const { values } = form.get();
+    const parts = rows.rows(at(rows, 0), "parts");
+    const size = parts.field(at(parts, 0), "size");
+    expect(await form.submit()).toMatchObject({ status: "invalid" });
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(form.get().values).toBe(values);
+    expect(size.get()).toMatchObject({ value: "big", errors: [{ message: "Not a number", path: ["lines", 0, "parts", 0, "size"] }] });
+    size.setValue("5");
+    expect(await form.submit()).toMatchObject({ status: "succeeded" });
+    expect(onSubmit.mock.calls[0]?.[0]).toEqual({ total: 3, lines: [{ id: "a", count: 1, parts: [{ id: "p", size: 5 }] }] });
+    expect(size.get().errors).toEqual([]);
+  });
+
+  it("submits nothing when a schema throws or rejects, or after a reset", async () => {
+    const failure = new Error("offline");
+    for (const wait of [() => { throw failure; }, () => Promise.reject(failure)]) {
+      const { form, onSubmit } = mountOrder(order, amount(wait));
+      const before = form.get();
+      expect(await form.submit()).toMatchObject({ status: "failed", error: failure });
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(form.get()).toBe(before);
+    }
+    const { form, onSubmit } = mountOrder(order, amount(() => Promise.resolve()));
+    const pending = form.submit();
+    form.reset();
+    expect(await pending).toMatchObject({ status: "cancelled" });
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });
