@@ -41,6 +41,11 @@ them when the run ends. Specs run in parallel.
 When a run ends, the list reporter is followed by every skipped spec and why
 it was skipped (see [Capabilities](#capabilities)).
 
+Firefox runs with form history off (`browser.formfill.enable`). Specs in a
+worker share one Firefox profile, so a value one spec submits would otherwise
+be suggested in a later one, and the suggestion popup can swallow a click's
+`mousedown`.
+
 A Firefox spec that fails unexpectedly attaches `firefox-input-events` to its
 report. It lists the last 200 pointer, mouse, click and focus events the
 current document saw, with each one's target and the active element. It holds

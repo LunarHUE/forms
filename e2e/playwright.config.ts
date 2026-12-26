@@ -18,6 +18,12 @@ if (!isBrowser(browser)) {
 }
 const device = devices[browsers[browser]];
 
+// Every context in a worker shares one Firefox profile, so a value one spec submits is
+// saved as form history and suggested when a later spec fills a field of the same name.
+// If that popup opens just as Playwright clicks, it swallows the mousedown and the page
+// gets only a mouseup. The specs don't test form history, so it is off.
+const launchOptions = browser === "firefox" ? { firefoxUserPrefs: { "browser.formfill.enable": false } } : {};
+
 const origin = (framework: Framework): string => `http://127.0.0.1:${framework.port}`;
 
 export default defineConfig<Options>({
@@ -32,7 +38,7 @@ export default defineConfig<Options>({
   // One project per framework, all running the same specs.
   projects: selected.map((framework) => ({
     name: framework.name,
-    use: { ...device, baseURL: origin(framework), framework },
+    use: { ...device, launchOptions, baseURL: origin(framework), framework },
   })),
   // One production build and one server per framework, stopped when the run ends.
   webServer: selected.map((framework) => ({
