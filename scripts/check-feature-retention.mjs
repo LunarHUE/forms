@@ -355,13 +355,15 @@ for (const selected of [undefined, "original", "replacement"]) {
 
 // The roots export `define` beside `createForms`. A bundle has only the one it uses.
 for (const [root, factory] of [["core", "createFormsCore"], ["react", "createForms"], ["solid", "createForms"]]) {
-  for (const [used, expected] of [
+  /** @type {[string, string[] | undefined][]} */
+  const cases = [
     ["define", ["define/definition"]],
     ["configOption", ["define/extension"]],
     ["field", ["fields/field"]],
     ["withFields", ["define/extension", "define/with-fields", "fields/fieldset", "internal/equality"]],
     [factory, undefined],
-  ]) {
+  ];
+  for (const [used, expected] of cases) {
     const { modules } = await bundle("root", `export { ${used} } from "../packages/${root}/dist/esm/index.js";`);
     const kept = modules.flatMap((id) => /\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []).toSorted();
     if (expected) assert.deepEqual(kept, expected, `${root} ${used} build, modules`);
