@@ -20,7 +20,14 @@ export interface Field<Input, Output = unknown> {
    * step written for a wider one.
    */
   readonly checks: readonly FieldCheck<never>[];
+  /** What `submitWhen` added, in order. */
+  readonly "~submitWhen"?: readonly FieldCondition[];
+  /** What `validateWhen` added, in order. */
+  readonly "~validateWhen"?: readonly FieldCondition[];
 }
+
+/** Decides from a field's value and the fields beside it. The parameters are `never` as in `checks`. */
+export type FieldCondition = (value: never, values: never) => boolean;
 
 /**
  * A field that declares its own default. A field without one has no
