@@ -1,4 +1,4 @@
-import { installFeatures, type FeaturePlan } from "../features/plan.js";
+import { installFeatures, type FeaturePlan, type OnCleanup } from "../features/plan.js";
 import type { Settlement, SubmissionEngine, SubmissionHooks } from "../submission/engine.js";
 import type { Definition, ResolveArgs, ResolvedDefinition } from "./definition.js";
 
@@ -52,7 +52,11 @@ export interface MountOptions<
 export interface Mounted<Form, Intent, Result> {
   readonly form: Form;
   readonly submission: Submission<Intent, Result>;
-  /** Cancels the pending submission and refuses later ones. Safe to call again. */
+  /**
+   * Cancels the pending submission and refuses later ones, then runs the
+   * features' cleanups, last registered first. A throw doesn't stop the rest.
+   * Once all have run, the first error is thrown. Later calls do nothing.
+   */
   dispose(this: void): void;
 }
 
@@ -60,7 +64,8 @@ export interface Mounted<Form, Intent, Result> {
  * Makes one form instance. It resolves the definition with `props`, starts the
  * given engine and installs the features. Instances share only what the
  * definition and the options share by reference. If a feature's setup throws,
- * the instance is disposed and the error reaches the caller.
+ * the instance is disposed and that error reaches the caller, even if a
+ * cleanup throws too.
  */
 export function mount<
   Input,
@@ -89,6 +94,12 @@ export function mount<
   });
 
   let disposed = false;
+  // Made by the first registration, so features without cleanups cost no array.
+  let cleanups: (() => void)[] | undefined;
+  const onCleanup: OnCleanup = (cleanup) => {
+    if (disposed) throw new Error("A feature can't register a cleanup after its form is disposed.");
+    (cleanups ??= []).push(cleanup);
+  };
   const submission: Submission<Intent, Settled> = {
     submit: (intent) => (disposed ? Promise.resolve({ status: "cancelled", intent }) : engine.submit(intent)),
     cancel: () => engine.cancel(),
@@ -97,14 +108,33 @@ export function mount<
     if (disposed) return;
     // Set first, because cancelling notifies listeners and one of them may submit.
     disposed = true;
-    engine.cancel();
+    let failed = false;
+    let error: unknown;
+    const attempt = (fn: () => void) => {
+      try {
+        fn();
+      } catch (caught) {
+        if (!failed) {
+          failed = true;
+          error = caught;
+        }
+      }
+    };
+    // Before the cleanups, so features still work when the cancellation is published.
+    attempt(() => engine.cancel());
+    for (let cleanup = cleanups?.pop(); cleanup; cleanup = cleanups?.pop()) attempt(cleanup);
+    if (failed) throw error;
   };
 
   try {
-    return { form: installFeatures(options.features, options.createForm(store, submission)), submission, dispose };
+    return { form: installFeatures(options.features, options.createForm(store, submission), onCleanup), submission, dispose };
   } catch (error) {
-    // An earlier setup may have started a submission.
-    dispose();
+    // An earlier setup may have started a submission or registered a cleanup.
+    try {
+      dispose();
+    } catch {
+      // The setup's error is why there is no form, so report that one.
+    }
     throw error;
   }
 }
