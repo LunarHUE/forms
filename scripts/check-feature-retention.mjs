@@ -353,11 +353,28 @@ for (const selected of [undefined, "original", "replacement"]) {
   assert.deepEqual(modules.filter((id) => others.test(id)), [], `${selected} build, other modules`);
 }
 
+// A definition from the public `define` knows how to mount, so it keeps the 0.3 form and its engine.
+const mounting = [
+  "define/define",
+  "define/definition",
+  "define/headless",
+  "define/mount",
+  "features/plan",
+  "internal/equality",
+  "internal/field-handle",
+  "internal/form-state",
+  "internal/reset-hooks",
+  "internal/save-hooks",
+  "internal/transaction",
+  "submission/engine",
+];
+const mountingOnly = new RegExp(`^((define|fields)/|(${mounting.join("|")})$)`);
+
 // The roots export `define` beside `createForms`. A bundle has only the one it uses.
 for (const [root, factory] of [["core", "createFormsCore"], ["react", "createForms"], ["solid", "createForms"]]) {
   /** @type {[string, string[] | undefined][]} */
   const cases = [
-    ["define", ["define/definition"]],
+    ["define", mounting],
     ["configOption", ["define/extension"]],
     ["field", ["fields/field"]],
     ["withFields", ["define/extension", "define/with-fields", "fields/fieldset", "internal/equality"]],
@@ -367,7 +384,24 @@ for (const [root, factory] of [["core", "createFormsCore"], ["react", "createFor
     const { modules } = await bundle("root", `export { ${used} } from "../packages/${root}/dist/esm/index.js";`);
     const kept = modules.flatMap((id) => /\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []).toSorted();
     if (expected) assert.deepEqual(kept, expected, `${root} ${used} build, modules`);
-    else assert.deepEqual(kept.filter((id) => /^(define|fields)\//.test(id)), [], `${root} ${used} build, 0.3 modules`);
+    else assert.deepEqual(kept.filter((id) => mountingOnly.test(id)), [], `${root} ${used} build, 0.3 modules`);
+  }
+}
+
+// The adapters' hooks take both kinds of definition, and a bundle has the form of only the kind it makes.
+for (const [root, hook] of [["react", "useForm"], ["solid", "createForm"]]) {
+  for (const factory of ["define", "createForms"]) {
+    const { modules } = await bundle("hook", `export { ${factory}, ${hook} } from "../packages/${root}/dist/esm/index.js";`);
+    const keptOf = (/** @type {string} */ name) =>
+      modules.flatMap((id) => new RegExp(`/packages/${name}/dist/esm/(.+)\\.js$`).exec(id)?.[1] ?? []).toSorted();
+    const core = keptOf("core");
+    if (factory === "createForms") {
+      assert.deepEqual(core.filter((id) => mountingOnly.test(id)), [], `${root} ${factory} and ${hook} build, 0.3 modules`);
+      continue;
+    }
+    assert.deepEqual(core, mounting, `${root} ${factory} and ${hook} build, core modules`);
+    const adapter = keptOf(root).filter((id) => !/^(forms|forms-runtime|problem|react18|solid2)$/.test(id));
+    assert.deepEqual(adapter, [], `${root} ${factory} and ${hook} build, 0.2 adapter modules`);
   }
 }
 
