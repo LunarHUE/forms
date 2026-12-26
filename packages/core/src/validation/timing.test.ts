@@ -169,7 +169,7 @@ describe("dependent fields", () => {
 
 describe("the work of an edit", () => {
   it("doesn't read through the checked fields unless it adds one", () => {
-    class Unread extends Set<string> {
+    class Unread extends Map<string, undefined> {
       override [Symbol.iterator](): never {
         throw new Error("read through");
       }
@@ -177,7 +177,7 @@ describe("the work of an edit", () => {
     for (const on of ["blur", "input", "submit"] as const) {
       const { form, timing } = make({ on });
       const record = new Unread();
-      record.add("name").add("confirm");
+      record.set("name", undefined).set("confirm", undefined);
       form.aside.current = record;
       timing.edit("name", "Ada");
       timing.edit("name", "");
@@ -194,12 +194,12 @@ describe("the work of an edit", () => {
     expect(() => {
       form.run(() => {
         timing.edit("password", "a");
-        expect(form.aside.current).toEqual(new Set(["name", "password"]));
+        expect(form.aside.current).toEqual(new Map([["name", undefined], ["password", undefined]]));
         throw new Error("stop");
       });
     }).toThrow("stop");
     expect(form.aside.current).toBe(record);
-    expect(record).toEqual(new Set(["name"]));
+    expect(record).toEqual(new Map([["name", undefined]]));
   });
 
   it("starts no validation when no affected field had its first check", () => {

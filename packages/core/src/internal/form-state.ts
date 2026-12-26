@@ -33,15 +33,22 @@ export interface FormStateSnapshot<V, E = FormError> {
 }
 
 /**
+ * The top-level fields that had their first check. Each has a mark of its
+ * latest check when that one was asynchronous, which tells a late result
+ * whether it still counts.
+ */
+export type FirstChecks = ReadonlyMap<string, object | undefined>;
+
+/**
  * The state of one form. Each write is one commit, and `run` makes several
  * writes one commit that a throw rolls back whole. A write, or an outermost
  * `run`, that leaves the contents as they were wakes nobody.
  *
- * `aside` holds the fields that had their first check, for
- * `createValidationTiming`, which alone adds to it. The form keeps it because
- * only the form sees every `reset`, which clears it, and every `run`.
+ * `aside` holds the fields that had their first check, for the validation
+ * timings, which alone add to it. The form keeps it because only the form sees
+ * every `reset`, which clears it, and every `run`.
  */
-export interface FormState<V, E = FormError> extends Pick<TransactionState<FormStateSnapshot<V, E>, ReadonlySet<string>>, "get" | "run" | "subscribe" | "beforeWrite" | "aside"> {
+export interface FormState<V, E = FormError> extends Pick<TransactionState<FormStateSnapshot<V, E>, FirstChecks>, "get" | "run" | "subscribe" | "beforeWrite" | "aside"> {
   /**
    * Replaces one field's value. A user edit, the default, also clears the
    * field's user errors. Does nothing when the value is the same by `Object.is`.
@@ -111,7 +118,7 @@ export function createFormState<V extends object, E = FormError>(
   initial: V,
   equals: (value: unknown, baseline: unknown) => boolean,
 ): FormState<V, E> {
-  const state = createTransactionState<Loose, ReadonlySet<string>>(pristine(initial));
+  const state = createTransactionState<Loose, FirstChecks>(pristine(initial));
 
   const update = (change: Partial<Loose>) => {
     const old = state.get();
