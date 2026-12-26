@@ -62,6 +62,8 @@ it("keeps the key required without `submitWhen`, and optional when one member of
 });
 
 it("refuses conditions that don't fit", () => {
+  const text = field("", submitWhen(["source"], isText));
+  expectTypeOf<DependencyName<typeof text>>().toEqualTypeOf<"source">();
   // @ts-expect-error The field is a number.
   field(0, submitWhen(["source"], isText));
   // @ts-expect-error A condition can't be async.
