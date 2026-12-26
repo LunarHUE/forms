@@ -46,14 +46,36 @@ export type Browser = "chromium" | "firefox" | "webkit";
 
 const noUseId = "React before 18 has no useId, so its pages pass an id to useForm.";
 
+/** The specs in which a root hydrates after another was used. Solid's `hydrate` can stop adopting server HTML by then. */
+const laterRootsFail = (reason: string): Readonly<Record<string, string>> => ({
+  "standalone.spec.ts > text typed into a root that hydrates after another was used stays in its input and reaches its form": reason,
+  "standalone.spec.ts > text put without an event into a root that hydrates after another was used stays in its input and reaches its form": reason,
+});
+
 /** Every framework major with an app. Adding one is a new app in `apps/` and one entry here. */
 export const frameworks: readonly Framework[] = [
   { name: "react16", port: 4316, newest: false, rerendersOnChange: true, lacks: { generatedIds: noUseId } },
   { name: "react17", port: 4317, newest: false, rerendersOnChange: true, lacks: { generatedIds: noUseId } },
   { name: "react18", port: 4318, newest: false, rerendersOnChange: true },
   { name: "react19", port: 4319, newest: true, rerendersOnChange: true },
-  { name: "solid1", port: 4331, newest: false, rerendersOnChange: false },
-  { name: "solid2", port: 4332, newest: true, rerendersOnChange: false },
+  {
+    name: "solid1",
+    port: 4331,
+    newest: false,
+    rerendersOnChange: false,
+    knownFailures: laterRootsFail(
+      "Once Solid 1.9 has handled a delegated event, hydrate() renders new elements for every later root, and the typed text goes with the old input.",
+    ),
+  },
+  {
+    name: "solid2",
+    port: 4332,
+    newest: true,
+    rerendersOnChange: false,
+    knownFailures: laterRootsFail(
+      "Solid 2 ends hydration in a timer after the first roots are done. From then on hydrate() renders new elements, and the typed text goes with the old input.",
+    ),
+  },
 ];
 
 /** The framework of a Playwright project. */

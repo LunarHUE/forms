@@ -23,9 +23,11 @@ if (!isEntry(built)) throw new Error(`${entry} doesn't export a render function.
 const { render } = built;
 const styles = await readFile(new URL("contract/styles.css", import.meta.url), "utf8");
 
-// Mirrors `appElementId` and `clientEntry` in contract/page.ts, which this file can't import at runtime.
+// Mirrors the constants of the same names in contract/page.ts, which this file can't import at runtime.
 const appElementId = "app";
 const clientEntry = "assets/client.js";
+const laterParam = "later";
+const laterElementId = "later";
 
 const types: Readonly<Record<string, string>> = {
   ".js": "text/javascript; charset=utf-8",
@@ -33,7 +35,7 @@ const types: Readonly<Record<string, string>> = {
   ".map": "application/json",
 };
 
-function document(page: RenderedPage): string {
+function document(page: RenderedPage, later?: RenderedPage): string {
   return [
     "<!doctype html>",
     '<html lang="en">',
@@ -48,6 +50,7 @@ function document(page: RenderedPage): string {
     "</head>",
     "<body>",
     `<div id="${appElementId}">${page.body}</div>`,
+    ...(later === undefined ? [] : [`<div id="${laterElementId}">${later.body}</div>`]),
     `<script type="module" src="/${clientEntry}"></script>`,
     "</body>",
     "</html>",
@@ -70,7 +73,8 @@ const server = createServer((request, response) => {
   }
   try {
     const page = render(url.pathname);
-    response.writeHead(page.status, { "content-type": "text/html; charset=utf-8" }).end(document(page));
+    const later = url.searchParams.has(laterParam) ? render(url.pathname) : undefined;
+    response.writeHead(page.status, { "content-type": "text/html; charset=utf-8" }).end(document(page, later));
   } catch (error) {
     console.error(error);
     response.writeHead(500, { "content-type": "text/plain; charset=utf-8" }).end(String(error));

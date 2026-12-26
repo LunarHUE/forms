@@ -147,10 +147,10 @@ export async function probe(page: Page): Promise<ProbeState> {
 }
 
 /** An input by its label. */
-export const input = (page: Page, label: string): Locator => page.getByLabel(label, { exact: true });
+export const input = (page: Page | Locator, label: string): Locator => page.getByLabel(label, { exact: true });
 
-/** The values and dirty flags of a form from the standalone `define`, as its probe shows them now. */
-export async function formState(page: Page): Promise<unknown> {
+/** The values and dirty flags of a form from the standalone `define`, as its probe shows them now. Takes one root when the page has two. */
+export async function formState(page: Page | Locator): Promise<unknown> {
   const text = await page.getByTestId(testIds.probe).textContent();
   // The probe writes the form's state, which has both members.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion

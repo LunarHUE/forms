@@ -147,6 +147,10 @@ Specs read it with `probe(page)`. Every field has a render counter,
 components run once, so its counters stay at 1, and the contract's
 `rerendersOnChange` says which a framework does.
 
+Any page opened with `?later` gets a second root with the same content, in
+`#later`. It stays server HTML until the spec dispatches `hydrateLaterEvent`
+on the document. With `?later=together` both roots hydrate in one task.
+
 ## Adding a scenario
 
 1. Add `contract/scenarios/<id>.ts`: start it with `scenario("<id>", title,

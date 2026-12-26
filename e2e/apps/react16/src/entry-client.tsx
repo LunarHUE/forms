@@ -1,5 +1,5 @@
 import { App } from "@lunarhue/forms-e2e-react-shared/app";
-import { appElementId } from "@lunarhue/forms-e2e/contract";
+import { hydrateRoots } from "@lunarhue/forms-e2e/contract";
 import type { ReactElement } from "react";
 import * as ReactDOM from "react-dom";
 
@@ -7,6 +7,4 @@ import * as ReactDOM from "react-dom";
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion
 const { hydrate } = ReactDOM as unknown as { hydrate: (element: ReactElement, container: Element) => void };
 
-const container = document.getElementById(appElementId);
-if (container === null) throw new Error(`No #${appElementId} element.`);
-hydrate(<App path={location.pathname} />, container);
+hydrateRoots((container) => hydrate(<App path={location.pathname} />, container));
