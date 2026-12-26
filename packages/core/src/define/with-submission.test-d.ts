@@ -6,6 +6,7 @@ import type { ErrorPlacement } from "../submission/place.js";
 import { defineForm, type InputOf, type OutputOf, type PropsOf, type ResultOf } from "./definition.js";
 import { configOption, type ConfigOption } from "./extension.js";
 import { mountForm, type SubmitStatus } from "./headless.js";
+import type { OutputSubmissionDefine } from "./output-submission.js";
 import { pipe } from "./pipe.js";
 import { withFields } from "./with-fields.js";
 import { withOutput } from "./with-output.js";
@@ -209,8 +210,7 @@ describe("other steps", () => {
     void (() => pipe(defineForm, step, withFields));
     // @ts-expect-error It can't be added twice.
     void (() => pipe(defineForm, step, withReject));
-    // @ts-expect-error `mountFields` doesn't pass arguments on yet.
-    void (() => pipe(defineForm, withFields, withOutput, step));
+    expectTypeOf(pipe(defineForm, withFields, withOutput, step)).toEqualTypeOf<OutputSubmissionDefine<ConfigOption, SaveArguments>>();
     interface Taken extends ConfigOption {
       readonly submitDefaults: string;
     }

@@ -3,8 +3,9 @@ import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
 import type { FormState } from "../internal/form-state.js";
 import { submissionArguments, type SingleShape } from "../submission/arguments.js";
 import { placeErrors, type ErrorPlacement, type SubmittedErrors } from "../submission/place.js";
-import type { Definition, DefinitionConfig, defineForm, ResolveArgs, ResolvedDefinition, SubmitContext } from "./definition.js";
+import type { AnyDefinition, Definition, DefinitionConfig, defineForm, ResolveArgs, ResolvedDefinition, SubmitContext } from "./definition.js";
 import { configOption, type AnyDefine, type CheckFree, type ConfigOption, type OptionsFor, type OptionsOf } from "./extension.js";
+import type { OutputSubmissionDefine } from "./output-submission.js";
 import type { FieldsConfig, FieldsOption } from "./with-fields.js";
 
 /** What `onSubmit` gets besides the values in a form made with `withSubmission` or `withReject`. */
@@ -21,18 +22,24 @@ export interface SubmissionContext<Input, Props, Intent> extends SubmitContext<I
 }
 
 /** What one instance's `resolve()` carries to `mountForm`, so only these steps import the code. */
-export interface SubmissionWiring<Input extends object, Intent, Call extends readonly unknown[]> {
+export interface SubmissionWiring<
+  Input extends object,
+  Intent,
+  Call extends readonly unknown[],
+  Errors = SubmittedErrors<Input>,
+  Placed = ErrorPlacement<Input>,
+> {
   /** Makes one attempt's intent from what `submit` was called with. */
   readonly intent: (...call: Call) => Intent;
   readonly place: (
     form: Pick<FormState<Input>, "get" | "run" | "setErrors">,
     input: Input,
-    errors: SubmittedErrors<Input>,
-  ) => ErrorPlacement<Input>;
+    errors: Errors,
+  ) => Placed;
 }
 
 /** What `form.submit` takes. Overrides are optional exactly when the config always has defaults. */
-type SubmitCall<Args, Defaults> = [Args] extends [undefined]
+export type SubmitCall<Args, Defaults> = [Args] extends [undefined]
   ? []
   : undefined extends Defaults
     ? [args: Args]
@@ -47,13 +54,13 @@ type NoExtra<Defaults, Args> = [Exclude<keyof Defaults, keyof Args>] extends [ne
   ? unknown
   : { readonly [K in Exclude<keyof Defaults, keyof Args>]: never };
 
-interface SubmitDefaults<Args, Defaults> {
+export interface SubmitDefaults<Args, Defaults> {
   /** Every argument's default for this instance. Without it, each `submit` passes them all. */
   readonly submitDefaults?: Defaults & NoExtra<Defaults, Args>;
 }
 
 /** The defaults must be complete. A union of object types can't have any, as in `submissionArguments`. */
-type DefaultsFor<Args> = (Args & SingleShape<Args>) | undefined;
+export type DefaultsFor<Args> = (Args & SingleShape<Args>) | undefined;
 
 /** A definition whose `submit` takes `Call` and whose `onSubmit` gets `Intent`. Mount it with `mountForm`. */
 export interface SubmissionDefinition<Options extends ConfigOption, Input extends object, Output, Props, Result, Intent, Call extends readonly unknown[]>
@@ -111,11 +118,27 @@ export interface SubmissionFieldsDefine<Options extends ConfigOption, Args> {
   ): SubmissionDefinition<Options, Input, Output, Props, Result, Args, SubmitCall<Args, Defaults>>;
 }
 
-type WithSubmission<D extends AnyDefine, Args> = "~others" extends keyof D
-  ? SubmissionFieldsDefine<NonNullable<D["~others"]> & ConfigOption, Args>
-  : SubmissionDefine<OptionsOf<D>, Args>;
+/** What `withOutput` returns. It isn't an `AnyDefine`, since an option step would lose the output's type. */
+interface AnyOutputDefine {
+  (config: never): AnyDefinition;
+  readonly "~output": ConfigOption;
+}
 
-type SubmissionStep<Args> = <D extends AnyDefine>(define: D & CheckFree<SubmitDefaultsOption, OptionsOf<D>>) => WithSubmission<D, Args>;
+type EarlierOptions<D extends AnyDefine | AnyOutputDefine> = D extends AnyOutputDefine
+  ? D["~output"]
+  : D extends AnyDefine
+    ? OptionsOf<D>
+    : never;
+
+type WithSubmission<D extends AnyDefine | AnyOutputDefine, Args> = D extends AnyOutputDefine
+  ? OutputSubmissionDefine<D["~output"], Args>
+  : "~others" extends keyof D
+    ? SubmissionFieldsDefine<NonNullable<D["~others"]> & ConfigOption, Args>
+    : SubmissionDefine<EarlierOptions<D>, Args>;
+
+type SubmissionStep<Args> = <D extends AnyDefine | AnyOutputDefine>(
+  define: D & CheckFree<SubmitDefaultsOption, EarlierOptions<D>>,
+) => WithSubmission<D, Args>;
 
 interface LooseConfig extends DefinitionConfig<unknown, unknown, unknown, unknown> {
   readonly submitDefaults?: object;
@@ -169,8 +192,11 @@ const addArguments = (define: unknown) =>
  * If `onSubmit` takes something else than the form holds, annotate its first
  * parameter. `mountForm` then requires a `validate` that makes it.
  *
- * Put it last, since later steps would lose the types. In a config, custom
- * options with callbacks go after `onSubmit`, or TypeScript can't infer its result.
+ * After `withOutput`, `onSubmit` gets the fields' output instead, and
+ * `mountFields` makes the form. `withRowErrors` can then follow it, so that
+ * `reject` also takes the fields in rows and groups. No other step can, since
+ * it would lose the types. In a config, custom options with callbacks go after
+ * `onSubmit`, or TypeScript can't infer its result.
  */
 export function withSubmission<Args extends object = never>(
   ...missing: [Args] extends [never] ? [message: "Write the arguments' type, or use withReject."] : []

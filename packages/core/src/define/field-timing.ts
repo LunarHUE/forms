@@ -19,7 +19,7 @@ export interface TimedMembers<F extends Fieldset> extends Pick<FieldsetTiming<F>
   readonly field: <K extends FormKey<FieldsetInput<F>>>(key: K) => TimedHandle<FieldsetInput<F>[K]>;
 }
 
-type Mounted<F extends Fieldset, Result> = MountedForm<FieldsetInput<F>, Result, FieldsetError>;
+type Mounted<F extends Fieldset, Result, Intent, Call extends readonly unknown[]> = MountedForm<FieldsetInput<F>, Result, FieldsetError, Intent, Call>;
 
 /** `M`, what `mountFields` returns for the other options, with a timed form. Its `dispose` drops the pending checks too. */
 export type Timed<F extends Fieldset, M extends { readonly form: object }> = Omit<M, "form"> & {
@@ -38,7 +38,7 @@ export interface FieldTimingConnection<F extends Fieldset> {
   readonly wrapState: (state: FormState<FieldsetInput<F>>) => FormState<FieldsetInput<F>>;
   /** Only for a form whose state went through `wrapState`. */
   readonly startSubmit: StartSubmit;
-  readonly extend: <Result>(mounted: Mounted<F, Result>) => Timed<F, Mounted<F, Result>>;
+  readonly extend: <Result, Intent, Call extends readonly unknown[]>(mounted: Mounted<F, Result, Intent, Call>) => Timed<F, Mounted<F, Result, Intent, Call>>;
 }
 
 /** Makes the connection of each new form, whose definition has checked what its fields read. `fieldTiming` returns one. */

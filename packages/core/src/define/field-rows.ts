@@ -14,11 +14,12 @@ export type EachKey<F> = { [K in keyof F & string]: F[K] extends EachField ? K :
 /** Returns the rows of the `each` field at `key`, the same object on every call. */
 export type FieldRows<F> = <K extends EachKey<F>>(key: K) => ArrayRows<F[K] extends EachField<infer T> ? FieldsetInput<T> : never>;
 
-type Mounted<F extends Fieldset, Result> = MountedForm<FieldsetInput<F>, Result, FieldsetError>;
+type Mounted<F extends Fieldset, Result, Intent, Call extends readonly unknown[]> = MountedForm<FieldsetInput<F>, Result, FieldsetError, Intent, Call>;
 
 /** What `mountFields` returns for a form with rows. Its `dispose` lets go of the rows too. */
-export interface RowsForm<F extends Fieldset, Result> extends Omit<Mounted<F, Result>, "form"> {
-  readonly form: Mounted<F, Result>["form"] & { readonly rows: FieldRows<F> };
+export interface RowsForm<F extends Fieldset, Result, Intent = undefined, Call extends readonly unknown[] = []>
+  extends Omit<Mounted<F, Result, Intent, Call>, "form"> {
+  readonly form: Mounted<F, Result, Intent, Call>["form"] & { readonly rows: FieldRows<F> };
 }
 
 /** Connects the rows of one form, for `mountFields`. */
@@ -31,7 +32,7 @@ export interface FieldRowsConnection<F extends Fieldset> {
     state: FormState<FieldsetInput<F>>,
     wrapRest?: (state: FormState<FieldsetInput<F>>) => FormState<FieldsetInput<F>>,
   ) => FormState<FieldsetInput<F>>;
-  readonly extend: <Result>(mounted: Mounted<F, Result>) => RowsForm<F, Result>;
+  readonly extend: <Result, Intent, Call extends readonly unknown[]>(mounted: Mounted<F, Result, Intent, Call>) => RowsForm<F, Result, Intent, Call>;
 }
 
 /** Makes the connection of each new form. `fieldRows` returns one. */
