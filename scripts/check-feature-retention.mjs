@@ -144,6 +144,21 @@ for (const step of ["validate(check)", "validateAsync(check)", "validateAsync(ch
   assert.equal(hasDebounce, step.includes("debounceAsync"), `${step} build, debounce`);
 }
 
+for (const [use, connected] of [["feature({ name: \"log\", setup: () => 1 })()", false], ["connection()", true]]) {
+  // Imported either way, so only forms with resources to restart bundle the code that does it.
+  const { modules } = await bundle("connection", `
+    import { mount } from "../packages/core/dist/esm/define/mount.js";
+    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
+    import { connection } from "../packages/core/dist/esm/features/connection.js";
+    import { feature } from "../packages/core/dist/esm/features/feature.js";
+    import { featurePlan } from "../packages/core/dist/esm/features/plan.js";
+
+    const features = pipe(featurePlan({}), ${use});
+    export const start = options => mount({ ...options, features });
+  `);
+  assert.equal(modules.some(id => id.endsWith("/features/connection.js")), connected, `${connected ? "with" : "without"} connection()`);
+}
+
 async function bundle(name, source) {
   const input = join(import.meta.dir, `${name}-consumer.js`);
   const result = await build({
