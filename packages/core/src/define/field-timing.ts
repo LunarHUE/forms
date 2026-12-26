@@ -2,7 +2,7 @@ import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
 import type { StateHandle } from "../internal/field-handle.js";
 import type { FormKey, FormState } from "../internal/form-state.js";
 import type { CheckSiblings } from "../validation/fieldset.js";
-import { createFieldsetTiming, type FieldsetTiming, type FieldsetTimingOptions } from "../validation/fieldset-timing.js";
+import { createFieldsetTiming, type FieldPending, type FieldsetTiming, type FieldsetTimingOptions } from "../validation/fieldset-timing.js";
 import { markChecked } from "../validation/timing.js";
 import type { MountedForm } from "./headless.js";
 import type { FieldsetError } from "./with-output.js";
@@ -11,6 +11,8 @@ import type { FieldsetError } from "./with-output.js";
 export interface TimedHandle<T> extends StateHandle<T, FieldsetError> {
   /** Marks the field touched. With `on: "blur"`, also gives it its first check. `setTouched` only sets the flag. */
   handleBlur(this: void): void;
+  /** Whether a check of the field is on its way, such as for a spinner. Subscribe to it apart from the field. */
+  readonly pending: FieldPending;
 }
 
 /** What a timing changes on a form from `mountFields`. */
@@ -64,6 +66,11 @@ export type FieldTimingSource = <F extends Fieldset>(fields: F) => FieldTimingCo
  * submit does, which aborts it. If the submit is cancelled or a check in it throws, it writes
  * nothing, and the pending check goes on.
  *
+ * A handle's `pending` tells whether an asynchronous check of its field, delayed
+ * or running, still has to write. It has its own subscription, so it wakes
+ * neither the field's listeners nor other fields'. A submit's checks don't
+ * count, since `form.status` has those.
+ *
  * What a check throws goes to `onFailure` after an edit or blur, and into the
  * settlement after a submit. `onFailure` is shared by every form mounted with
  * this. It may be called inside the edit's commit, so don't submit from it.
@@ -76,6 +83,7 @@ export type FieldTimingSource = <F extends Fieldset>(fields: F) => FieldTimingCo
  * const name = form.field("name");
  * name.setValue("Ada");
  * name.handleBlur();
+ * const stop = name.pending.subscribe(() => showSpinner(name.pending.get()));
  * const result = await form.validate(["name", "address"]);
  * if (result.status === "valid") next(result.output.address);
  * ```
@@ -124,7 +132,7 @@ export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource 
           let handle = handles.get(key);
           if (!handle) {
             const handleBlur = () => { (disposed ? state.setTouched : timing.blur)(key); };
-            handles.set(key, (handle = { ...form.field(key), handleBlur }));
+            handles.set(key, (handle = { ...form.field(key), handleBlur, pending: timing.pending(key) }));
           }
           // The map has under each key the handle that was made for it.
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion
