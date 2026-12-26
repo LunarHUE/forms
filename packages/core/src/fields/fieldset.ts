@@ -1,4 +1,5 @@
 import { hasOwn, isPlainObject, own } from "../internal/equality.js";
+import type { DefaultFactory } from "./default-factory.js";
 import type { DefaultField, Field, FieldInput, FieldOutput } from "./field.js";
 
 /**
@@ -27,7 +28,7 @@ export type FieldsetOutput<T> = {
 
 /** The names in `T` that are, or contain, a field without its own default. Never for a complete fieldset. */
 type MissingDefault<T> = {
-  [K in keyof T]-?: T[K] extends DefaultField<unknown, unknown>
+  [K in keyof T]-?: T[K] extends DefaultField<unknown, unknown> | DefaultFactory<unknown>
     ? never
     : T[K] extends Field<unknown>
       ? K
@@ -66,6 +67,8 @@ function resolve(fieldset: unknown, defaults: unknown, path: readonly string[]):
       const value = own(defaults, key);
       if (!isRecord(node) || !isField(node)) return [key, resolve(node, supplied ? value : {}, at)];
       if (supplied) return [key, value];
+      const createDefault = own(node, "createDefault");
+      if (typeof createDefault === "function") return [key, createDefault()];
       if (hasOwn(node, "defaultValue")) return [key, own(node, "defaultValue")];
       throw new Error(`"${at.join(".")}" has no default. Declare one on the field or pass it in.`);
     }),
@@ -76,7 +79,8 @@ function resolve(fieldset: unknown, defaults: unknown, path: readonly string[]):
  * Makes the starting values of one form instance. Every call builds new
  * objects for the fieldset and the ones nested in it, so call it once per
  * instance, in the `defineForm` callback. A field's own value isn't cloned, so
- * an array or object default is the same reference in every instance.
+ * an array or object default is the same reference in every instance. The
+ * `defaultFactory` step makes a new one per call instead.
  *
  * `defaults` is required when a field has no default of its own. An own key
  * counts even if it holds undefined. Names the fieldset doesn't have are left out.
