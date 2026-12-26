@@ -1,3 +1,5 @@
+import type { ArrayRows } from "../fields/array-rows.js";
+import type { Row } from "../fields/rows.js";
 import { own as valueAt, sameEntries } from "../internal/equality.js";
 import { resetHooks } from "../internal/reset-hooks.js";
 import { createTransactionState, type TransactionState } from "../internal/transaction.js";
@@ -14,6 +16,8 @@ export interface HistoryForm {
   field(this: void, key: never): {
     readonly setValue: (this: void, value: never, options: { readonly replace: true }) => void;
   };
+  /** From `fieldRows()`. With it, a replay moves each row back with its item. */
+  rows?(this: void, key: never): object;
 }
 
 /** Whether `undo` and `redo` have a step to take. */
@@ -44,8 +48,26 @@ export interface History {
   readonly status: Pick<TransactionState<HistoryStatus>, "get" | "subscribe">;
 }
 
+/** What `history` uses of `fieldRows()`, by the plain names of the fields. */
+interface LooseForm {
+  readonly rows?: (key: string) => Pick<ArrayRows<unknown>, "~tracking"> | undefined;
+}
+
+type Tracking = ArrayRows<unknown>["~tracking"];
+
+/** For each row of one version of an array, its index in another version, or -1 when that one doesn't have it. */
+type Indexes = readonly number[];
+
+/** One changed value. An array's rows are kept as indexes, since a row that comes back is a new one. */
+interface Change extends Pick<AnyPatch, "key" | "before" | "after"> {
+  /** Where the rows of `before` are in `after`. Undefined when all stayed in place, or when the field has no rows. */
+  readonly undo?: Indexes;
+  /** Where the rows of `after` are in `before`. */
+  readonly redo?: Indexes;
+}
+
 /** The changed values of one transaction. */
-type Step = readonly AnyPatch[];
+type Step = readonly Change[];
 
 /** How many of `steps` are done in some state of the form. */
 interface Place {
@@ -53,19 +75,54 @@ interface Place {
   readonly done: number;
 }
 
-/** What a commit left. A reset is told apart by the identity of this object. */
-type Point = Pick<AnySnapshot, "values" | "baseline">;
+/** A state object of the form, by which its rows can be read. */
+type State = Pick<AnySnapshot, "values" | "baseline">;
+
+/** One reset, told apart by the identity of this object. One that changes nothing leaves the state that was there. */
+interface Reset {
+  readonly state: State;
+}
 
 /** The step from one form's values to another's. */
-const stepBetween = (from: object, to: object): Step =>
+const changesBetween = (from: object, to: object): Step =>
   from === to
     ? []
     : Object.keys({ ...from, ...to })
         .filter((key) => !Object.is(valueAt(from, key), valueAt(to, key)))
-        .map((key) => ({ member: "values", key, before: valueAt(from, key), after: valueAt(to, key) }));
+        .map((key) => ({ key, before: valueAt(from, key), after: valueAt(to, key) }));
+
+const indexesIn = (rows: readonly Row[], other: readonly Row[]): Indexes => {
+  const indexes = new Map(other.map((row, index) => [row, index]));
+  return rows.map((row) => indexes.get(row) ?? -1);
+};
+
+/**
+ * Writes `items` in place of `from`, the version on the other side of the step.
+ * Each item gets the row that `moved` finds for it there, or a new row when
+ * there was none or something has removed it since.
+ */
+function replayRows({ write, listOf, replace }: Tracking, last: State, from: unknown, items: readonly unknown[], moved: Indexes | undefined): void {
+  write((list) => {
+    if (list.items === items) return list;
+    // Another write in the same `run` may have come in between. The step then still follows the last commit.
+    const source = list.items === from ? list : listOf(last);
+    const current = new Set(list.rows);
+    const rows = items.map((_, index) => {
+      const row = source.rows[moved ? (moved[index] ?? -1) : index];
+      return row && current.has(row) ? row : undefined;
+    });
+    // The very same items, so each finds its own entry. One without a row gets a new one.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const known = (sameEntries(rows, list.rows) ? list.rows : rows) as readonly Row[];
+    return replace({ items: [...items], rows: known }, items);
+  });
+}
 
 function createHistory(journal: OriginJournal, form: HistoryForm, limit: number) {
   const own = {};
+  // Only an `each` field has rows, and its value is an array.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const trackingOf = (key: string) => (form as unknown as LooseForm).rows?.(key)?.["~tracking"];
   // The first `done` can be undone and the rest redone. Every new step makes a new list.
   let steps: readonly Step[] = [];
   let done = 0;
@@ -75,10 +132,10 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
   const status = createTransactionState<HistoryStatus>({ canUndo: false, canRedo: false });
 
   // The latest reset behind each state of the form.
-  const resets = new WeakMap<object, Point | undefined>();
+  const resets = new WeakMap<object, Reset | undefined>();
   const latest = () => resets.get(form.get());
   // The one that `steps` come after. While the form's latest is another, `steps` are out of date.
-  let base: Point | undefined;
+  let base: Reset | undefined;
   let resetting = 0;
   // Numbers the form's states in the order they were written.
   const order = new WeakMap<object, number>();
@@ -87,7 +144,7 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
   // The state up to which a reset was taken in before the journal delivered it, or -1.
   let ahead = -1;
   // What the latest transaction or reset that was taken in left.
-  let last: Point = form.get();
+  let last: State = form.get();
 
   const settle = (next: readonly Step[], count: number) => {
     steps = next;
@@ -106,18 +163,24 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
   const replay = (by: 1 | -1): boolean => {
     if (latest() !== base) return false;
     // On top of writes that aren't in `steps` yet, it still takes the next one of those.
-    const from = placeOf(form.get().values) ?? done;
-    const step = steps[by < 0 ? from - 1 : from];
+    const at = placeOf(form.get().values) ?? done;
+    const step = steps[by < 0 ? at - 1 : at];
     if (!step) return false;
     journal.runAs(own, () => {
-      for (const { key, before, after } of step) {
-        const value = by < 0 ? before : after;
+      for (const { key, before, after, undo, redo } of step) {
+        const [from, value, moved] = by < 0 ? [after, before, undo] : [before, after, redo];
+        const tracking = trackingOf(key);
+        if (tracking) {
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+          replayRows(tracking, last, from, value as readonly unknown[], moved);
+          continue;
+        }
         // The patch came from this form, so both fit. An updater, since a value may itself be a function.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         form.field(key as never).setValue((() => value) as never, { replace: true });
       }
       // Out of date once those writes arrive as a step, which makes this an ordinary edit.
-      places.set(form.get().values, { steps, done: from + by });
+      places.set(form.get().values, { steps, done: at + by });
     });
     return true;
   };
@@ -125,17 +188,25 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
   const clear = () => { settle([], 0); };
 
   /** Starts over after `reset`. The status changes only with the `advance` that follows. */
-  const restart = (reset: Point) => {
+  const restart = (reset: Reset) => {
     base = reset;
     steps = [];
     done = 0;
-    last = reset;
+    last = reset.state;
     ahead = -1;
   };
 
+  /** `change` with where its rows went between two states. */
+  const withIndexes = ({ key, before, after }: Change, from: State, to: State): Change => {
+    const tracking = trackingOf(key);
+    const [was, is] = [tracking?.listOf(from).rows, tracking?.listOf(to).rows];
+    return { key, before, after, ...(was && is && was !== is && { undo: indexesIn(was, is), redo: indexesIn(is, was) }) };
+  };
+
   /** Takes in `step`, which leads to the newer state `now`. It is `replayed` when only `undo` or `redo` made it. */
-  const advance = (step: Step, now: Point, replayed: boolean) => {
-    const rebased = now.baseline !== last.baseline;
+  const advance = (step: Step, now: State, replayed: boolean) => {
+    const from = last;
+    const rebased = now.baseline !== from.baseline;
     last = now;
     // The old values don't belong to the new baseline. A reset's own baseline is already in `last`.
     if (rebased) {
@@ -147,7 +218,7 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
       settle(steps, place ?? done);
       return;
     }
-    const next = [...steps.slice(0, done), step];
+    const next = [...steps.slice(0, done), step.map((change) => withIndexes(change, from, now))];
     const kept = next.slice(Math.max(0, next.length - limit));
     settle(kept, kept.length);
   };
@@ -161,7 +232,7 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
     const state = form.get();
     // A reset that changes nothing leaves the very state that was there.
     const before = resets.get(state);
-    resets.set(state, { values: state.values, baseline: state.baseline });
+    resets.set(state, { state });
     resetting++;
     return (kept) => {
       resetting--;
@@ -175,7 +246,7 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
       const now = form.get();
       restart(reset);
       ahead = orderOf(now);
-      advance(stepBetween(reset.values, now.values), now, false);
+      advance(changesBetween(last.values, now.values), now, false);
     };
   });
 
@@ -185,7 +256,7 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
     if (reset !== latest()) return;
     if (reset && (reset !== base || orderOf(after) <= ahead)) restart(reset);
     // The journal has already compared the values. Only after a reset may `last` be others than it started from.
-    const step = last.values === before.values ? patches.filter(({ member }) => member === "values") : stepBetween(last.values, after.values);
+    const step = last.values === before.values ? patches.filter(({ member }) => member === "values") : changesBetween(last.values, after.values);
     advance(step, after, origin === own);
   });
 
@@ -224,7 +295,11 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
  *
  * A replay writes through the field handles as a user edit, so validation sees
  * it. Touched flags aren't part of a step. A field that was missing comes back
- * as undefined. Rows match as after any `setValue` of the whole array.
+ * as undefined.
+ *
+ * With `fieldRows()`, rows move back with their items, with or without
+ * `keyOf`, and also after an edit of a key. An item that a replay brings back
+ * gets a new row. So does one whose row another write in the same `run` removed.
  *
  * A reset forgets the steps even when it changes nothing. One that throws and
  * rolls back keeps them. What a listener writes in answer to a reset is a step
