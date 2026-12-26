@@ -1,5 +1,8 @@
 import type { DirtyMember, FieldSnapshot, FieldSnapshotBase } from "../snapshot.js";
+import { sameEntries, sameList } from "../internal/equality.js";
 import { freeze } from "./freeze.js";
+
+export { sameList };
 
 /** A field snapshot as the store core makes it. It has `dirty` with or without `dirty()`, so its shape is the same in every form. */
 export type Snapshot<E = unknown> = FieldSnapshot<unknown, E, "dirty">;
@@ -37,12 +40,6 @@ export function entries<E>(value: unknown, name: string, keys: readonly string[]
   return base;
 }
 
-function sameMembers(a: object, b: object): boolean {
-  for (const member in a) if (!Object.is(Reflect.get(a, member), Reflect.get(b, member))) return false;
-  for (const member in b) if (!(member in a)) return false;
-  return true;
-}
-
 /** A placeholder for a node's snapshot until its first one is built. */
 export const blank: Snapshot<never> = entries(undefined, "", undefined, idle);
 
@@ -53,17 +50,9 @@ export const blank: Snapshot<never> = entries(undefined, "", undefined, idle);
  * they run gets that object back.
  */
 export function settle<S extends object>(candidate: S, previous: S | undefined, before?: S): S {
-  if (previous && sameMembers(candidate, previous)) return previous;
-  if (before && sameMembers(candidate, before)) return before;
+  if (previous && sameEntries(candidate, previous)) return previous;
+  if (before && sameEntries(candidate, before)) return before;
   return freeze(candidate);
-}
-
-/** True when both lists hold the same elements in the same order, by `Object.is`. */
-export function sameList(a: readonly unknown[], b: readonly unknown[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
-  return true;
 }
 
 /**

@@ -1,16 +1,7 @@
+import { hasOwn, isPlainObject, own as childOf } from "../internal/equality.js";
 import type { Path, PathSegment } from "../path.js";
 
-/** True when `key` is an own property of `object`. Inherited names such as `constructor` don't count. */
-export function hasOwn(object: object, key: PathSegment): boolean {
-  return Object.prototype.hasOwnProperty.call(object, key);
-}
-
-/** True for a plain object: one whose prototype is `Object.prototype` or `null`. Arrays are not plain objects. */
-export function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const proto: unknown = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
+export { childOf, hasOwn, isPlainObject };
 
 /**
  * True for the values the store looks inside: arrays and plain objects.
@@ -19,11 +10,6 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
  */
 export function isContainer(value: unknown): value is object {
   return Array.isArray(value) || isPlainObject(value);
-}
-
-/** The own property `key` of `container`, or undefined. */
-export function childOf(container: object, key: PathSegment): unknown {
-  return hasOwn(container, key) ? Reflect.get(container, key) : undefined;
 }
 
 /** True when one path starts with the other. */
