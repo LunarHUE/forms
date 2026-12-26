@@ -450,6 +450,64 @@ describe("edits next to outside changes", () => {
   });
 });
 
+describe("a store that changed and hasn't called yet", () => {
+  const server: Profile = { name: "server", email: "server@x", tags: ["s"] };
+
+  it("takes the change before it sends an edit, except for the fields just edited", () => {
+    const box = outside<Profile>({ ...defaults });
+    const { form, log } = bound(box);
+    box.state = server;
+    form.run(() => {
+      form.field("name").setValue("mine");
+      form.field("email").setValue("mine@x");
+    });
+    const merged = { name: "mine", email: "mine@x", tags: ["s"] };
+    expect(form.get()).toMatchObject({ values: merged, baseline: defaults });
+    expect(box.state).toEqual(merged);
+    expect(log).toHaveLength(2);
+    expect(box.sets).toHaveBeenCalledTimes(1);
+    expect(keysOf(box.sets.mock.calls[0]?.[1])).toEqual(["name", "email"]);
+  });
+
+  it("rebases onto the change before it sends an edit", () => {
+    const box = outside<Profile>({ ...defaults });
+    const { form } = rebased(box);
+    box.state = server;
+    form.field("name").setValue("mine");
+    expect(form.get()).toMatchObject({ values: { ...server, name: "mine" }, baseline: server, dirty: { name: true } });
+    expect(box.state).toEqual({ ...server, name: "mine" });
+    expect(box.sets).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends nothing when resolve takes the store's side of the edit", () => {
+    const box = outside<Profile>({ ...defaults });
+    const { form } = rebased(box, () => "take");
+    box.state = server;
+    form.field("name").setValue("mine");
+    expect(form.get().values).toEqual(server);
+    expect(box.state).toBe(server);
+    expect(box.sets).not.toHaveBeenCalled();
+  });
+
+  it("keeps a change that a failed run rolled back when the next edit comes", () => {
+    const box = outside<Profile>({ ...defaults });
+    const { form } = bound(box);
+    expect(() => form.run(() => { box.change(server); throw new Error("undo"); })).toThrow("undo");
+    expect(form.get().values.name).toBe("form");
+    form.field("name").setValue("mine");
+    expect(form.get().values).toEqual({ ...server, name: "mine" });
+    expect(box.state).toEqual(form.get().values);
+  });
+
+  it("overwrites the change with an edit made while disconnected", () => {
+    const box = outside<Profile>({ ...defaults });
+    const { form } = bound(box, { connect: false });
+    box.state = server;
+    form.field("name").setValue("mine");
+    expect(box.state).toEqual({ ...defaults, name: "mine" });
+  });
+});
+
 describe("bindRebase", () => {
   it("moves the baseline, keeps dirty values, and sends those with the next edit", () => {
     const box = outside<Profile>({ ...defaults });

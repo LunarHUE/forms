@@ -37,8 +37,11 @@ export interface BindOptions<V> {
    * has every change since the last call that worked, in order, so a key can
    * be in it twice. With `initial: "form"`, the first call sends the defaults
    * without patches.
+   *
+   * A property, not a method, so that TypeScript refuses a store whose value
+   * needs more keys than the form has, such as a whole state with actions.
    */
-  set(this: void, values: V, patches: readonly BindPatch<V>[]): void;
+  readonly set: (this: void, values: V, patches: readonly BindPatch<V>[]) => void;
   /** Calls `listener` when the outside value may have changed. Returns the function that unsubscribes. */
   subscribe(this: void, listener: () => void): () => void;
   /**
@@ -63,13 +66,13 @@ interface LooseOptions extends Pick<BindOptions<object>, "get" | "subscribe" | "
   readonly set: (this: void, values: object, patches: readonly AnyPatch[]) => void;
 }
 
-/** Keeps the form and the store in step. `write` puts an outside value into the form. */
+/** Keeps the form and the store in step. `write` puts an outside value into the form. `edits` are those that haven't gone out and came after it. */
 function createBinding<V extends object>(
   { journal, connection }: BindNeeds,
   onCleanup: OnCleanup,
   form: BindForm<V>,
   options: BindOptions<V>,
-  write: (value: V) => void,
+  write: (value: V, edits: readonly AnyPatch[]) => void,
 ): void {
   // The same store behind loose types. All it gets are the form's own values and patches.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
@@ -92,11 +95,11 @@ function createBinding<V extends object>(
     awaited = undefined;
   };
 
-  const take = (value: object) => {
+  const take = (value: object, edits: readonly AnyPatch[] = []) => {
     journal.runAs(own, () => {
       // `get` returns the form's own type.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      write(value as V);
+      write(value as V, edits);
       mark(value);
     });
   };
@@ -130,11 +133,23 @@ function createBinding<V extends object>(
     }
   };
 
+  /** Takes the outside value if it changed. */
+  const catchUp = (edits?: readonly AnyPatch[]) => {
+    const last = seen();
+    const value = get();
+    // Without `last`, the form's defaults haven't gone out yet.
+    if (!last || value === last) return;
+    if (awaited && equalValues(value, awaited)) mark(value);
+    else take(value, edits);
+  };
+
   /** Sends what changed, unless the form only has what came from the store. */
   const flush = () => {
     if (sending) return;
     // More can come in while `set` runs on `connect`.
     while (pending.length > 0) {
+      // The store may have changed without a call yet, as a Solid signal does until it flushes.
+      if (connected) catchUp(pending);
       const last = seen();
       if (last && sameEntries(form.get().values, last)) pending = [];
       else send();
@@ -143,16 +158,8 @@ function createBinding<V extends object>(
 
   const listener = () => {
     if (!connected) return;
-    if (sending) {
-      notices++;
-      return;
-    }
-    const last = seen();
-    const value = get();
-    // Without `last`, the form's defaults haven't gone out yet.
-    if (!last || value === last) return;
-    if (awaited && equalValues(value, awaited)) mark(value);
-    else take(value);
+    if (sending) notices++;
+    else catchUp();
   };
 
   onCleanup(form.beforeWrite((next, current) => {
@@ -220,6 +227,8 @@ const keepDirty = ({ dirty }: RebaseConflict): RebaseDecision => (dirty ? "keep"
  * **In.** While connected, a change of the store replaces the form's values in
  * one transaction. It isn't a user edit, and the baseline stays. `connect`
  * catches up with what changed before it. To keep edits, use `bindRebase`.
+ * If an edit comes before the store tells of its change, the form takes the
+ * change first, except for the fields just edited, and then sends both.
  *
  * **During `set`.** The store's first call of the listener is taken for the
  * echo, even if `set` stored something else, so a store that trims a text
@@ -231,16 +240,17 @@ const keepDirty = ({ dirty }: RebaseConflict): RebaseDecision => (dirty ? "keep"
  * values sends all of them, with the patches of both.
  *
  * **Rollback.** An outside change inside a `run` that throws is rolled back in
- * the form only. The form takes it with the store's next call or `connect`,
- * but an edit before that overwrites it.
+ * the form only. The form takes it again with its next edit, the store's next
+ * call or `connect`. An edit made while disconnected overwrites it.
  */
 export const bind = <V extends object>(form: BindForm<V>, options: BindOptions<NoInfer<V>>): FeatureStep<"bind", BindNeeds, undefined> =>
   feature({
     name: "bind",
     requires: ["journal", "connection"],
     setup({ form: features, onCleanup }: FeatureContext<BindNeeds>): undefined {
-      createBinding(features, onCleanup, form, options, (value) => {
+      createBinding(features, onCleanup, form, options, (value, edits) => {
         for (const key of Object.keys({ ...form.get().values, ...value })) {
+          if (edits.some((edit) => edit.key === key)) continue;
           // The store has the form's type. An updater, since a value may itself be a function.
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion
           form.field(key as never).setValue((() => valueAt(value, key)) as never, { replace: true, edited: false });

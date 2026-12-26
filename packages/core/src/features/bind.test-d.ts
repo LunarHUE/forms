@@ -20,6 +20,9 @@ const engine = createSubmissionEngine;
 const defaultValues: Profile = { name: "", tags: [] };
 const definition = defineForm({ defaultValues, onSubmit: () => {} });
 declare const store: BindOptions<Profile>;
+interface WithAction extends Profile { save: () => void }
+/** As a store's adapter types it, without `BindOptions`. */
+declare const actions: { get: () => WithAction; set: (values: WithAction) => void; subscribe: BindOptions<Profile>["subscribe"] };
 declare const numbers: BindOptions<{ name: number; tags: string[] }>;
 
 describe("bind", () => {
@@ -58,6 +61,14 @@ describe("bind", () => {
     expectTypeOf(numbers.get()).not.toEqualTypeOf<Profile>();
     // @ts-expect-error The store's name is a number.
     mountForm({ definition, engine, features: (plan, made) => pipe(plan, journal(), connection(), bind(made, numbers)) });
+  });
+
+  it("refuses a store that needs more keys than the form has", () => {
+    expectTypeOf(actions.get()).toExtend<Profile>();
+    // @ts-expect-error The form has no `save` to send.
+    mountForm({ definition, engine, features: (plan, made) => pipe(plan, journal(), connection(), bind(made, actions)) });
+    // @ts-expect-error Nor does `bindRebase` have one.
+    mountForm({ definition, engine, features: (plan, made, update) => pipe(plan, journal(), connection(), rebase(made, update), bindRebase(made, actions)) });
   });
 
   it("needs its features before it, and only one binding fits", () => {
