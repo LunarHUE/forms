@@ -1,4 +1,4 @@
-import { batch, createSignal } from "#solid";
+import { batch, createSignal, isServer } from "#solid";
 import * as solid from "solid-js";
 import { getOwner, onCleanup, type Accessor } from "solid-js";
 import { webSubmit, type SubmitTarget, type WebSubmit, type WebSubmitOptions } from "../../../bind/src/web.js";
@@ -27,6 +27,7 @@ import type { ArrayRows } from "../../../core/src/fields/array-rows.js";
 import type { Fieldset, FieldsetInput } from "../../../core/src/fields/fieldset.js";
 import type { RowList } from "../../../core/src/fields/rows.js";
 import type { FieldState, StateHandle } from "../../../core/src/internal/field-handle.js";
+import { keepFocus } from "../items.js";
 
 // The least a Solid adapter needs on the 0.3 headless form. It lives with the
 // tests and imports core's and bind's source by path, since neither exports its part yet.
@@ -59,6 +60,18 @@ export function createRowsSource<T, E>(handle: StateHandle<T[], E>, rows: Pick<A
     get: () => ({ ...handle.get(), rows: rows.get().rows }),
     subscribe: handle.subscribe,
   });
+}
+
+/**
+ * The rows of `state`, for `<For each={rows()}>`. Without moveBefore, as on
+ * Solid 1 or in an older browser, `For` blurs a focused element whose row it
+ * moves. This focuses it again, as `Items` does.
+ */
+export function createRowList(state: Accessor<Pick<RowsState<unknown, unknown>, "rows">>): Accessor<RowList<unknown>["rows"]> {
+  return () => {
+    if (!isServer) keepFocus();
+    return state().rows;
+  };
 }
 
 /** The headless form, with its status as an accessor. */
