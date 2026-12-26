@@ -1,7 +1,12 @@
 import { expectTypeOf, it } from "vitest";
 import { createSubmissionEngine, type SubmissionEngine } from "./engine.js";
 
-it("infers the intent and handler result and requires cancellation", () => {
+it("requires cancellation on custom engines", () => {
+  type Instance = ReturnType<SubmissionEngine>;
+  expectTypeOf<Omit<Instance, "cancel">>().not.toExtend<Instance>();
+});
+
+it("infers the intent and handler result", () => {
   const factory: SubmissionEngine = createSubmissionEngine;
   const engine = factory({
     publish() {},
@@ -11,9 +16,6 @@ it("infers the intent and handler result and requires cancellation", () => {
 
   // @ts-expect-error The intent comes from the preparation contract.
   void engine.submit("delete");
-  // @ts-expect-error A custom engine must implement cancellation.
-  const missingCancel: SubmissionEngine = () => ({ submit: () => Promise.reject(new Error()) });
-  void missingCancel;
 
   void engine.submit("save").then((result) => {
     if (result.status === "succeeded") {
