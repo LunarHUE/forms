@@ -31,9 +31,12 @@ export interface HeadlessForm<V, Result, E = FormError, Intent = undefined, Call
   readonly status: Pick<TransactionState<SubmitStatus<Result, Intent>>, "get" | "subscribe">;
   /**
    * Passes the current values to `onSubmit`, or settles as `invalid` without
-   * calling it when `validate` returned false. While a submission is pending,
-   * returns that one's promise and ignores the new arguments. Throws inside
-   * `run`, whose writes may still roll back.
+   * calling it when `validate` returned false. Throws inside `run`, whose
+   * writes may still roll back.
+   *
+   * The engine decides what a call does while a submission is pending.
+   * `createSubmissionEngine` returns the pending one's promise and ignores the
+   * new arguments. Another engine may cancel that one and start a new attempt.
    */
   submit(this: void, ...call: Call): Promise<Settlement<Intent, Result>>;
   /**
@@ -51,7 +54,7 @@ export interface ValidateContext<V> {
    * called. `form.get()` has newer ones once somebody edits.
    */
   readonly input: V;
-  /** Aborts when the submission is cancelled, by a reset or by disposing the form. */
+  /** Aborts when a reset, disposing the form or the engine cancels the submission. `onSubmit` gets the same signal. */
   readonly signal: PlatformAbortSignal;
 }
 
@@ -154,6 +157,9 @@ const idle = { status: "idle" } as const;
  *     validateFields(form, fields) && { input, output: await toBooking(input, signal) },
  * });
  * ```
+ *
+ * `onSubmit`'s context has the same `signal`, so a reset or `dispose` can also
+ * stop its requests. See `SubmitContext`.
  *
  * A definition made with `withSubmission` adds arguments to `submit`, and
  * `intent` and `reject` to `onSubmit`'s context. Any engine works with it.

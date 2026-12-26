@@ -1,4 +1,5 @@
 import { describe, expectTypeOf, it } from "vitest";
+import type { PlatformAbortSignal } from "../value.js";
 import {
   defineForm,
   type Definition,
@@ -43,6 +44,7 @@ describe("a static config", () => {
       onSubmit: (values, ctx) => {
         expectTypeOf(values).toEqualTypeOf<User>();
         expectTypeOf(ctx).toEqualTypeOf<SubmitContext<User, undefined>>();
+        expectTypeOf(ctx.signal).toEqualTypeOf<PlatformAbortSignal>();
         return save(values.name);
       },
     });

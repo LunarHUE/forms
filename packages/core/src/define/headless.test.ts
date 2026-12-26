@@ -321,6 +321,133 @@ describe("dispose", () => {
   });
 });
 
+/** Mounts a form whose handler gets the attempt's signal and the form itself. */
+function mountWith(run: (signal: PlatformAbortSignal, mounted: { readonly reset: () => void; readonly dispose: () => void }) => unknown, engine: SubmissionEngine = createSubmissionEngine) {
+  const signals: PlatformAbortSignal[] = [];
+  const checked: PlatformAbortSignal[] = [];
+  const definition = defineForm(() => ({
+    defaultValues: { name: "Ada" },
+    onSubmit: (_values, { signal }) => {
+      signals.push(signal);
+      return run(signal, { reset: () => { form.reset(); }, dispose: () => { dispose(); } });
+    },
+  }));
+  const { form, dispose } = mountForm({
+    definition,
+    engine,
+    validate: (_form, { signal }) => {
+      checked.push(signal);
+      return true;
+    },
+  });
+  return { form, dispose, signals, checked };
+}
+const forever = () => new Promise<void>(() => {});
+
+/** Cancels the pending attempt on every submit, as an engine with another policy may. */
+const replacing: SubmissionEngine = (hooks) => {
+  const inner = createSubmissionEngine(hooks);
+  return {
+    submit(intent) {
+      inner.cancel();
+      return inner.submit(intent);
+    },
+    cancel: () => { inner.cancel(); },
+  };
+};
+
+describe("onSubmit's signal", () => {
+  it("aborts on reset, and the next attempt gets a fresh one", async () => {
+    const { form, signals, checked } = mountWith(forever);
+    const lost = form.submit();
+    await settle();
+    expect(signals.map(({ aborted }) => aborted)).toEqual([false]);
+    form.reset();
+    expect(signals.map(({ aborted }) => aborted)).toEqual([true]);
+    expect(await lost).toMatchObject({ status: "cancelled" });
+
+    void form.submit();
+    await settle();
+    expect(signals.map(({ aborted }) => aborted)).toEqual([true, false]);
+    expect(signals[1]).not.toBe(signals[0]);
+    expect(signals[0]).toBe(checked[0]);
+    expect(signals[1]).toBe(checked[1]);
+  });
+
+  it("aborts on dispose, in that form only", async () => {
+    const [first, second] = [mountWith(forever), mountWith(forever)];
+    const lost = first.form.submit();
+    void second.form.submit();
+    await settle();
+    first.dispose();
+    expect(await lost).toMatchObject({ status: "cancelled" });
+    expect(first.signals.map(({ aborted }) => aborted)).toEqual([true]);
+    expect(second.signals.map(({ aborted }) => aborted)).toEqual([false]);
+  });
+
+  it("lets a handler stop between steps, and still settles as cancelled", async () => {
+    const steps: string[] = [];
+    let resume!: () => void;
+    const { form } = mountWith(async (signal) => {
+      steps.push("upload");
+      await new Promise<void>((done) => { resume = done; });
+      signal.throwIfAborted();
+      steps.push("save");
+    });
+    const lost = form.submit();
+    await settle();
+    form.reset();
+    resume();
+    await settle();
+    expect(await lost).toEqual({ status: "cancelled", intent: undefined });
+    expect(steps).toEqual(["upload"]);
+    expect(form.status.get()).toEqual({ status: "idle" });
+
+    const kept = form.submit();
+    await settle();
+    resume();
+    expect(await kept).toMatchObject({ status: "succeeded" });
+    expect(steps).toEqual(["upload", "upload", "save"]);
+  });
+
+  it.each(["reset", "dispose"] as const)("aborts at once when a synchronous handler calls %s", async (how) => {
+    const seen: boolean[] = [];
+    const { form } = mountWith((signal, mounted) => {
+      seen.push(signal.aborted);
+      mounted[how]();
+      seen.push(signal.aborted);
+      return "ignored";
+    });
+    expect(await form.submit()).toMatchObject({ status: "cancelled" });
+    expect(seen).toEqual([false, true]);
+    expect(form.status.get()).toEqual({ status: "idle" });
+  });
+
+  it("stays unaborted once the attempt has settled", async () => {
+    let fail = false;
+    const { form, dispose, signals } = mountWith(() => {
+      if (fail) throw new Error("offline");
+      return "saved";
+    });
+    expect(await form.submit()).toMatchObject({ status: "succeeded", result: "saved" });
+    fail = true;
+    expect(await form.submit()).toMatchObject({ status: "failed" });
+    form.reset();
+    dispose();
+    expect(signals.map(({ aborted }) => aborted)).toEqual([false, false]);
+  });
+
+  it("aborts when an engine cancels the pending attempt for a new one", async () => {
+    const { form, signals } = mountWith(forever, replacing);
+    const lost = form.submit();
+    await settle();
+    void form.submit();
+    await settle();
+    expect(await lost).toMatchObject({ status: "cancelled" });
+    expect(signals.map(({ aborted }) => aborted)).toEqual([true, false]);
+  });
+});
+
 interface Contact {
   name: string;
   email: string;
@@ -565,7 +692,7 @@ describe("a transforming validate", () => {
     age.setValue("42");
     const { values } = form.get();
     expect(await form.submit()).toEqual({ status: "succeeded", intent: undefined, result: "saved" });
-    expect(onSubmit.mock.calls).toEqual([[{ age: 42 }, { input: { age: "42" }, props: undefined }]]);
+    expect(onSubmit.mock.calls).toEqual([[{ age: 42 }, { input: { age: "42" }, props: undefined, signal: expect.objectContaining({ aborted: false }) }]]);
     expect(onSubmit.mock.calls[0]?.[1].input).toBe(values);
     expect(form.get().values).toBe(values);
   });
@@ -580,7 +707,7 @@ describe("a transforming validate", () => {
     age.setValue("7");
     calls[0]?.answer(true);
     expect(await attempt).toMatchObject({ status: "succeeded" });
-    expect(onSubmit.mock.calls).toEqual([[{ age: 42 }, { input: { age: "42" }, props: undefined }]]);
+    expect(onSubmit.mock.calls).toEqual([[{ age: 42 }, { input: { age: "42" }, props: undefined, signal: expect.objectContaining({ aborted: false }) }]]);
     expect(age.get().value).toBe("7");
     expect(statuses).toEqual(["submitting", "succeeded"]);
   });

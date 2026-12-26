@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { PlatformAbortSignal } from "../value.js";
 import { defineForm } from "./definition.js";
 
 describe("a static config", () => {
@@ -80,5 +81,6 @@ it("hands onSubmit its values and context, and returns its result", async () => 
     onSubmit: async (values, ctx) => `${ctx.props.id}:${ctx.input.name}:${values.name}`,
   }));
   const { onSubmit, props } = form.resolve({ id: "7" });
-  await expect(onSubmit?.({ name: "output" }, { input: { name: "input" }, props })).resolves.toBe("7:input:output");
+  const signal: PlatformAbortSignal = { aborted: false, reason: undefined, throwIfAborted() {} };
+  await expect(onSubmit?.({ name: "output" }, { input: { name: "input" }, props, signal })).resolves.toBe("7:input:output");
 });

@@ -7,6 +7,7 @@ import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { Settlement, SubmissionEngine } from "../submission/engine.js";
 import type { ErrorPlacement } from "../submission/place.js";
 import type { RowErrorPlacement } from "../submission/place-rows.js";
+import type { PlatformAbortSignal } from "../value.js";
 import { validateWith } from "../validation/dependencies.js";
 import { defineForm, type InputOf, type OutputOf, type PropsOf, type ResultOf } from "./definition.js";
 import { configOption, type ConfigOption } from "./extension.js";
@@ -51,6 +52,7 @@ const post = define(({ id, action }: Props) => ({
   onSubmit: async (values, ctx) => {
     expectTypeOf(values).toEqualTypeOf<Output>();
     expectTypeOf(ctx).toEqualTypeOf<SubmissionContext<Input, Props, SaveArguments>>();
+    expectTypeOf(ctx.signal).toEqualTypeOf<PlatformAbortSignal>();
     return { dates: values.members.map(({ due }) => due) };
   },
 }));

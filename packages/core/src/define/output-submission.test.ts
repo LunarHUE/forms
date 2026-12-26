@@ -4,6 +4,7 @@ import { field, validate } from "../fields/field.js";
 import { schemaField } from "../fields/schema.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import { createSubmissionEngine, type SubmissionEngine } from "../submission/engine.js";
+import type { PlatformAbortSignal } from "../value.js";
 import { defineForm } from "./definition.js";
 import { fieldRows } from "./field-rows.js";
 import { fieldTiming } from "./field-timing.js";
@@ -273,6 +274,41 @@ describe("withRowErrors", () => {
     expect((await form.submit({ notify: true })).status).toBe("rejected");
     expect(intents).toEqual([{ action: "draft", notify: true }]);
     expect(form.get().errors.members).toEqual([{ ...full, path: ["members", 0, "seats"] }]);
+  });
+});
+
+describe("onSubmit's signal", () => {
+  it.each(["reset", "dispose"] as const)("aborts on %s, beside the arguments and reject", async (how) => {
+    const started = deferred<undefined>();
+    const { mount, onSubmit } = setup(() => {
+      started.resolve(undefined);
+      return new Promise(() => {});
+    });
+    const mounted = mount();
+    const attempt = mounted.form.submit();
+    await started.promise;
+    const signal = onSubmit.mock.calls[0]?.[1].signal;
+    expect(signal?.aborted).toBe(false);
+    if (how === "reset") mounted.form.reset();
+    else mounted.dispose();
+    expect(signal?.aborted).toBe(true);
+    expect((await attempt).status).toBe("cancelled");
+  });
+
+  it("reaches a definition without a submission step, fresh for each attempt", async () => {
+    const signals: PlatformAbortSignal[] = [];
+    const definition = pipe(defineForm, withFields, withOutput)({
+      fields,
+      defaultValues: { title: "Team" },
+      onSubmit: (_values, { signal }) => {
+        signals.push(signal);
+        if (signals.length === 1) form.reset();
+      },
+    });
+    const { form } = mountFields({ definition, engine });
+    expect((await form.submit()).status).toBe("cancelled");
+    expect((await form.submit()).status).toBe("succeeded");
+    expect(signals.map(({ aborted }) => aborted)).toEqual([true, false]);
   });
 });
 

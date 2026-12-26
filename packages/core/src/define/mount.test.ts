@@ -155,8 +155,10 @@ describe("submission", () => {
       },
       cancel: () => { calls.push("cancel"); },
     });
-    const { submission, dispose } = mount(setup(numeric(), direct).options, ada);
+    const onSubmit = vi.fn<OnSubmit>((output, { input, props }) => `${props.id}:${input.age}:${output}`);
+    const { submission, dispose } = mount(setup(numeric(onSubmit), direct).options, ada);
     expect(await submission.submit("save")).toEqual({ status: "succeeded", intent: "save", result: "ada:036:36" });
+    expect(onSubmit.mock.calls[0]?.[1].signal).toBe(signal);
     dispose();
     expect(calls).toEqual(["submit", "cancel"]);
   });
