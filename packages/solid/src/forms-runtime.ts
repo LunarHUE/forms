@@ -52,6 +52,7 @@ export function createFormRuntime(definition: object, ...args: unknown[]): Runti
   const instance = mount?.(...args);
   if (!instance) return makers.get(definition)?.(args);
   onCleanup(instance.dispose);
+  instance["~batch"]?.(batch);
   // `define` mounts a headless form.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   return adaptHeadless(instance.form as HeadlessForm<unknown, unknown>);

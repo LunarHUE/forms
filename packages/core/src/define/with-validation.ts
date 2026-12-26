@@ -48,7 +48,9 @@ interface FormValidation {
   readonly timed?: FormTiming | undefined;
 }
 
-type FormTiming = Pick<FieldTimingConnection<Fieldset>, "pause">;
+interface FormTiming extends Pick<FieldTimingConnection<Fieldset>, "pause"> {
+  readonly setBatch: NonNullable<DefinitionInstance["~batch"]>;
+}
 
 /** By the form's `get`, since a definition may make another form while it still makes one. */
 const validations = new WeakMap<object, FormValidation>();
@@ -90,6 +92,10 @@ function findPlace(rows: TrackedRows, array: () => Pick<NonNullable<ReturnType<P
 /** Checks the fields on every submit and when `timing` says, and keeps the issues on their rows between checks. */
 function validation(fields: Fieldset, timing: FieldTimingSource | undefined): ValidationHooks<Values>["~validation"] {
   let rowsOf: RowsOf | undefined;
+  const setRows = (rows: RowsOf) => { rowsOf = rows; };
+  /** Runs each commit of a timed form. An adapter sets it through `~batch`. */
+  let batch: (<T>(fn: () => T) => T) | undefined;
+  const setBatch: FormTiming["setBatch"] = (given) => { batch = given; };
   const placeOnRow = (error: FieldsetError): FieldsetError => {
     const { path = [] } = error;
     const key = String(path[0]);
@@ -128,10 +134,13 @@ function validation(fields: Fieldset, timing: FieldTimingSource | undefined): Va
   const timed = timing?.(fields as Record<string, Field<unknown>>, placeOnRow);
   return {
     wrapState(state) {
-      validations.set(state.get, { setRows: (rows) => { rowsOf = rows; }, timed });
-      const followed = follow(state);
-      // The checks run after the issues moved with their rows.
-      return timed ? timed.wrapState(followed) : followed;
+      if (!timed) {
+        validations.set(state.get, { setRows });
+        return follow(state);
+      }
+      validations.set(state.get, { setRows, timed: { pause: timed.pause, setBatch } });
+      // The checks run after the issues moved with their rows, and all of them write through this `run`.
+      return timed.wrapState(follow({ ...state, run: (fn) => (batch ? batch(() => state.run(fn)) : state.run(fn)) }));
     },
     check: checkWith<Values, Values>((form, context) =>
       // The values come from `fields`, and the define function's type checked them.
@@ -156,6 +165,7 @@ function connectTiming<I extends DefinitionInstance>(instance: I, timed: FormTim
   let disposed = false;
   return {
     ...instance,
+    ...(timed && { "~batch": timed.setBatch }),
     connect() {
       if (!disposed) timed?.pause(false);
       instance.connect();

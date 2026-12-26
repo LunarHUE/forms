@@ -13,7 +13,7 @@ import type { HeadlessForm } from "./headless.js";
 import { withEngine } from "./with-engine.js";
 import { withFields } from "./with-fields.js";
 import { withRows } from "./with-rows.js";
-import { withTimedValidation } from "./with-validation.js";
+import { withTimedValidation, withValidation } from "./with-validation.js";
 
 /** One call of an asynchronous check. It ignores its signal, like a request that can't be stopped. */
 interface Call {
@@ -264,6 +264,54 @@ describe("withTimedValidation", () => {
     title.setValue("a");
     title.setValue("");
     expect(form.get().errors).toEqual({});
+  });
+});
+
+describe("the batch of an adapter", () => {
+  it("is around the listeners of every commit, late and nested ones too", async () => {
+    const { instance, form, settle } = mount({ on: "input" });
+    let depth = 0;
+    instance["~batch"]?.((fn) => {
+      depth++;
+      try {
+        return fn();
+      } finally {
+        depth--;
+      }
+    });
+    const outside: string[] = [];
+    let heard = 0;
+    const listen = (name: string) => () => {
+      heard++;
+      if (depth === 0) outside.push(name);
+    };
+    const [title, code] = [form.field("title"), form.field("code")];
+    form.subscribe(listen("form"));
+    code.subscribe(listen("code"));
+    code.pending.subscribe(listen("pending"));
+    /** How many listeners `write` woke. */
+    const woken = async (write: () => unknown) => {
+      heard = 0;
+      await write();
+      return heard;
+    };
+    const rows = form.rows("tasks");
+    expect(await woken(() => { code.setValue("a"); })).toBe(3);
+    expect(await woken(() => settle("Taken"))).toBe(3);
+    expect(await woken(() => { title.handleBlur(); })).toBe(1);
+    expect(await woken(() => form.validate(["title"]))).toBe(1);
+    expect(await woken(() => { rows.field(at(rows, 1), "name").setValue(""); })).toBe(1);
+    expect(await woken(() => { rows.move(at(rows, 0), 1); })).toBe(1);
+    expect(await woken(() => form.run(() => { title.setValue("b"); code.setValue("b"); }))).toBe(3);
+    expect(await woken(() => { form.reset(); })).toBe(3);
+    const submitted = form.submit();
+    expect(await woken(async () => { await settle("Taken"); await submitted; })).toBe(2);
+    expect(outside).toEqual([]);
+  });
+
+  it("is only there with a timing", () => {
+    const definition = withValidation(withRows(withFields(define)))({ fields: { title: field("") } });
+    expect(definition["~mount"]()).not.toHaveProperty("~batch");
   });
 });
 
