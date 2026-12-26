@@ -30,6 +30,7 @@ export { inspectScenario } from "./scenarios/inspect.js";
 export { maskScenario, phoneMask } from "./scenarios/mask.js";
 export { persistScenario } from "./scenarios/persist.js";
 export { type Line, type Order, rendersScenario } from "./scenarios/renders.js";
+export { rowsScenario, type StockLine } from "./scenarios/rows.js";
 export { type Delivery, rulesScenario } from "./scenarios/rules.js";
 export { saveScenario } from "./scenarios/save.js";
 export { standaloneScenario } from "./scenarios/standalone.js";
