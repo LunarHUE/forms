@@ -15,7 +15,7 @@ import { useSyncExternalStore } from "#lunarhue/react";
  * edited before its component hydrates shows the edit right after.
  */
 export function useFieldState<T, E>(handle: StateHandle<T, E>): FieldState<T, E>;
-/** Reads one field of a row, from `form.rows(name).field(row, key)`. Its state has only the value. */
+/** Reads one field of a row, from `form.rows(name).field(row, key)`. Its state has no errors. */
 export function useFieldState<T>(handle: RowFieldHandle<T>): RowFieldState<T>;
 export function useFieldState(handle: RowFieldHandle<unknown> | StateHandle<unknown, unknown>): RowFieldState<unknown> {
   return useSyncExternalStore(handle.subscribe, handle.get, handle["~initial"] ?? handle.get);

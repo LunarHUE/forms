@@ -41,6 +41,9 @@ export type RowsDefine<Options extends ConfigOption> = <F extends Fieldset, Prop
  * An `each` directly in a row has its own rows. `members.rows(ada, "tags")`
  * returns them, and they stay with `ada` when it moves.
  *
+ * A row's field has its own `dirty` and `touched`, which move with the row.
+ * `form.get().touched` holds the `touched` ones too, under internal keys with a `~`.
+ *
  * `keyOf` matches rows when the whole array is replaced or reset. Without it
  * they stay by index. Two rows of one array with the same key make the mount throw. Later
  * they refuse the write or reset that has them, before anything changes.
@@ -66,7 +69,7 @@ export function withRows<Options extends ConfigOption>(define: FieldsDefine<Opti
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         const form = instance.form as HeadlessForm<Record<string, unknown>, unknown>;
         // Mounting just resolved the config, so these are this instance's own fields.
-        const { rows, track } = createItemRows(fields, form.field);
+        const { rows, track } = createItemRows(fields, (member) => form.get()[member], form.field, form.field);
         track(form.get().values);
         form.beforeWrite(({ values }) => { track(values); });
         // `FormRows` allows only the names of `each` fields.

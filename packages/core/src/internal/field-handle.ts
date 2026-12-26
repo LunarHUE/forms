@@ -3,6 +3,7 @@ import type { HandleBase, NamedFieldHandle, WriteOptions } from "../handle.js";
 import type { DeepReadonly } from "../value.js";
 import { isPlainObject, own, sameEntries } from "./equality.js";
 import type { FormKey, FormState } from "./form-state.js";
+import { memo } from "./memo.js";
 
 /** One field's part of the form state. It keeps its identity until its own contents change. */
 export interface FieldState<T, E = FormError> {
@@ -74,7 +75,6 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
   // The state behind the loose types below. The key types are checked by `FieldHandles`.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const state = form as unknown as FormState<Record<string, unknown>, unknown>;
-  const handles = new Map<string, object>();
   const started = state.get();
   let committed = started;
   state.subscribe((next) => {
@@ -90,10 +90,10 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
 
   // Runs for every field listener on every commit, so it makes no objects and
   // skips the records the commit left alone.
-  const unchanged = (now: typeof committed, previous: typeof committed, key: string): boolean =>
+  const unchanged = (now: typeof committed, previous: typeof committed, key: string, flag: string): boolean =>
     sameAt(now.values, previous.values, key) &&
     sameAt(now.dirty, previous.dirty, key) &&
-    sameAt(now.touched, previous.touched, key) &&
+    sameAt(now.touched, previous.touched, flag) &&
     (sameAt(now.errors, previous.errors, key) || sameEntries(errorsAt(now.errors, key), errorsAt(previous.errors, key)));
 
   const make = (key: string) => {
@@ -119,9 +119,10 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
       key,
       get,
       "~initial": () => (initial ??= known(read(started, key))),
-      subscribe: (listener: () => void) =>
+      // Keyed rows pass a `flag`, the key in `touched` of one of their fields.
+      subscribe: (listener: () => void, flag = key) =>
         state.subscribe((now, previous) => {
-          if (!unchanged(now, previous, key)) listener();
+          if (!unchanged(now, previous, key, flag)) listener();
         }),
       setValue(value: unknown, options?: WriteOptions & { readonly replace?: boolean }) {
         const previous = own(state.get().values, key);
@@ -134,11 +135,6 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
     };
   };
 
-  const field = (key: string) => {
-    let handle = handles.get(key);
-    if (!handle) handles.set(key, (handle = make(key)));
-    return handle;
-  };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return field as unknown as FieldHandles<V, E>;
+  return memo(new Map(), make) as unknown as FieldHandles<V, E>;
 }

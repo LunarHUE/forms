@@ -365,14 +365,16 @@ const mounting = [
   "internal/equality",
   "internal/field-handle",
   "internal/form-state",
+  "internal/memo",
   "internal/reset-hooks",
   "internal/save-hooks",
   "internal/transaction",
   "submission/engine",
 ];
 // What `withRows` adds to a form. No other form has them.
-const rowModules = ["fields/keyed-rows", "fields/rows", "internal/equality"];
-const mountingOnly = new RegExp(`^((define|fields)/|(${mounting.join("|")})$)`);
+const rowModules = ["fields/keyed-rows", "fields/rows", "internal/equality", "internal/memo"];
+// The 0.2 store compares values with `internal/equality` too, so both kinds of form have it.
+const mountingOnly = new RegExp(`^((define|fields)/|(${mounting.filter((id) => id !== "internal/equality").join("|")})$)`);
 
 // The roots export `define` beside `createForms`. A bundle has only the one it uses.
 for (const [root, factory] of [["core", "createFormsCore"], ["react", "createForms"], ["solid", "createForms"]]) {
@@ -385,7 +387,7 @@ for (const [root, factory] of [["core", "createFormsCore"], ["react", "createFor
     ["each", ["fields/each"]],
     ["withRows", ["define/with-rows", ...rowModules]],
     // It still chains 0.2 validators too, so it brings what those need, but no definition step and no engine.
-    ["pipe", ["store/tree", "store/validate/inputs", "validate-timing"]],
+    ["pipe", ["internal/equality", "store/validate/inputs", "validate-timing"]],
     [factory, undefined],
   ];
   for (const [used, expected] of cases) {
@@ -431,7 +433,7 @@ for (const [root, hook] of [["react", "useForm"], ["solid", "createForm"]]) {
 // `define` is in the root too, so this also checks that importing the root doesn't keep it. All imports are public.
 const ownEngine = "withEngine((hooks) => globalThis.replacementEngine(hooks))";
 const fields = ["define/extension", "define/with-fields", "fields/field", "fields/fieldset"];
-const validators = ["store/tree", "store/validate/inputs", "validate-timing"];
+const validators = ["store/validate/inputs", "validate-timing"];
 for (const [root, hook] of [["core", undefined], ["react", "useForm"], ["solid", "createForm"]]) {
   const own = mounting.filter((id) => id !== "define/define" && id !== "submission/engine");
   /** @type {[string, string[]][]} */
