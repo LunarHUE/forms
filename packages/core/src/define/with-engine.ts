@@ -61,6 +61,5 @@ export const withEngine =
       };
     };
     // Copies the option names that an earlier step put on the function.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    return Object.assign(mountable, define) as unknown as D;
+    return Object.assign(mountable, define);
   };

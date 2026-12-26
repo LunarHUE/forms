@@ -426,7 +426,9 @@ const legacyFile = (/** @type {string} */ name) => join(import.meta.dir, `fixtur
 for (const root of ["core", "react", "solid", "vue"]) {
   const all = await bundle("root", `export * from "../packages/${root}/dist/esm/index.js";`);
   const legacy = await bundle("legacy", `export * from ${JSON.stringify(legacyFile(root))};`);
-  assert.deepEqual([...legacy.exports, ...added].toSorted(), all.exports.toSorted(), `${root}, 0.2 exports`);
+  const expected = [...legacy.exports, ...added];
+  assert.equal(expected.length, all.exports.length, `${root}, export count`);
+  assert.deepEqual(new Set(expected), new Set(all.exports), `${root}, 0.2 exports`);
   const kept = legacy.modules.flatMap((id) => /\/packages\/core\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []);
   assert.deepEqual(kept.filter((id) => mountingOnly.test(id)), [], `${root}, 0.3 modules in the 0.2 exports`);
 }
