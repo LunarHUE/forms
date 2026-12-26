@@ -23,8 +23,8 @@ export interface ArrayRowsOptions<T> {
 
 /**
  * The rows of one array field. Each write is one commit, or part of the
- * surrounding `run`, and counts as a user edit of the field. One that throws,
- * for two items with the same key, changes nothing. Does nothing once disposed.
+ * surrounding `run`, and counts as a user edit of the field. Two items with
+ * the same key throw and change nothing. Does nothing once disposed.
  */
 export interface ArrayRows<T> {
   /** The current items and their rows. Inside `run` this includes the writes so far. Empty once disposed. */
@@ -45,12 +45,12 @@ export interface ArrayRows<T> {
 
 /**
  * Keeps the rows of the array at `key` in step with the form, whoever writes
- * to it. After a `setValue` or `reset` on the form itself, rows are matched as
- * in `replace`. Such a write can't be refused, so if it leaves two items with
- * the same key, it throws after its commit, and `get` throws until another write fixes that.
+ * to it. Each `setValue` or `reset` on the form itself matches rows as
+ * `replace` does, and is refused before it changes anything if two items have
+ * the same key. That goes for each write inside `run`, not only for the last.
  *
- * Call it once per array and form, outside `run` and before anything that
- * uses its rows subscribes to the form, so that this sees each commit first.
+ * Call it once per array and form, and before anything that starts checks
+ * subscribes to the form, so that `onStale` comes before the new checks.
  * Start checks after the commit, not inside `run`. An unchanged row keeps its
  * check through a reset, so call `cancelAll` first to drop those too.
  *
@@ -71,61 +71,44 @@ export function createArrayRows<V extends object, E, K extends ArrayKey<V>>(
   // The state behind the loose types below. `ArrayKey` checks that the field holds an array.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const state = form as unknown as FormState<Record<string, unknown>, unknown>;
+  type Snapshot = ReturnType<typeof state.get>;
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const itemsNow = () => own(state.get().values, key) as readonly T[];
-
-  // A write puts a token for its list in the form's snapshot, next to `values`.
-  // The form carries the member along unseen, so a rollback brings back the
-  // token of the list it returns to. The lists stay here, and a snapshot that
-  // outlives this holds no rows.
-  const member = `rows:${key}`;
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const tokenNow = () => own(state.get(), member) as object | undefined;
-  let lists = new WeakMap<object, RowList<T>>();
-  const store = (list: RowList<T>) => {
-    const token = {};
-    lists.set(token, list);
-    state.update({ [member]: token });
-  };
+  const itemsOf = ({ values }: Snapshot) => own(values, key) as readonly T[];
 
   const rows = createRows<T>(keyOf);
-  // The list of the last commit, and the token that commit had.
-  let settled = rows.create(itemsNow());
-  let settledToken = tokenNow();
+  // The list of each snapshot. A rollback puts back an earlier snapshot, and so its list.
+  let lists = new WeakMap<Snapshot, RowList<T>>();
+  const listOf = (snapshot: Snapshot): RowList<T> => {
+    let list = lists.get(snapshot);
+    // Only a snapshot from before this was called has none.
+    if (!list) lists.set(snapshot, (list = rows.create(itemsOf(snapshot))));
+    return list;
+  };
+
+  // The list of the last commit.
+  let settled = listOf(state.get());
+  // The list a write through this makes, until the hook below takes it.
+  let written: RowList<T> | undefined;
   let disposed = false;
   const stale = new Set<Row>();
 
-  /** The list as last written or read in this transaction. */
-  const drafted = (): RowList<T> => {
-    const token = tokenNow();
-    // A write that didn't come through here leaves the token as it was, so an old one says nothing.
-    return (token && token !== settledToken && lists.get(token)) || settled;
-  };
+  const release = state.beforeWrite((next, current) => {
+    const items = itemsOf(next);
+    // A transaction that ends on the array it started with changed no rows.
+    const known = [written, settled].find((list) => list?.items === items);
+    written = undefined;
+    lists.set(next, known ?? rows.replace(listOf(current), items));
+  });
 
-  /** The list for the form's current items. Writes nothing. */
-  const current = (): RowList<T> => {
-    const items = itemsNow();
-    return items === settled.items ? settled : rows.replace(drafted(), items);
-  };
+  const get = (): RowList<T> => (disposed ? settled : listOf(state.get()));
 
-  const get = (): RowList<T> => {
-    if (disposed) return settled;
-    const list = current();
-    if (list === drafted()) return list;
-    // Remember rows made for a direct write, so that the next one in this transaction finds them.
-    store(list);
-    // Read again. In a listener that came before this one, that was a commit, and others may have written.
-    return current();
-  };
-
-  const write = (change: () => RowList<T>) => {
+  const write = (change: (list: RowList<T>) => RowList<T>) => {
     if (disposed) return;
-    state.run(() => {
-      const next = change();
-      if (next.items === itemsNow()) return;
-      state.setValue(key, next.items);
-      store(next);
-    });
+    const list = get();
+    const next = change(list);
+    if (next === list) return;
+    written = next;
+    state.setValue(key, next.items);
   };
 
   const report = () => {
@@ -137,10 +120,9 @@ export function createArrayRows<V extends object, E, K extends ArrayKey<V>>(
     }
   };
 
-  const stop = state.subscribe(() => {
+  const stop = state.subscribe((snapshot) => {
     const before = settled;
-    settled = current();
-    settledToken = tokenNow();
+    settled = listOf(snapshot);
     if (settled === before) return;
     const items = new Map(settled.rows.map((row, index) => [row, settled.items[index]]));
     for (const [index, row] of before.rows.entries()) {
@@ -151,17 +133,15 @@ export function createArrayRows<V extends object, E, K extends ArrayKey<V>>(
 
   return {
     get,
-    replace: (items) => {
-      // Not from `get`, which throws while the form holds two items with the same key.
-      write(() => (items === settled.items ? settled : rows.replace(drafted(), items)));
-    },
-    insert: (index, item) => { write(() => rows.insert(get(), index, item)); },
-    set: (row, item) => { write(() => rows.set(get(), row, item)); },
-    remove: (row) => { write(() => rows.remove(get(), row)); },
-    move: (row, to) => { write(() => rows.move(get(), row, to)); },
+    replace: (items) => { write((list) => rows.replace(list, items)); },
+    insert: (index, item) => { write((list) => rows.insert(list, index, item)); },
+    set: (row, item) => { write((list) => rows.set(list, row, item)); },
+    remove: (row) => { write((list) => rows.remove(list, row)); },
+    move: (row, to) => { write((list) => rows.move(list, row, to)); },
     dispose() {
       if (disposed) return;
       disposed = true;
+      release();
       stop();
       for (const row of settled.rows) stale.add(row);
       settled = { items: [], rows: [] };

@@ -241,14 +241,50 @@ describe("writes to the form itself", () => {
     expect(shown()).toBe("k0:1 k3:4");
   });
 
+  it("makes new rows for an array that comes back later, whoever wrote it first", () => {
+    const { form, members, shown, team } = mount();
+    members.move(rowAt(members, 0), 2);
+    const moved = team();
+    form.setValue("members", [d]);
+    form.setValue("members", moved);
+    expect(shown()).toBe("k4:2 k5:3 k6:1");
+    let draft: readonly Member[] = [];
+    expect(() => form.run(() => {
+      members.insert(0, d);
+      draft = team();
+      members.move(rowAt(members, 0), 0);
+      undo();
+    })).toThrow("undo");
+    form.setValue("members", draft);
+    expect(shown()).toBe("k8:4 k4:2 k5:3 k6:1");
+  });
+
   it("keeps every row when a run ends on the array it started with", () => {
     const { form, members, stale, team } = mount();
     const [before, list] = [team(), members.get()];
     form.run(() => {
       members.remove(rowAt(members, 0));
       form.setValue("members", before);
+      // Another change, so the run does commit.
+      form.setTouched("title");
     });
     expect(members.get()).toBe(list);
+    expect(stale).toEqual([]);
+  });
+
+  it("wakes nobody when a run ends as it started, even if its rows were read", () => {
+    const { form, members, stale, team } = mount();
+    const [before, list, items] = [form.get(), members.get(), team()];
+    const listener = vi.fn<() => void>();
+    form.subscribe(listener);
+    form.run(() => {
+      form.setValue("members", [d]);
+      expect(members.get().items).toEqual([d]);
+      form.setValue("members", items);
+    });
+    expect(form.get()).toBe(before);
+    expect(members.get()).toBe(list);
+    expect(listener).not.toHaveBeenCalled();
     expect(stale).toEqual([]);
   });
 
@@ -283,15 +319,48 @@ describe("writes to the form itself", () => {
     expect(shown()).toBe("k5:1 k6:2 k2:3");
   });
 
-  it("reports two items with one key, and recovers with the next good write", () => {
-    const { form, members, shown, stale } = mount();
-    expect(() => { form.setValue("members", [a, a]); }).toThrow("Two rows have the key 1.");
-    expect(form.get().values.members).toEqual([a, a]);
-    expect(() => members.get()).toThrow("Two rows have the key 1.");
-    expect(stale).toEqual([]);
-    members.replace([b, a]);
-    expect(shown()).toBe("k1:2 k0:1");
-    expect(stale).toEqual(["k2"]);
+  it("gives an item that a write dropped a new row, also within one run", () => {
+    const { form, shown, stale } = mount();
+    form.run(() => {
+      form.setValue("members", [b, c]);
+      form.setValue("members", [a, b, c]);
+    });
+    expect(shown()).toBe("k3:1 k1:2 k2:3");
+    expect(stale).toEqual(["k0"]);
+  });
+
+  it.each<[string, (form: ReturnType<typeof mount>["form"], items: readonly Member[]) => void]>([
+    ["setValue", (form, items) => { form.setValue("members", items); }],
+    ["reset", (form, items) => { form.reset({ values: { title: "New", members: items } }); }],
+  ])("refuses two items with one key in %s before anybody sees them", (_, change) => {
+    const { form, members, shown, stale, checks, start } = mount();
+    const check = start(rowAt(members, 0));
+    const [before, list] = [form.get(), members.get()];
+    const listener = vi.fn<() => void>();
+    form.subscribe(listener);
+    expect(() => { change(form, [d, d]); }).toThrow("Two rows have the key 4.");
+    expect(form.get()).toBe(before);
+    // In a run that catches it, the writes around it stay.
+    form.run(() => {
+      form.setTouched("title");
+      expect(() => { change(form, [d, d]); }).toThrow("Two rows have the key 4.");
+      expect(members.get()).toBe(list);
+    });
+    expect(form.get()).toEqual({ ...before, touched: { title: true } });
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect([stale, check.aborted(), checks.pending.size]).toEqual([[], false, 1]);
+    // Neither refused write took an id.
+    change(form, [d, a]);
+    expect(shown()).toBe("k3:4 k0:1");
+  });
+
+  it("refuses an array another array's rows can't take, and keeps both as they were", () => {
+    const form = createFormState({ one: [a], two: [a] }, equalValues);
+    const [one, two] = [createArrayRows(form, "one", { keyOf: byId }), createArrayRows(form, "two", { keyOf: byId })];
+    const lists = [one.get(), two.get()];
+    expect(() => { form.reset({ values: { one: [b], two: [c, c] } }); }).toThrow("Two rows have the key 3.");
+    expect([one.get(), two.get()]).toEqual(lists);
+    expect([one.get() === lists[0], two.get() === lists[1]]).toEqual([true, true]);
   });
 });
 
@@ -397,7 +466,7 @@ describe("listeners that write", () => {
     });
     const members = createArrayRows(form, "members", { keyOf: byId, onStale: ({ id }) => { stale.push(id); } });
     form.setValue("members", [c, b]);
-    expect(seen).toEqual([["k2", "k1"], ["k1"], ["k1"]]);
+    expect(seen).toEqual([["k2", "k1"], ["k1"]]);
     expect(members.get().items).toEqual([b]);
     // `k2` came and went before the rows saw a commit, which is why they should subscribe first.
     expect(stale).toEqual(["k0"]);
@@ -448,14 +517,31 @@ describe("disposal", () => {
     expect(stale).toHaveLength(3);
   });
 
-  it("leaves no row in the form's snapshots", () => {
+  it("adds nothing to the form's snapshots", () => {
     const { form, members } = mount();
+    const names = Object.keys(form.get());
     members.move(rowAt(members, 0), 1);
     form.run(() => {
       form.setValue("members", [d, a]);
       members.get();
+      expect(Reflect.ownKeys(form.get())).toEqual(names);
     });
-    expect(JSON.stringify(form.get())).not.toMatch(/"k\d"/);
+    expect(Reflect.ownKeys(form.get())).toEqual(names);
+  });
+
+  it("starts and ends inside a run that is rolled back", () => {
+    const form = createFormState<Team>({ title: "", members: [a, b] }, equalValues);
+    const made: ArrayRows<Member>[] = [];
+    const old = createArrayRows(form, "members", { keyOf: byId });
+    expect(() => form.run(() => {
+      old.remove(rowAt(old, 0));
+      old.dispose();
+      made.push(createArrayRows(form, "members", { keyOf: byId }));
+      undo();
+    })).toThrow("undo");
+    expect(old.get().rows).toEqual([]);
+    expect(made[0]?.get().items).toEqual([a, b]);
+    expect(made[0]?.get().rows).toHaveLength(2);
   });
 
   it("can start again on the same form", () => {
