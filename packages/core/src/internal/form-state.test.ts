@@ -33,7 +33,7 @@ function spoil(form: Pick<ReturnType<typeof make>, "setValue" | "setTouched" | "
 describe("values", () => {
   it("starts clean on the initial value without notifying", () => {
     const { get, initial, log } = make();
-    expect(get()).toEqual({ values: initial, baseline: initial, dirty: {}, touched: {}, errors: {} });
+    expect(get()).toEqual({ values: initial, baseline: initial, dirty: {}, touched: {}, errors: {}, issues: {} });
     expect(log).toEqual([]);
   });
 
@@ -147,7 +147,7 @@ describe("reset", () => {
     spoil(form);
     form.log.length = 0;
     form.reset();
-    expect(form.get()).toEqual({ values: form.initial, baseline: form.initial, dirty: {}, touched: {}, errors: {} });
+    expect(form.get()).toEqual({ values: form.initial, baseline: form.initial, dirty: {}, touched: {}, errors: {}, issues: {} });
     expect(form.get().values).toBe(form.initial);
     expect(form.log).toHaveLength(1);
   });
@@ -169,7 +169,7 @@ describe("reset", () => {
     spoil(form);
     const saved: Values = { name: "Cy", tags: [] };
     form.reset({ values: saved });
-    expect(form.get()).toEqual({ values: saved, baseline: saved, dirty: {}, touched: {}, errors: {} });
+    expect(form.get()).toEqual({ values: saved, baseline: saved, dirty: {}, touched: {}, errors: {}, issues: {} });
     form.setValue("name", "Ada");
     expect(form.get().dirty).toEqual({ name: true });
     form.reset();
@@ -289,7 +289,7 @@ describe("listeners", () => {
       form.reset();
     });
     form.setValue("name", "Bob");
-    expect(form.get()).toEqual({ values: form.initial, baseline: form.initial, dirty: {}, touched: {}, errors: {} });
+    expect(form.get()).toEqual({ values: form.initial, baseline: form.initial, dirty: {}, touched: {}, errors: {}, issues: {} });
   });
 
   it("that throw leave the commit in place", () => {
