@@ -374,6 +374,20 @@ describe("a save that doesn't succeed", () => {
     expect(form.autosave.status.get()).toEqual({ status: "failed", error });
   });
 
+  it("can be one that hides what it sent", async () => {
+    const { form } = mountForm({
+      definition: defineForm({ defaultValues: { title: "" } }),
+      engine: createSubmissionEngine,
+      features: (plan, made) =>
+        pipe(plan, journal(), connection(), autosave(made, () => Promise.resolve({ status: "succeeded", intent: undefined, result: undefined }), wait)),
+    });
+    form.connection.connect();
+    form.field("title").setValue("two");
+    expect(await form.autosave.flush()).toBe(false);
+    expect(form.autosave.unsaved()).toBe(true);
+    expect(form.autosave.status.get().status).toBe("failed");
+  });
+
   it("goes out again after a reset cancelled it, with what the form has then", async () => {
     const { form, title, titles, save } = setup();
     title.setValue("two");
@@ -487,6 +501,160 @@ describe("a visible submission", () => {
     await pass(1000);
     expect(titles()).toEqual(["two"]);
     expect(status()).toEqual({ status: "failed", error });
+  });
+});
+
+describe("a quiet submission from outside", () => {
+  it("that a flush joins counts only for its own values, and the flush waits for the newer ones", async () => {
+    const { form, title, titles, save, status } = setup();
+    title.setValue("A");
+    const external = form.submit(auto);
+    await settle();
+    title.setValue("B");
+    const answered = vi.fn<(saved: boolean) => void>();
+    const flushed = form.autosave.flush().then(answered);
+    save(0).resolve();
+    expect((await external).status).toBe("succeeded");
+    await settle();
+    expect(titles()).toEqual(["A", "B"]);
+    expect(answered).not.toHaveBeenCalled();
+    expect(form.autosave.unsaved()).toBe(true);
+    expect(status()).toEqual({ status: "saving" });
+    save(1).resolve();
+    await flushed;
+    expect(answered).toHaveBeenCalledExactlyOnceWith(true);
+    expect(form.autosave.unsaved()).toBe(false);
+    await pass(1000);
+    expect(titles()).toEqual(["A", "B"]);
+  });
+
+  it("that the delay's save joins is followed by the newer values", async () => {
+    const { form, title, titles, save } = setup();
+    title.setValue("A");
+    const external = form.submit(auto);
+    title.setValue("B");
+    await pass();
+    save(0).resolve();
+    await external;
+    await settle();
+    expect(titles()).toEqual(["A", "B"]);
+  });
+
+  it("isn't repeated when it had the same values", async () => {
+    const { form, title, titles, save } = setup();
+    title.setValue("A");
+    const external = form.submit(auto);
+    const flushed = form.autosave.flush();
+    await settle();
+    save(0).resolve();
+    await external;
+    expect(await flushed).toBe(true);
+    await pass(1000);
+    expect(titles()).toEqual(["A"]);
+  });
+
+  it("that fails still lets the newer values go out, whose own outcome counts", async () => {
+    const { form, title, titles, save, status } = setup();
+    const error = new Error("still offline");
+    title.setValue("A");
+    const external = form.submit(auto);
+    await settle();
+    title.setValue("B");
+    const flushed = form.autosave.flush();
+    save(0).fail(new Error("offline"));
+    await external;
+    await settle();
+    expect(titles()).toEqual(["A", "B"]);
+    save(1).fail(error);
+    expect(await flushed).toBe(false);
+    await pass(1000);
+    expect(titles()).toEqual(["A", "B"]);
+    expect(status()).toEqual({ status: "failed", error });
+  });
+
+  it("answers the flush with false when the form disconnects first, and saves the newer values later", async () => {
+    const { form, title, titles, save } = setup();
+    title.setValue("A");
+    const external = form.submit(auto);
+    await settle();
+    title.setValue("B");
+    const flushed = form.autosave.flush();
+    form.connection.disconnect();
+    save(0).resolve();
+    await external;
+    expect(await flushed).toBe(false);
+    await pass(1000);
+    expect(titles()).toEqual(["A"]);
+    form.connection.connect();
+    await pass();
+    expect(titles()).toEqual(["A", "B"]);
+  });
+
+  it("that a visible submit joins counts only for its own values", async () => {
+    const { form, title, titles, save } = setup();
+    title.setValue("A");
+    const external = form.submit(auto);
+    await settle();
+    title.setValue("B");
+    const joined = form.submit(manual);
+    expect(form.status.get().status).toBe("submitting");
+    const flushed = form.autosave.flush();
+    save(0).resolve();
+    await Promise.all([external, joined]);
+    expect(form.autosave.unsaved()).toBe(true);
+    await settle();
+    expect(titles()).toEqual(["A", "B"]);
+    save(1).resolve();
+    expect(await flushed).toBe(true);
+  });
+
+  it("that a flush and then a visible submit join counts only for its own values", async () => {
+    const { form, title, titles, save } = setup();
+    title.setValue("A");
+    const external = form.submit(auto);
+    await settle();
+    title.setValue("B");
+    const flushed = form.autosave.flush();
+    const joined = form.submit(manual);
+    save(0).resolve();
+    await Promise.all([external, joined]);
+    await settle();
+    expect(titles()).toEqual(["A", "B"]);
+    save(1).resolve();
+    expect(await flushed).toBe(true);
+  });
+});
+
+describe("a form without arguments", () => {
+  it("doesn't count values as saved when an invalid submission of them starts as a save settles", async () => {
+    const saves: { readonly title: string; readonly resolve: () => void }[] = [];
+    const { form } = mountForm({
+      definition: defineForm({
+        defaultValues: { title: "one" },
+        onSubmit: ({ title }) => new Promise<void>((resolve) => { saves.push({ title, resolve }); }),
+      }),
+      engine: createSubmissionEngine,
+      validate: (checked) => validateFields(checked, { title: field("", validate(required)) }),
+      features: (plan, made) => pipe(plan, journal(), connection(), autosave(made, () => made.submit(), wait)),
+    });
+    form.connection.connect();
+    const title = form.field("title");
+    title.setValue("A");
+    await pass();
+    const stop = form.status.subscribe(() => {
+      if (form.status.get().status !== "succeeded") return;
+      stop();
+      title.setValue("");
+      void form.submit();
+    });
+    saves[0]?.resolve();
+    await pass(1000);
+    expect(saves.map((save) => save.title)).toEqual(["A"]);
+    expect(form.autosave.status.get()).toEqual({ status: "refused" });
+    expect(form.autosave.unsaved()).toBe(true);
+    // The save before it did succeed.
+    title.setValue("A");
+    expect(form.autosave.unsaved()).toBe(false);
   });
 });
 

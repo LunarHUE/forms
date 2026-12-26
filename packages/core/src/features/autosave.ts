@@ -1,6 +1,7 @@
 import { equalValues } from "../internal/equality.js";
 import { createTransactionState, type TransactionState } from "../internal/transaction.js";
 import type { Settlement } from "../submission/engine.js";
+import { sentValues } from "../submission/sent.js";
 import type { Connection } from "./connection.js";
 import { feature, type FeatureContext } from "./feature.js";
 import type { AnySnapshot, Journal } from "./journal.js";
@@ -13,7 +14,7 @@ declare function clearTimeout(timer: unknown): void;
 export interface AutosaveForm {
   get(this: void): Pick<AnySnapshot, "values">;
   readonly status: {
-    get(this: void): { readonly status: Settlement<unknown, unknown>["status"] | "idle" | "submitting"; readonly error?: unknown };
+    get(this: void): { readonly status: Settlement<unknown, unknown>["status"] | "idle" | "submitting"; readonly intent?: unknown; readonly error?: unknown };
     subscribe(this: void, listener: () => void): () => void;
   };
 }
@@ -55,6 +56,7 @@ export interface Autosave {
 
 interface Outcome {
   readonly status: Settlement<unknown, unknown>["status"];
+  readonly intent?: unknown;
   readonly error?: unknown;
 }
 
@@ -64,6 +66,8 @@ type Waiter = (saved: boolean) => void;
 interface Attempt {
   /** The values it sends. The form makes a new object for every change. */
   readonly values: object;
+  /** What the form had when the status showed this save, if it did. */
+  shown?: object;
   /** What was saved before it. */
   before?: object | undefined;
   /** The flushes that its outcome answers. */
@@ -158,7 +162,20 @@ function createAutosave(form: AutosaveForm, save: () => Promise<Settlement<unkno
       // A submit that joined this save has settled by now, with the same outcome. Any other one replaced
       // this save or came right after it.
       const separate = other && (!other.outcome || (outcome.status === "cancelled" && other.outcome.status !== "cancelled"));
-      finish(attempt, outcome);
+      // Without a record, as in a form without arguments, the status told when the attempt started.
+      const values = sentValues(outcome.intent) ?? attempt.shown;
+      if (outcome.status === "succeeded" && !values) {
+        // Nothing tells what was sent, so it mustn't count as saved.
+        finish(attempt, { status: "failed", error: new Error("Autosave can't tell which values were saved. Its save must return what the form's submit returns.") });
+      } else if (outcome.status !== "cancelled" && values && !equalValues(values, attempt.values)) {
+        // The save joined a submission of other values, so the ones it was for still have to go out.
+        finish({ ...attempt, values, waiters: [] }, outcome);
+        wanted = true;
+        if (connected) {
+          due = true;
+          waiters.push(...attempt.waiters);
+        } else for (const answer of attempt.waiters) answer(false);
+      } else finish(attempt, outcome);
       if (!separate) visible = undefined;
       else {
         take(other);
@@ -225,12 +242,16 @@ function createAutosave(form: AutosaveForm, save: () => Promise<Settlement<unkno
       show();
     },
     submitted(this: void) {
-      const { status: now, error } = form.status.get();
+      const { status: now, intent, error } = form.status.get();
       if (now === "submitting") {
         const replaced = visible;
-        visible = { values: form.get().values, waiters: [] };
+        // A submit that joined a quiet one has the intent, and so the values, of that one.
+        visible = { values: sentValues(intent) ?? form.get().values, waiters: [] };
         // While a save is pending, this may be a submit that joined it, which sends the older values.
-        if (own) return;
+        if (own) {
+          own.shown ??= visible.values;
+          return;
+        }
         if (replaced) finish(replaced, { status: "cancelled" });
         take(visible);
       } else if (visible) {
@@ -275,9 +296,8 @@ function createAutosave(form: AutosaveForm, save: () => Promise<Settlement<unkno
  * await form.autosave.flush();
  * ```
  *
- * `save` must submit before it returns, so that it sends the values the form
- * has then. Make every quiet submission through this feature. If `save` joined
- * another one, its older values would count as the newer ones.
+ * `save` must return what `submit` does. Its intent tells which values went
+ * out, and a save that hides that counts as failed.
  *
  * **What it saves.** Only a transaction that changes values starts the delay,
  * so touched flags, errors and a `run` that throws don't. When the values are
@@ -287,6 +307,11 @@ function createAutosave(form: AutosaveForm, save: () => Promise<Settlement<unkno
  * **Overlaps.** It runs one save at a time and never starts one during a
  * visible submission. Values edited meanwhile are saved afterwards. A visible
  * submission that succeeds counts as a save, whatever its arguments.
+ *
+ * If `save` joins a quiet submission that someone else started, only the values
+ * of that one count, and the newer ones are saved right after it, also when it
+ * fails. It isn't noticed otherwise, so its values may be sent again, and when
+ * the form goes back to the values saved before it, those aren't. To avoid both, use `flush`.
  *
  * **Failures.** A save that fails or is refused keeps the values. The next edit
  * or `flush` tries again. A cancelled one, as by a `reset`, is followed by
