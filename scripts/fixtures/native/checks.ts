@@ -9,7 +9,9 @@ type Create = typeof createNativeForm;
 
 // jsdom is a dependency of the React adapter's tests, not of the scripts.
 const load = createRequire(new URL("../../../packages/react/package.json", import.meta.url));
-const { JSDOM }: { JSDOM: new (html: string) => { window: Window & typeof globalThis } } = load("jsdom");
+const { JSDOM }: {
+  JSDOM: new (html: string, options?: { runScripts: "outside-only" }) => { window: Window & typeof globalThis };
+} = load("jsdom");
 
 const defaultValues = { name: "Ada", bio: "", terms: false, role: "user" };
 
@@ -146,30 +148,60 @@ export const checks: Record<string, (create: Create) => void> = {
   },
 };
 
-/** Exercise browser validation, repeated names, the clicked button and teardown. */
-export function checkUncontrolled(bind: (form: HTMLFormElement, save: (data: FormData) => void) => () => void) {
-  const { window } = new JSDOM(`<form><input required name="q"><input name="q" value="second">
-    <button name="action" value="search">Search</button></form>`);
-  const form = window.document.forms[0];
-  const input = window.document.querySelector("input");
-  const button = window.document.querySelector("button");
-  assert.ok(form && input && button);
-  const saved: FormData[] = [];
-  const dispose = bind(form, (data) => saved.push(data));
-  let prevented = false;
-  form.addEventListener("submit", (event) => {
-    prevented = event.defaultPrevented;
+type Save = (data: FormData) => void;
+
+/** Shows a search form in `host`. `update` rerenders it with another callback. */
+export type MountSearch = (host: HTMLElement, save: Save) => { update(save: Save): void; dispose(): void };
+
+/**
+ * Exercises validation, repeated names, the clicked button, a rerender and
+ * teardown. `script` is a classic script that leaves a `MountSearch` in the
+ * global `mountSearch`. It runs inside the page, with the page's own `FormData`.
+ */
+export function checkSearch(script: string) {
+  const { window } = new JSDOM("<main></main>", { runScripts: "outside-only" });
+  const { document } = window;
+  // `eval` returns any.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const mountSearch = window.eval(`${script}\n;mountSearch`) as MountSearch;
+  const host = document.querySelector("main");
+  assert.ok(host);
+
+  const saved: [string, ...unknown[]][] = [];
+  const saveAs = (label: string): Save => (data) => void saved.push([label, ...Array.from(data, ([name, value]) => `${name}=${String(value)}`)]);
+  const { update, dispose } = mountSearch(host, saveAs("first"));
+
+  const form = document.forms[0];
+  const query = document.querySelector<HTMLInputElement>("[name=q]");
+  const issues = document.querySelector<HTMLInputElement>("[value=issues]");
+  const button = document.querySelector("button");
+  assert.ok(form && query && issues && button);
+  // Last to hear a submit. jsdom can't navigate, so stop what the form didn't.
+  const prevented: boolean[] = [];
+  document.addEventListener("submit", (event) => {
+    prevented.push(event.defaultPrevented);
     event.preventDefault();
   });
-  form.requestSubmit(button);
-  assert.equal(saved.length, 0);
-  input.value = "first";
-  form.requestSubmit(button);
-  assert.ok(prevented);
-  assert.deepEqual(saved[0]?.getAll("q"), ["first", "second"]);
-  assert.equal(saved[0]?.get("action"), "search");
+
+  button.click();
+  assert.deepEqual(prevented, [], "an empty required field stops the submit");
+  query.value = "forms";
+  issues.click();
+  button.click();
+  assert.deepEqual(saved, [["first", "q=forms", "in=docs", "in=issues", "action=search"]]);
+
+  // The controls are uncontrolled: a rerender keeps them and what they hold.
+  update(saveAs("second"));
+  // Not `equal`, which takes minutes to print two different elements.
+  assert.ok(document.querySelector("[name=q]") === query, "a rerender keeps the input");
+  form.requestSubmit();
+  assert.deepEqual(saved.slice(1), [["second", "q=forms", "in=docs", "in=issues"]]);
+  assert.deepEqual(prevented, [true, true]);
+
   dispose();
-  form.requestSubmit(button);
-  assert.equal(prevented, false);
-  assert.equal(saved.length, 1);
+  if (!form.isConnected) return;
+  // The page's own form outlives its listener, and submits by itself again.
+  button.click();
+  assert.deepEqual(prevented, [true, true, false]);
+  assert.equal(saved.length, 2);
 }
