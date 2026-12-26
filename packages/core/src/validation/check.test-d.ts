@@ -9,6 +9,7 @@ declare const date: DefaultField<string, Date>;
 const due = field(date, validate(required));
 const fields = { name: field("", validate(required)), age: field(0), due };
 const values = { name: "", age: 0, due: "" };
+declare const scope: readonly ["name"] | undefined;
 
 it("checks one field's input", () => {
   expectTypeOf(checkField(fields.name, "")).toEqualTypeOf<readonly CheckFailure[]>();
@@ -27,6 +28,9 @@ it("checks one field's input", () => {
 it("ties keys and values to the declarations", () => {
   type Results<K> = ReadonlyMap<K, readonly CheckFailure[]>;
   expectTypeOf(checkFields(fields, values)).toEqualTypeOf<Results<"name" | "age" | "due">>();
+  expectTypeOf(checkFields(fields, values, scope)).toEqualTypeOf<Results<"name" | "age" | "due">>();
+  // @ts-expect-error A narrow result requires an explicit selection.
+  checkFields<typeof fields, "name">(fields, values);
   expectTypeOf(checkFields(fields, values, ["name", "due"])).toEqualTypeOf<Results<"name" | "due">>();
   // @ts-expect-error There is no such field.
   checkFields(fields, values, ["email"]);

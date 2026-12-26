@@ -43,6 +43,16 @@ export function checkField<F extends Field<unknown>>(field: F, value: FieldInput
  * clear that field's earlier errors. A field without an entry wasn't checked,
  * so its errors stay.
  */
+export function checkFields<S extends FieldRecord, K extends keyof S & string>(
+  fields: S,
+  values: FieldInputs<S>,
+  keys: readonly K[],
+): ReadonlyMap<K, readonly CheckFailure[]>;
+export function checkFields<S extends FieldRecord>(
+  fields: S,
+  values: FieldInputs<S>,
+  keys?: readonly (keyof S & string)[],
+): ReadonlyMap<keyof S & string, readonly CheckFailure[]>;
 export function checkFields<S extends FieldRecord, K extends keyof S & string = keyof S & string>(
   fields: S,
   values: FieldInputs<S>,
