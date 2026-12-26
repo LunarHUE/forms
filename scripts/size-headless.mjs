@@ -188,6 +188,24 @@ const fixtures = [
     deepEquality: true,
     check: checkRowErrors,
   },
+  {
+    name: "Headless form, latest submit wins",
+    over: "Headless form",
+    source: `
+      import { defineForm } from "../packages/core/dist/esm/define/definition.js";
+      import { mountForm } from "../packages/core/dist/esm/define/headless.js";
+      import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
+      import { latestWins } from "../packages/core/dist/esm/submission/latest-wins.js";
+      const engine = latestWins(createSubmissionEngine);
+      export const define = (config) => {
+        const definition = defineForm(config);
+        return (...props) => mountForm({ definition, engine }, ...props);
+      };
+    `,
+    modules: [...formModules, "submission/latest-wins.js"],
+    deepEquality: true,
+    check: checkLatestWins,
+  },
 ];
 
 const rows = [];
@@ -223,7 +241,7 @@ Included: top-level fields, dirty, touched, errors, reset, transactions and
 whole-state subscriptions. The headless form adds definitions with props,
 lazy field handles, field subscriptions, submission and disposal. One fixture
 adds a field declaration whose check blocks an invalid submit, another adds
-withSubmission. The fieldset forms use mountFields with an array of rows, whose
+withSubmission and another latestWins. The fieldset forms use mountFields with an array of rows, whose
 checks run on submit. They add withSubmission, then withRowErrors.
 Not included: row operations, blur validation, schemas, any feature and any framework or DOM code. These sizes are
 not comparable with a complete 0.2 form or a native one.`);
@@ -443,4 +461,23 @@ async function checkRowErrors({ define }) {
   const { form, report } = await rejectFieldset({ define });
   assert.deepEqual(report.unapplied, []);
   assert.deepEqual(form.get().errors.members, [{ message: "Taken", path: ["members", 0, "email"] }]);
+}
+
+async function checkLatestWins({ define }) {
+  const saves = [];
+  const { form } = define({
+    defaultValues: { name: "Ada" },
+    onSubmit: ({ name }) => new Promise((resolve) => { saves.push(() => resolve(name)); }),
+  })();
+  const first = form.submit();
+  await Promise.resolve();
+  form.field("name").setValue("Grace");
+  const second = form.submit();
+  await Promise.resolve();
+  assert.equal(saves.length, 2);
+  // Oldest last, so its late result would replace the newer one.
+  for (const finish of saves.toReversed()) finish();
+  assert.equal((await first).status, "cancelled");
+  assert.deepEqual(await second, { status: "succeeded", intent: undefined, result: "Grace" });
+  assert.equal(form.status.get().result, "Grace");
 }

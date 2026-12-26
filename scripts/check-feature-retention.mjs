@@ -27,17 +27,21 @@ for (const selected of ["original", "replacement"]) {
   }
 }
 
-for (const selected of ["createSubmissionEngine", "custom"]) {
+// `latestWins` is imported every time, so only a form that calls it bundles it.
+for (const selected of ["createSubmissionEngine", "custom", "latestWins(createSubmissionEngine)", "latestWins(custom)"]) {
   const { code, modules } = await bundle("engine", `
     import { mount } from "../packages/core/dist/esm/define/mount.js";
     import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
+    import { latestWins } from "../packages/core/dist/esm/submission/latest-wins.js";
 
     const custom = hooks => globalThis.customEngine(hooks);
     export const start = options => mount({ ...options, engine: ${selected} });
   `);
   const hasDefault = modules.some(id => id.endsWith("/submission/engine.js"));
-  assert.equal(hasDefault, selected === "createSubmissionEngine", `${selected} build, default engine`);
-  assert.equal(code.includes("customEngine"), selected === "custom", `${selected} build, custom engine`);
+  assert.equal(hasDefault, selected.includes("createSubmissionEngine"), `${selected} build, default engine`);
+  assert.equal(code.includes("customEngine"), selected.includes("custom"), `${selected} build, custom engine`);
+  const hasLatestWins = modules.some(id => id.endsWith("/submission/latest-wins.js"));
+  assert.equal(hasLatestWins, selected.startsWith("latestWins"), `${selected} build, latest-wins`);
 }
 
 for (const step of ["configOption", "withFields"]) {
