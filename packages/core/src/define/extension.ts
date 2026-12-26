@@ -161,7 +161,7 @@ export function configOption<Added extends ConfigOption = never>(name: OptionNam
   if (Object.keys(reserved).includes(name)) throw new Error(`Option "${name}" is reserved.`);
   const step = (define: AnyDefine): unknown => {
     // Only `defineForm` has none.
-    const names = (define as Partial<NamedDefine>).optionNames ?? [];
+    const names = "optionNames" in define ? define.optionNames : [];
     if (names.includes(name)) throw new Error(`Option "${name}" is already defined.`);
     // `defineForm` copies every config key to each instance, so only the types change.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion

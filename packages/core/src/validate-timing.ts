@@ -266,10 +266,10 @@ export function pipe<D extends NamedDefine, S1, S2, S3, S4, S5, S6, S7, S8, S9, 
   s9: DefineStep<S8, S9>,
   s10: DefineStep<S9, S10>,
 ): S10;
-export function pipe(...steps: object[]): unknown {
+export function pipe(...steps: (object & { readonly optionNames?: unknown })[]): unknown {
   // Only a define function has `optionNames`, and the overloads took its steps.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  if ((steps[0] as Partial<NamedDefine> | undefined)?.optionNames) return (steps as DefineStep<unknown, object>[]).reduce((define, step) => step(define) as never);
+  if (steps[0]?.optionNames) return (steps as DefineStep<unknown, object>[]).reduce((define, step) => step(define) as never);
   const checks = steps.flatMap((step) => pipedSteps.get(step) ?? [checkOf(step)]);
   const run = Object.assign(
     (value: unknown, ctx: Ctx) => {
