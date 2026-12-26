@@ -73,6 +73,11 @@ interface FormSource<V extends object, Output, Props, Result> {
   readonly definition: Pick<Definition<V, Output, Props, Result>, "resolve">;
   /** Required, so a form with its own engine doesn't ship `createSubmissionEngine`. */
   readonly engine: SubmissionEngine;
+  /**
+   * Called once for each instance with its new state, before anything reads or
+   * writes it. The form uses the state it returns, so that one sees every write.
+   */
+  readonly wrapState?: ((state: FormState<NoInfer<V>>) => FormState<NoInfer<V>>) | undefined;
 }
 
 /** For a definition whose `onSubmit` can take the values as they were edited. */
@@ -171,7 +176,7 @@ export function mountForm<V extends object, Output, Props, Result>(
 ): MountedForm<V, Result>;
 // In here the call and its intent are unknown. Only the overloads tie them to the definition.
 export function mountForm<V extends object, Output, Props, Result>(
-  { definition, engine, validate }: Pick<FormSource<V, Output, Props, Result>, "engine"> & {
+  { definition, engine, validate, wrapState }: Pick<FormSource<V, Output, Props, Result>, "engine" | "wrapState"> & {
     readonly definition: { readonly resolve: (...props: ResolveArgs<Props>) => ResolvedDefinition<V, Output, Props, Result, never> };
     readonly validate?: ValidateForm<V, Output, true> | undefined;
   },
@@ -188,7 +193,8 @@ export function mountForm<V extends object, Output, Props, Result>(
       features: featurePlan<Form>({ field: true, get: true, subscribe: true, run: true, status: true, submit: true, reset: true }),
       createStore: (resolved: ResolvedDefinition<V, Output, Props, Result> & Partial<Wired<V>>) => {
         const { defaultValues, "~submission": wiring } = resolved;
-        const state = createFormState(defaultValues, equalValues);
+        const created = createFormState(defaultValues, equalValues);
+        const state = wrapState?.(created) ?? created;
         const status = createTransactionState<Status>(idle);
         let depth = 0;
         const refuseInRun = (name: string) => {

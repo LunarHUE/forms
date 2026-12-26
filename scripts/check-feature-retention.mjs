@@ -77,6 +77,18 @@ for (const step of ["withReject", "withSubmission()"]) {
   assert.deepEqual(submission.toSorted(), step === "withReject" ? ["place"] : ["arguments", "place"], `${step} build, submission modules`);
 }
 
+for (const tracked of [false, true]) {
+  // `fieldRows` is imported either way, so only the option decides.
+  const { modules } = await bundle("rows", `
+    import { fieldRows } from "../packages/core/dist/esm/define/field-rows.js";
+    import { mountFields } from "../packages/core/dist/esm/define/with-output.js";
+
+    export const mount = options => mountFields({ ...options${tracked ? ", rows: fieldRows()" : ""} });
+  `);
+  const rowModules = ["define/field-rows", "fields/array-rows", "fields/rows"].filter((name) => modules.some((id) => id.endsWith(`/${name}.js`)));
+  assert.equal(rowModules.length, tracked ? 3 : 0, `${tracked ? "with" : "without"} fieldRows, row modules: ${rowModules.join(", ")}`);
+}
+
 async function bundle(name, source) {
   const input = join(import.meta.dir, `${name}-consumer.js`);
   const result = await build({
