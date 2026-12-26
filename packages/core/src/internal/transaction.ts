@@ -28,6 +28,16 @@ export interface TransactionState<S> {
    * and listeners still waiting are called once, with the latest state.
    */
   subscribe(this: void, listener: (state: S, previous: S) => void): () => void;
+  /**
+   * Calls `hook` before each write that replaces the state, inside a
+   * transaction too. A throw refuses that write, and the state and listeners
+   * never see it. Returns the function that removes the hook.
+   *
+   * It is for state kept next to this one. A rollback calls no hook, but it
+   * puts back the same state object, so what is kept in a `WeakMap` by state
+   * is right again by itself. A hook must not write.
+   */
+  beforeWrite(this: void, hook: (next: S, current: S) => void): () => void;
 }
 
 /** Makes an independent transactional state. States are compared with `Object.is`. */
@@ -36,6 +46,7 @@ export function createTransactionState<S>(initial: S): TransactionState<S> {
   let committed = initial;
   let depth = 0;
   const subscriptions = new Set<Subscription<S>>();
+  const hooks = new Set<(next: S, current: S) => void>();
 
   const commit = () => {
     if (depth > 0 || Object.is(state, committed)) return;
@@ -64,6 +75,7 @@ export function createTransactionState<S>(initial: S): TransactionState<S> {
   return {
     get: () => state,
     set(next) {
+      if (!Object.is(next, state)) for (const hook of hooks) hook(next, state);
       state = next;
       commit();
     },
@@ -86,6 +98,10 @@ export function createTransactionState<S>(initial: S): TransactionState<S> {
       const subscription = { listener, seen: committed };
       subscriptions.add(subscription);
       return () => void subscriptions.delete(subscription);
+    },
+    beforeWrite(hook) {
+      hooks.add(hook);
+      return () => void hooks.delete(hook);
     },
   };
 }

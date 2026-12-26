@@ -309,3 +309,58 @@ describe("listeners", () => {
     expect(listener).toHaveBeenCalledTimes(3);
   });
 });
+
+describe("hooks before a write", () => {
+  it("see every write that replaces the state, before it does", () => {
+    const { get, set, run, beforeWrite, log } = logged("a");
+    const seen: string[] = [];
+    const remove = beforeWrite((next, current) => { seen.push(`${current}>${next} at ${get()}, ${log.length}`); });
+    set("a");
+    set("b");
+    run(() => {
+      set("c");
+      set("b");
+      set("b");
+    });
+    expect(() => run(() => {
+      set("d");
+      throw new Error("undo");
+    })).toThrow("undo");
+    remove();
+    set("e");
+    expect(seen).toEqual(["a>b at a, 0", "b>c at b, 1", "c>b at c, 1", "b>d at b, 1"]);
+  });
+
+  it("refuse a write by throwing, and leave the state and the listeners alone", () => {
+    const { get, set, run, beforeWrite, log } = logged(0);
+    beforeWrite((next) => {
+      if (next < 0) throw new Error("negative");
+    });
+    expect(() => { set(-1); }).toThrow("negative");
+    expect(get()).toBe(0);
+    run(() => {
+      set(1);
+      expect(() => { set(-1); }).toThrow("negative");
+      expect(get()).toBe(1);
+    });
+    expect(() => run(() => {
+      set(2);
+      set(-1);
+    })).toThrow("negative");
+    expect(get()).toBe(1);
+    expect(log).toEqual([[1, 0]]);
+  });
+
+  it("see what a listener writes, and can refuse it without undoing the commit", () => {
+    const { get, set, subscribe, beforeWrite } = createTransactionState(0);
+    beforeWrite((next) => {
+      if (next === 2) throw new Error("two");
+    });
+    const last = vi.fn<(state: number, previous: number) => void>();
+    subscribe((state) => { if (state === 1) set(2); });
+    subscribe(last);
+    expect(() => { set(1); }).toThrow("two");
+    expect(get()).toBe(1);
+    expect(last.mock.calls).toEqual([[1, 0]]);
+  });
+});
