@@ -9,7 +9,7 @@ import type { FormResetOptions, FormStoreBase } from "../store.js";
 import type { ValidatorContext as FullValidatorContext } from "../validator.js";
 import type { ChildValue, DeepReadonly, KeysOf, ShapeOf } from "../value.js";
 import type { Cell, Cells } from "../store/cells.js";
-import { errorId, fieldId } from "../store/ids.js";
+import { errorId, fieldId } from "../internal/identity.js";
 import { refuse } from "../store/refuse.js";
 
 // Core has no node types, so this declares the global the development check reads.
