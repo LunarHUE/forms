@@ -1,6 +1,6 @@
 import { equalValues, own } from "../internal/equality.js";
 import type { FormKey, FormState } from "../internal/form-state.js";
-import { createRows, type Row, type RowKey, type RowList } from "./rows.js";
+import { createRows, type Row, type RowKey, type RowList, type Rows } from "./rows.js";
 
 /** The top-level fields of `V` that always hold an array of any length. Optional arrays and tuples don't count. */
 export type ArrayKey<V> = {
@@ -21,6 +21,16 @@ export interface ArrayRowsOptions<T> {
   readonly onStale?: ((row: Row) => void) | undefined;
 }
 
+/** What else can be read of an array's rows. For `createBaselineRows`, so that its rows are the same objects. */
+export interface RowTracking<T> {
+  /** The rows of `values` in any snapshot of the form, also one about to be written. Empty once disposed. */
+  listOf(this: void, snapshot: { readonly values: object }): RowList<T>;
+  /** As in `Rows`. The new rows have ids that no other row of the array has. */
+  replace: Rows<T>["replace"];
+  /** The option, when there is one. */
+  keyOf?(this: void, item: T): RowKey;
+}
+
 /**
  * The rows of one array field. Each write is one commit, or part of the
  * surrounding `run`, and counts as a user edit of the field. Two items with
@@ -29,6 +39,7 @@ export interface ArrayRowsOptions<T> {
 export interface ArrayRows<T> {
   /** The current items and their rows. Inside `run` this includes the writes so far. Empty once disposed. */
   get(this: void): RowList<T>;
+  readonly "~tracking": RowTracking<T>;
   /** Swaps the whole array and keeps the rows that `keyOf` matches. */
   replace(this: void, items: readonly T[]): void;
   /** Adds a new row. The index is clamped to the list. */
@@ -71,7 +82,7 @@ export function createArrayRows<V extends object, E, K extends ArrayKey<V>>(
   // The state behind the loose types below. `ArrayKey` checks that the field holds an array.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const state = form as unknown as FormState<Record<string, unknown>, unknown>;
-  type Snapshot = ReturnType<typeof state.get>;
+  type Snapshot = Parameters<RowTracking<T>["listOf"]>[0];
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const itemsOf = ({ values }: Snapshot) => own(values, key) as readonly T[];
 
@@ -100,7 +111,8 @@ export function createArrayRows<V extends object, E, K extends ArrayKey<V>>(
     lists.set(next, known ?? rows.replace(listOf(current), items));
   });
 
-  const get = (): RowList<T> => (disposed ? settled : listOf(state.get()));
+  const read = (snapshot: Snapshot): RowList<T> => (disposed ? settled : listOf(snapshot));
+  const get = () => read(state.get());
 
   const write = (change: (list: RowList<T>) => RowList<T>) => {
     if (disposed) return;
@@ -133,6 +145,7 @@ export function createArrayRows<V extends object, E, K extends ArrayKey<V>>(
 
   return {
     get,
+    "~tracking": { listOf: read, replace: rows.replace, ...(keyOf && { keyOf }) },
     replace: (items) => { write((list) => rows.replace(list, items)); },
     insert: (index, item) => { write((list) => rows.insert(list, index, item)); },
     set: (row, item) => { write((list) => rows.set(list, row, item)); },
