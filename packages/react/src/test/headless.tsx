@@ -2,21 +2,25 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { useSyncExternalStore } from "#lunarhue/react";
 // Relative, because core doesn't export the 0.3 form yet.
 import type { ResolveArgs } from "../../../core/src/define/definition.js";
-import type { RowsForm } from "../../../core/src/define/field-rows.js";
+import { fieldRows, type FieldRowsOptions, type RowsForm } from "../../../core/src/define/field-rows.js";
 import { type HeadlessForm, mountForm, type MountFormOptions, type SubmitStatus } from "../../../core/src/define/headless.js";
 import { type FieldsetError, type MountFieldRowsOptions, mountFields, type MountFieldsOptions } from "../../../core/src/define/with-output.js";
 import type { ArrayRows } from "../../../core/src/fields/array-rows.js";
 import type { Fieldset, FieldsetInput } from "../../../core/src/fields/fieldset.js";
-import type { RowList } from "../../../core/src/fields/rows.js";
+import type { Row, RowList } from "../../../core/src/fields/rows.js";
 import type { FieldState, StateHandle } from "../../../core/src/internal/field-handle.js";
 import type { SubmissionEngine } from "../../../core/src/submission/engine.js";
+import { type AsyncChecks, createAsyncChecks } from "../../../core/src/validation/async.js";
+
+/** Makes what a hook returns, given the engine and the row checks to use. */
+type Mount<T> = (engine: SubmissionEngine, checks: AsyncChecks<Row>) => T;
 
 /**
- * Makes a form whose submissions can be turned off and on again. `dispose`
- * can't do that, since it is final. The form is made connected, so a child's
- * first mount effects can submit.
+ * Calls `mount` with an engine and row checks that can be turned off and on
+ * again. `dispose` can't do that, since it is final. They start connected, so
+ * a child's first mount effects can submit and start checks.
  */
-function createConnection<Form>(engine: SubmissionEngine, mount: (engine: SubmissionEngine) => { readonly form: Form }) {
+function createConnection<T>(engine: SubmissionEngine, mount: Mount<T>) {
   let connected = true;
   let cancel: (() => void) | undefined;
   const gated: SubmissionEngine = (hooks) => {
@@ -27,16 +31,23 @@ function createConnection<Form>(engine: SubmissionEngine, mount: (engine: Submis
       cancel,
     };
   };
-  const { form } = mount(gated);
+  const inner = createAsyncChecks<Row>();
+  const checks: AsyncChecks<Row> = {
+    ...inner,
+    run: (row, check, apply) => (connected ? inner.run(row, check, apply) : Promise.resolve({ status: "cancelled" })),
+  };
+  const mounted = mount(gated, checks);
   return {
-    form,
+    mounted,
     connect(this: void) {
       connected = true;
     },
-    /** Cancels the pending submission and refuses others until `connect`. The state stays. */
+    /** Cancels the pending submission and row checks and refuses others until `connect`. The state stays. */
     disconnect(this: void) {
-      // Set first, because cancelling notifies listeners and one of them may submit.
+      // Set first, because cancelling notifies listeners and one of them may submit or start a check.
       connected = false;
+      // Before the submission, whose status listeners may throw.
+      inner.cancelAll();
       cancel?.();
     },
   };
@@ -44,30 +55,32 @@ function createConnection<Form>(engine: SubmissionEngine, mount: (engine: Submis
 
 /**
  * Makes a form on the first render and keeps it as long as React keeps the
- * component's state. `mount` runs only then, with an engine this can turn off.
+ * component's state. `mount` runs only then, with an engine and row checks
+ * this can turn off.
  *
  * React runs the same effect cleanups when it unmounts a component, when an
  * `Activity` hides it and when StrictMode mounts it twice, and doesn't say
- * which. So each of them cancels the pending submission and refuses others,
- * and keeps the state. If the effects run again, the form takes submissions
- * again. After an unmount they never do, and a remount makes a new form.
- * In development, StrictMode also runs the effects twice when a Suspense
- * boundary shows its content again, and that cancels a pending submission.
+ * which. So each of them cancels the pending submission and row checks and
+ * refuses others, and keeps the state. If the effects run again, the form
+ * takes them again but restarts none itself. A check that must resume belongs
+ * in an effect. After an unmount they never run again, and a remount makes a
+ * new form. In development, StrictMode also runs the effects twice when a
+ * Suspense boundary shows its content again, and that cancels pending work.
  *
  * `dispose` is never called. `mountForm` installs no features, so it has
  * nothing more to clean up. The rows of `mountFields` keep their identity
- * while hidden, but `onStale` isn't called for them after an unmount. An
- * adapter for forms with features needs a way to stop and restart them, as
+ * while hidden, so `onStale` isn't called for them then, nor after an unmount.
+ * An adapter for forms with features needs a way to stop and restart them, as
  * `onActive` does in 0.2.
  */
-function useConnection<Form>(engine: SubmissionEngine, mount: (engine: SubmissionEngine) => { readonly form: Form }): Form {
-  const [{ form, connect, disconnect }] = useState(() => createConnection(engine, mount));
+function useConnection<T>(engine: SubmissionEngine, mount: Mount<T>): T {
+  const [{ mounted, connect, disconnect }] = useState(() => createConnection(engine, mount));
   // A layout effect, so that it runs before the children's effects, which may submit.
   useLayoutEffect(connect, [connect]);
   // Not the layout effect's cleanup, which also runs when a Suspense fallback
-  // replaces the component. That must not cancel a submission.
+  // replaces the component. That must not cancel a submission or a check.
   useEffect(() => disconnect, [disconnect]);
-  return form;
+  return mounted;
 }
 
 /** `mountForm` for a component. */
@@ -75,7 +88,7 @@ export function useHeadlessForm<V extends object, Props, Result>(
   options: MountFormOptions<V, Props, Result>,
   ...props: ResolveArgs<Props>
 ): HeadlessForm<V, Awaited<Result>> {
-  return useConnection(options.engine, (engine) => mountForm({ ...options, engine }, ...props));
+  return useConnection(options.engine, (engine) => mountForm({ ...options, engine }, ...props).form);
 }
 
 /** `mountFields` for a component. With `rows: fieldRows()` the form has `rows`. */
@@ -91,7 +104,28 @@ export function useFieldsForm<F extends Fieldset, Props, Result>(
   options: MountFieldsOptions<F, Props, Result>,
   ...props: ResolveArgs<Props>
 ): HeadlessForm<FieldsetInput<F>, Awaited<Result>, FieldsetError> {
-  return useConnection(options.engine, (engine) => mountFields({ ...options, engine }, ...props));
+  return useConnection(options.engine, (engine) => mountFields({ ...options, engine }, ...props).form);
+}
+
+/**
+ * `useFieldsForm` with `fieldRows()` and asynchronous checks of its rows. A
+ * check is cancelled when its row is removed or edited, before `onStale` is
+ * called, and when React disconnects the component.
+ */
+export function useCheckedRows<F extends Fieldset, Props, Result>(
+  options: Omit<MountFieldsOptions<F, Props, Result>, "rows"> & FieldRowsOptions,
+  ...props: ResolveArgs<Props>
+): { readonly form: RowsForm<F, Result>["form"]; readonly checks: AsyncChecks<Row> } {
+  return useConnection(options.engine, (engine, checks) => {
+    const { onStale, ...rest } = options;
+    const rows = fieldRows({
+      onStale(row) {
+        checks.cancel(row);
+        onStale?.(row);
+      },
+    });
+    return { form: mountFields({ ...rest, engine, rows }, ...props).form, checks };
+  });
 }
 
 /** Subscribes the component to one field. */

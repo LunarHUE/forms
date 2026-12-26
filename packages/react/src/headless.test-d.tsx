@@ -8,10 +8,11 @@ import { type FieldsetError, withOutput } from "../../core/src/define/with-outpu
 import type { ArrayRows } from "../../core/src/fields/array-rows.js";
 import { each } from "../../core/src/fields/each.js";
 import { field } from "../../core/src/fields/field.js";
-import type { RowList } from "../../core/src/fields/rows.js";
+import type { Row, RowList } from "../../core/src/fields/rows.js";
 import type { FieldState, StateHandle } from "../../core/src/internal/field-handle.js";
 import { createSubmissionEngine } from "../../core/src/submission/engine.js";
-import { useFieldsForm, useFieldState, useHeadlessForm, useRows, useSubmitStatus } from "./test/headless.js";
+import type { AsyncChecks } from "../../core/src/validation/async.js";
+import { useCheckedRows, useFieldsForm, useFieldState, useHeadlessForm, useRows, useSubmitStatus } from "./test/headless.js";
 
 const engine = createSubmissionEngine;
 const contact = defineForm(({ name }: { readonly name: string }) => ({
@@ -78,8 +79,21 @@ function Team() {
   return null;
 }
 
+function CheckedTeam() {
+  const { form, checks } = useCheckedRows({ definition: team, engine }, { title: "Team" });
+  expectTypeOf(form.rows("members")).toEqualTypeOf<ArrayRows<Member>>();
+  expectTypeOf(useSubmitStatus(form)).toEqualTypeOf<SubmitStatus<number>>();
+  expectTypeOf(checks).toEqualTypeOf<AsyncChecks<Row>>();
+  // @ts-expect-error The hook makes the rows itself.
+  useCheckedRows({ definition: team, engine, rows: fieldRows() }, { title: "Team" });
+  // @ts-expect-error The definition needs its props.
+  useCheckedRows({ definition: team, engine });
+  return null;
+}
+
 test("components keep a definition's types and props", () => {
   expectTypeOf(Contact).toBeFunction();
   expectTypeOf(Plain).toBeFunction();
   expectTypeOf(Team).toBeFunction();
+  expectTypeOf(CheckedTeam).toBeFunction();
 });
