@@ -63,6 +63,17 @@ export interface DefinitionTypes<Input, Output, Props, Result> {
   readonly result: Result;
 }
 
+/** One instance as an adapter mounts it. The adapter's own types describe `form`. */
+export interface DefinitionInstance {
+  readonly form: object;
+  /** Takes submissions again after `disconnect`. A new instance already does. */
+  connect(this: void): void;
+  /** Cancels the pending submission and refuses others until `connect`. The form keeps its state. */
+  disconnect(this: void): void;
+  /** Cancels the pending submission and refuses others for good. */
+  dispose(this: void): void;
+}
+
 /** A form's definition. One definition makes any number of instances. */
 export interface Definition<Input, Output, Props, Result> {
   /** Only a type. It is never set at runtime. */
@@ -74,6 +85,8 @@ export interface Definition<Input, Output, Props, Result> {
    * outside itself, are the same reference in every instance.
    */
   readonly resolve: (...args: ResolveArgs<Props>) => ResolvedDefinition<Input, Output, Props, Result>;
+  /** Internal: makes an instance for `useForm` or `createForm`, given what `resolve` takes. The public `define` sets it. */
+  readonly "~mount"?: (...props: readonly unknown[]) => DefinitionInstance;
 }
 
 /** Any definition, whatever its types. */

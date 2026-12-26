@@ -1,5 +1,6 @@
-import { attach, createFormsCore, type FormsConfig, type Part, type Plugins } from "@lunarhue/forms-core";
-import { createUniqueId } from "solid-js";
+import { attach, createFormsCore, type DefinedForm, type FormsConfig, type HeadlessForm, type Part, type Plugins } from "@lunarhue/forms-core";
+import { batch, createSignal } from "#solid";
+import { createUniqueId, onCleanup } from "solid-js";
 import { madeBy, madeFrom, useAnyForm, type RuntimeForm } from "./context.js";
 import type { RuntimeFocus } from "./focus.js";
 import { buildForm, type RuntimeStore } from "./form-runtime.js";
@@ -29,9 +30,31 @@ interface RuntimeDefinition {
 /** How each definition makes a form, from `createForm`'s arguments after the definition. */
 const makers = new WeakMap<object, (args: readonly unknown[]) => RuntimeForm>();
 
+/**
+ * Makes `form` one for Solid. Core calls the listeners of a commit one by one,
+ * and Solid 1 would run effects between them, so `run` and `reset` are batched.
+ */
+function adaptHeadless(form: HeadlessForm<unknown, unknown>): RuntimeForm {
+  // A submit can start in a component body, so the signal allows owned writes.
+  const [status, setStatus] = createSignal(form.status.get(), { ownedWrite: true });
+  onCleanup(form.status.subscribe(() => setStatus(form.status.get())));
+  return {
+    ...form,
+    status,
+    run: <T>(fn: () => T): T => batch(() => form.run(fn)),
+    reset: (options?: Parameters<typeof form.reset>[0]) => batch(() => form.reset(options)),
+  };
+}
+
 /** See `createForm`. */
 export function createFormRuntime(definition: object, ...args: unknown[]): RuntimeForm | undefined {
-  return makers.get(definition)?.(args);
+  const { "~mount": mount }: Pick<DefinedForm<never, never, never, never>, "~mount"> = definition;
+  const instance = mount?.(...args);
+  if (!instance) return makers.get(definition)?.(args);
+  onCleanup(instance.dispose);
+  // `define` mounts a headless form.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  return adaptHeadless(instance.form as HeadlessForm<unknown, unknown>);
 }
 
 /** See `createForms`. */

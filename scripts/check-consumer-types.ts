@@ -28,13 +28,14 @@ interface Consumer {
   readonly links: Readonly<Record<string, string>>;
 }
 
-const plugins = (adapter: string) => `
+const plugins = (adapter: string, hook: string) => `
 import {
   configOption,
   createForms,
   define,
   defineField,
   field,
+  ${hook},
   withFields,
   type ConfigOption,
   type FieldApi,
@@ -75,6 +76,13 @@ export const profile = define({ defaultValues: { name: "" }, onSubmit: async (va
 export const invite = define((props: { readonly email: string }) => ({ defaultValues: { email: props.email } }));
 export const summarized = defineSummary({ defaultValues: { name: "" }, summary: (values) => values.name });
 export const contact = defineContact({ fields: { name: field(""), address }, summary: (values) => values.address.city });
+
+export const useInvite = (email: string) => ${hook}(invite, { email });
+export const useContact = () => ${hook}(contact);
+export const useStreet = () => useContact().field("address");
+export const readContact = () => useContact().get();
+export const readStreet = () => useStreet().get();
+export const submitProfile = () => ${hook}(profile).submit();
 `;
 
 // Valibot, zustand and devtools with React, zod and a signal with Solid, so
@@ -158,8 +166,8 @@ const react = { ...ours("react"), react: "packages/react/node_modules/react", "@
 const solid = { ...ours("solid"), "solid-js": "packages/solid/node_modules/solid-js", "@solidjs/web": "packages/solid/node_modules/@solidjs/web" };
 
 const consumers: readonly Consumer[] = [
-  { name: "react", source: plugins("react"), links: react },
-  { name: "solid", source: plugins("solid"), links: solid },
+  { name: "react", source: plugins("react", "useForm"), links: react },
+  { name: "solid", source: plugins("solid", "createForm"), links: solid },
   { name: "react/mini", source: reactMini, links: react },
   {
     name: "react + schema + bind",

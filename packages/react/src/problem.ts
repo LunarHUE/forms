@@ -21,7 +21,7 @@ export function problem(code: Code): string {
   let text: string = code;
   if (typeof process !== "undefined" && process.env.NODE_ENV !== "production") {
     const sentences: Record<Code, string> = {
-      "form:definition": "useForm takes a definition from forms.define.",
+      "form:definition": "useForm takes a definition from define or forms.define.",
       "context:form": "no form.Form is mounted above this component. Render it inside form.Form, or pass the form down as a prop.",
       "context:forms":
         "no form.Form of these forms is mounted above this component. Forms of other createForms calls don't count. Render it inside the form.Form of a form made from one of their definitions.",

@@ -46,7 +46,14 @@
   },
   "size-limit": [
     {
+      "name": "0.2 and 0.3 together",
       "path": "dist/esm/index.js",
+      "import": "*",
+      "limit": "13.5 kB"
+    },
+    {
+      "name": "dist/esm/index.js",
+      "path": "../../scripts/fixtures/legacy/vue.js",
       "import": "*",
       "limit": "11 kB"
     }
