@@ -1,6 +1,7 @@
 import { type NamedAnyFieldHandle, type AnyFormStore, type Plugin, trackElements } from "@lunarhue/forms-core";
 import { definePlugin } from "@lunarhue/forms-core/plugins";
 import { type FormEntry, type Hook, hookKey, logCap, ring } from "./hook.js";
+import { elements, hookNow, keys, nextId, page } from "./page.js";
 
 /** What `devtools()` takes. */
 export interface DevtoolsOptions {
@@ -15,14 +16,6 @@ export interface DevtoolsOptions {
   readonly onDisable?: () => void;
 }
 
-/** `globalThis`, with the hook's slot typed. */
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-const page = globalThis as { [hookKey]?: Hook };
-
-// What the element listener saw, kept from the first `devtools()` call on,
-// before the hook exists.
-const elements = new WeakMap<object, Set<Element>>();
-const keys = new WeakMap<Element, object>();
 /** The adapter of each store, from its first element event. */
 const adapters = new WeakMap<object, string>();
 /** The registered entry of each store. */
@@ -30,8 +23,9 @@ const entries = new WeakMap<object, FormEntry>();
 
 /** The panel module, imported the first time a hook turns on. */
 let panel: Promise<typeof import("./panel.js")> | undefined;
-/** The last form id handed out. */
-let count = 0;
+
+/** Gives the page's hook the panel. */
+const loadPanel = () => (panel ??= import("./panel.js"));
 
 /** The `trackElements` listener. It keeps both directions of the element map and each store's adapter. */
 function listen(element: object, key: object, added: boolean, adapter: string): void {
@@ -54,58 +48,6 @@ function listen(element: object, key: object, added: boolean, adapter: string): 
   adapters.set(store, adapter);
   const entry = entries.get(store);
   if (entry) entry.adapter ??= adapter;
-}
-
-function createHook(): Hook {
-  const listeners = new Set<() => void>();
-  // The ids seen by the last `sync`, so it can tell listeners a form came or
-  // went. Registering calls `sync`, so the hook needs no other entry point,
-  // and a second copy of this package on the page still notifies.
-  let seen: number[] = [];
-  let unmount: (() => void) | undefined;
-  const hook: Hook = {
-    version: 1,
-    forms: new Map(),
-    on: false,
-    sync() {
-      let on = false;
-      // Every entry is read, not just up to the first true one.
-      for (const entry of hook.forms.values()) if (entry.enabled()) on = true;
-      const ids = [...hook.forms.keys()];
-      const changed = ids.length !== seen.length || ids.some((id, index) => id !== seen[index]);
-      seen = ids;
-      if (on !== hook.on) {
-        hook.on = on;
-        if (on) {
-          panel ??= import("./panel.js");
-          void panel.then((module) => {
-            if (hook.on && !unmount) unmount = module.mount(hook);
-          });
-        } else {
-          unmount?.();
-          unmount = undefined;
-          for (const entry of hook.forms.values()) {
-            entry.writes.clear();
-            entry.lastWrite.clear();
-            entry.submissions.clear();
-          }
-        }
-      } else if (!changed) return;
-      for (const listener of listeners) listener();
-    },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    elementsOf: (key) => [...(elements.get(key) ?? [])].filter((element) => element.isConnected),
-    keyOf: (element) => keys.get(element),
-  };
-  return hook;
-}
-
-/** The page's hook, made on first use. */
-function hookNow(): Hook {
-  return (page[hookKey] ??= createHook());
 }
 
 /**
@@ -142,10 +84,10 @@ export function devtools(options: DevtoolsOptions = {}): Plugin<undefined, "devt
         when: "sync",
         onActive() {
           const active = hookNow();
+          active.loadPanel ??= loadPanel;
           hook = active;
           entry.adapter = adapters.get(store);
-          while (active.forms.has(++count));
-          const id = count;
+          const id = nextId(active);
           active.forms.set(id, entry);
           entries.set(store, entry);
           active.sync();
