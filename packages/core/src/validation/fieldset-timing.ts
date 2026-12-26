@@ -1,5 +1,6 @@
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
 import { own } from "../internal/equality.js";
+import type { CheckMark } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
 import type { ValidateTiming } from "../validator.js";
 import type { FieldRecord } from "./check.js";
@@ -93,7 +94,7 @@ export function createFieldsetTiming<T extends Fieldset>(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const input = form.get().values as FieldsetInput<T>;
     const result = validateFieldset<T, readonly Key[]>(fieldset, input, { keys });
-    const mark = result instanceof Promise ? {} : undefined;
+    const mark: CheckMark | undefined = result instanceof Promise ? {} : undefined;
     // Supersedes the earlier checks. A synchronous one only copies the record if there may be any.
     if (mark || keys.some((key) => checked.current?.get(key))) markChecked(form, keys, mark);
 
@@ -106,14 +107,16 @@ export function createFieldsetTiming<T extends Fieldset>(
         const settledKeys: Key[] = [];
         let current = true;
         for (const key of keys) {
-          if (!checked.current?.has(key) || checked.current.get(key) !== mark) {
+          const latest = checked.current?.get(key);
+          // A submit that hasn't written yet may still throw, so the check it found pending goes on.
+          if (!checked.current?.has(key) || (latest !== mark && latest?.older !== mark)) {
             current = false;
             continue;
           }
           const outdated = stale.includes(key);
           if (outdated) current = false;
           else if (settled.status === "failed") continue;
-          else settledKeys.push(key);
+          else if (latest === mark) settledKeys.push(key);
           const issues = outdated ? [] : found.filter(({ path }) => path[0] === key);
           setIssues<Record<string, unknown>>(form, key, issues.map(toError));
         }

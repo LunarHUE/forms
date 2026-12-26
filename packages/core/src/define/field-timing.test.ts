@@ -26,16 +26,16 @@ const settle = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
 
-/** A schema whose runs the test settles by hand, in any order. An empty value is refused. */
+/** A schema whose runs the test settles by hand, in any order. An empty value is refused, unless `settle` gets another. */
 function deferred() {
-  const runs: { readonly value: unknown; settle(): void; reject(cause: unknown): void }[] = [];
+  const runs: { readonly value: unknown; settle(answer?: string): void; reject(cause: unknown): void }[] = [];
   const schema: StandardSchemaV1<string, string> = {
     "~standard": {
       version: 1,
       vendor: "test",
       validate: (value) =>
         new Promise((resolve, reject) => {
-          runs.push({ value, reject, settle: () => { resolve(value === "" ? { issues: [error("Empty")] } : { value: `${String(value)}!` }); } });
+          runs.push({ value, reject, settle: (answer = value) => { resolve(answer === "" ? { issues: [error("Empty")] } : { value: `${String(answer)}!` }); } });
         }),
     },
   };
@@ -183,6 +183,19 @@ function mountAsync(options?: FieldsetTimingOptions) {
   return { ...mounted, ...checks, onSubmit };
 }
 
+/** `name` was refused and then corrected. That check is run 2, and a submit's are 3 and 4. */
+async function corrected(options?: FieldsetTimingOptions) {
+  const mounted = mountAsync(options);
+  const { form, run } = mounted;
+  const refused = form.submit();
+  run(0).settle();
+  run(1).settle();
+  await refused;
+  form.field("name").setValue("Ada");
+  expect(form.get().issues).toHaveProperty("name");
+  return { ...mounted, submitted: form.submit(), names: () => form.field("name").get().errors.map(({ message }) => message) };
+}
+
 describe("asynchronous checks", () => {
   it("cancels a scoped validate when its field is edited", async () => {
     const { form, run } = mountAsync();
@@ -225,6 +238,147 @@ describe("asynchronous checks", () => {
     run(0).settle();
     await settle();
     expect(form.get()).toBe(before);
+  });
+
+  describe("pending when a submit starts that then throws", () => {
+    const offline = new Error("offline");
+
+    it("clears the corrected field when the submit settles first", async () => {
+      const { form, run, submitted, names } = await corrected();
+      run(3).reject(offline);
+      run(4).settle();
+      expect(await submitted).toMatchObject({ status: "failed", error: offline });
+      expect(names()).toEqual(["Empty"]);
+      run(2).settle();
+      await settle();
+      expect(form.get().issues).toEqual({ other: [at("Empty", "other")] });
+    });
+
+    it("clears the corrected field when the edit's check settles first", async () => {
+      const { form, run, submitted } = await corrected();
+      run(2).settle();
+      await settle();
+      expect(form.get().issues).toEqual({ other: [at("Empty", "other")] });
+      run(3).reject(offline);
+      run(4).settle();
+      expect(await submitted).toMatchObject({ status: "failed", error: offline });
+      expect(form.get().issues).toEqual({ other: [at("Empty", "other")] });
+    });
+
+    it("goes on through a second submit that throws too", async () => {
+      const { form, run, submitted, names } = await corrected();
+      run(3).reject(offline);
+      run(4).settle();
+      await submitted;
+      const again = form.submit();
+      run(5).reject(offline);
+      run(6).settle();
+      expect(await again).toMatchObject({ status: "failed" });
+      run(2).settle();
+      await settle();
+      expect(names()).toEqual([]);
+    });
+
+    it("is dropped once a later submit has written", async () => {
+      const { form, run, submitted } = await corrected();
+      run(3).reject(offline);
+      run(4).settle();
+      await submitted;
+      const again = form.submit();
+      run(5).settle();
+      run(6).settle();
+      expect(await again).toMatchObject({ status: "invalid" });
+      const before = form.get();
+      run(2).reject(offline);
+      await settle();
+      expect(form.get()).toBe(before);
+    });
+
+    it.each(["passes", "throws"])("leaves the last word to a submit that doesn't throw when it %s", async (how) => {
+      const { form, run } = mountAsync();
+      form.field("name").handleBlur();
+      const submitted = form.submit();
+      if (how === "passes") run(0).settle("taken since");
+      else run(0).reject(offline);
+      await settle();
+      expect(form.get().issues).toEqual({});
+      run(1).settle();
+      run(2).settle();
+      expect(await submitted).toMatchObject({ status: "invalid" });
+      expect(form.get().issues).toEqual({ name: [at("Empty", "name")], other: [at("Empty", "other")] });
+    });
+
+    it("reports what it threw itself", async () => {
+      const onFailure = vi.fn<(failures: readonly FieldsetFailure[]) => void>();
+      const { run, submitted, names } = await corrected({ onFailure });
+      run(3).reject(offline);
+      run(4).settle();
+      await submitted;
+      expect(onFailure).not.toHaveBeenCalled();
+      run(2).reject(offline);
+      await settle();
+      expect(onFailure.mock.calls).toEqual([[[{ path: ["name"], cause: offline }]]]);
+      expect(names()).toEqual(["Empty"]);
+    });
+
+    it.each(["before", "after"])("gives way to an edit made %s the submit throws", async (when) => {
+      const { form, run, submitted, names } = await corrected();
+      if (when === "before") form.field("name").setValue("");
+      run(3).reject(offline);
+      run(4).settle();
+      await submitted;
+      if (when === "after") form.field("name").setValue("");
+      run(2).settle();
+      await settle();
+      expect(names()).toEqual(["Empty"]);
+      form.field("name").setValue("Grace");
+      run(6).settle();
+      await settle();
+      expect(names()).toEqual([]);
+      run(5).settle();
+      await settle();
+      expect(names()).toEqual([]);
+    });
+
+    it.each(["before", "after"])("comes back when an edit made %s the submit throws is rolled back", async (when) => {
+      const { form, run, submitted, names } = await corrected();
+      const rollBack = () => {
+        expect(() => form.run(() => {
+          form.field("name").setValue("");
+          undo();
+        })).toThrow("undo");
+      };
+      if (when === "before") rollBack();
+      run(3).reject(offline);
+      run(4).settle();
+      await submitted;
+      if (when === "after") rollBack();
+      run(5).settle();
+      await settle();
+      expect(names()).toEqual(["Empty"]);
+      run(2).settle();
+      await settle();
+      expect(names()).toEqual([]);
+    });
+
+    it.each(["reset", "dispose"] as const)("is dropped on %s, before and after the submit throws", async (end) => {
+      for (const thrown of [false, true]) {
+        const { form, dispose, run, submitted } = await corrected();
+        if (thrown) {
+          run(3).reject(offline);
+          run(4).settle();
+          await submitted;
+        }
+        if (end === "reset") {
+          form.reset();
+          form.field("name").setErrors([error("Taken")]);
+        } else dispose();
+        const before = form.get();
+        for (const index of [2, 3, 4]) run(index).settle();
+        await settle();
+        expect(form.get()).toBe(before);
+      }
+    });
   });
 
   it("brings back the submit's check when an edit rolls back", async () => {
