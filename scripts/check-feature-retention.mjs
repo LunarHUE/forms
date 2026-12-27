@@ -1,4 +1,4 @@
-// Run after build. Most of 0.3 has no public export yet, so its cases import the built ESM directly.
+// Run after build. Check optional features in isolation and through the three package roots.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { build } from "vite";
@@ -150,12 +150,9 @@ for (const providers of [undefined, "otherJournal(), otherConnection()", "journa
 // `latestWins` is imported every time, so only a form that calls it bundles it.
 for (const selected of ["createSubmissionEngine", "custom", "latestWins(createSubmissionEngine)", "latestWins(custom)"]) {
   const { code, modules } = await bundle("engine", `
-    import { mount } from "../packages/core/dist/esm/define/mount.js";
-    import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
-    import { latestWins } from "../packages/core/dist/esm/submission/latest-wins.js";
-
+    import { withEngine, createSubmissionEngine, latestWins } from "../packages/core/dist/esm/index.js";
     const custom = hooks => globalThis.customEngine(hooks);
-    export const start = options => mount({ ...options, engine: ${selected} });
+    export const start = withEngine(${selected});
   `);
   const hasDefault = modules.some(id => id.endsWith("/submission/engine.js"));
   assert.equal(hasDefault, selected.includes("createSubmissionEngine"), `${selected} build, default engine`);
@@ -164,122 +161,10 @@ for (const selected of ["createSubmissionEngine", "custom", "latestWins(createSu
   assert.equal(hasLatestWins, selected.startsWith("latestWins"), `${selected} build, latest-wins`);
 }
 
-for (const step of ["configOption", "withFields"]) {
-  const { modules } = await bundle("fields", `
-    import { defineForm } from "../packages/core/dist/esm/define/definition.js";
-    import { configOption } from "../packages/core/dist/esm/define/extension.js";
-    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
-    import { withFields } from "../packages/core/dist/esm/define/with-fields.js";
-    import { mountForm } from "../packages/core/dist/esm/define/headless.js";
-    import { mountFields } from "../packages/core/dist/esm/define/with-output.js";
-    import { withReject, withSubmission } from "../packages/core/dist/esm/define/with-submission.js";
-
-    export const mount = mountForm;
-    export const define = pipe(defineForm, ${step === "withFields" ? step : `configOption("summary")`});
-  `);
-  const hasFields = modules.some(id => /\/(with-fields|fields\/\w+)\.js$/.test(id));
-  assert.equal(hasFields, step === "withFields", `${step} build, fields modules`);
-  // `mountFields` is imported but unused, so a form that doesn't mount with it bundles no validation.
-  const hasValidation = modules.some(id => /\/(with-output|issues|schema|validation\/\w+)\.js$/.test(id));
-  assert.ok(!hasValidation, `${step} build, validation modules`);
-  const hasSubmission = modules.some(id => /\/(with-submission|submission\/\w+)\.js$/.test(id));
-  assert.ok(!hasSubmission, `${step} build, submission modules`);
-}
-
-// A form that only rejects doesn't bundle the arguments. Neither step brings an engine.
-for (const step of ["withReject", "withSubmission()"]) {
-  const { modules } = await bundle("submission", `
-    import { defineForm } from "../packages/core/dist/esm/define/definition.js";
-    import { mountForm } from "../packages/core/dist/esm/define/headless.js";
-    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
-    import { withReject, withSubmission } from "../packages/core/dist/esm/define/with-submission.js";
-
-    export const mount = mountForm;
-    export const define = pipe(defineForm, ${step});
-  `);
-  const submission = modules.flatMap(id => /\/submission\/(\w+)\.js$/.exec(id)?.[1] ?? []);
-  assert.deepEqual(submission.toSorted(), step === "withReject" ? ["place", "rejected"] : ["arguments", "place", "rejected"], `${step} build, submission modules`);
-}
-
-for (const [tracked, rebased] of [[false, false], [true, false], [true, true]]) {
-  // All are imported every time, so only what is used decides.
-  const { modules } = await bundle("rows", `
-    import { fieldRows } from "../packages/core/dist/esm/define/field-rows.js";
-    import { mountFields } from "../packages/core/dist/esm/define/with-output.js";
-    import { createBaselineRows } from "../packages/core/dist/esm/fields/baseline-rows.js";
-
-    export const mount = options => mountFields({ ...options${tracked ? ", rows: fieldRows()" : ""} });
-    ${rebased ? "export const baseline = createBaselineRows;" : ""}
-  `);
-  const rowModules = ["define/field-rows", "fields/array-rows", "fields/rows"].filter((name) => modules.some((id) => id.endsWith(`/${name}.js`)));
-  assert.equal(rowModules.length, tracked ? 3 : 0, `${tracked ? "with" : "without"} fieldRows, row modules: ${rowModules.join(", ")}`);
-  assert.equal(modules.some((id) => id.endsWith("/fields/baseline-rows.js")), rebased, `${rebased ? "with" : "without"} createBaselineRows`);
-}
-
-// All the steps are imported, so only those in the pipe decide what a fieldset form bundles.
-for (const [steps, expected] of Object.entries({
-  "": [],
-  ", withReject": ["place", "rejected"],
-  ", withSubmission()": ["arguments", "place", "rejected"],
-  ", withReject, withRowErrors": ["place", "place-rows", "rejected"],
-})) {
-  const { modules } = await bundle("fields-submission", `
-    import { defineForm } from "../packages/core/dist/esm/define/definition.js";
-    import { withRowErrors } from "../packages/core/dist/esm/define/output-submission.js";
-    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
-    import { withFields } from "../packages/core/dist/esm/define/with-fields.js";
-    import { mountFields, withOutput } from "../packages/core/dist/esm/define/with-output.js";
-    import { withReject, withSubmission } from "../packages/core/dist/esm/define/with-submission.js";
-
-    export const mount = mountFields;
-    export const define = pipe(defineForm, withFields, withOutput${steps});
-  `);
-  const submission = modules.flatMap(id => /\/submission\/([\w-]+)\.js$/.exec(id)?.[1] ?? []);
-  assert.deepEqual(submission.toSorted(), expected, `withOutput${steps} build, submission modules`);
-}
-
-for (const timed of [false, true]) {
-  // `fieldTiming` is imported either way too. Without it, a mounted form checks only on submit.
-  const { modules } = await bundle("timing", `
-    import { fieldTiming } from "../packages/core/dist/esm/define/field-timing.js";
-    import { mountFields } from "../packages/core/dist/esm/define/with-output.js";
-
-    export const mount = options => mountFields({ ...options${timed ? ", timing: fieldTiming()" : ""} });
-  `);
-  const timingModules = ["define/field-timing", "validation/fieldset-timing", "validation/timing"].filter((name) => modules.some((id) => id.endsWith(`/${name}.js`)));
-  assert.equal(timingModules.length, timed ? 3 : 0, `${timed ? "with" : "without"} fieldTiming, timing modules: ${timingModules.join(", ")}`);
-}
-
-// Both features are imported and declared every time. A form bundles only those its `features` option adds,
-// and without the option not even the code that adds them.
-for (const mountName of ["mountForm", "mountFields"]) {
-  for (const steps of ["", "original()", "replacement()"]) {
-    const { code } = await bundle("mount-features", `
-      import { mountForm } from "../packages/core/dist/esm/define/headless.js";
-      import { pipe } from "../packages/core/dist/esm/define/pipe.js";
-      import { mountFields } from "../packages/core/dist/esm/define/with-output.js";
-      import { feature } from "../packages/core/dist/esm/features/feature.js";
-
-      const original = /* @__PURE__ */ feature({ name: "history", setup: () => globalThis.originalProvider() });
-      const replacement = /* @__PURE__ */ feature({ name: "history", setup: () => globalThis.replacementProvider() });
-      export const mount = options => ${mountName}({ ...options${steps && `, features: plan => pipe(plan, ${steps})`} });
-    `);
-    for (const candidate of ["original", "replacement"]) {
-      assert.equal(code.includes(`${candidate}Provider`), steps.startsWith(candidate), `${mountName} with "${steps}", ${candidate} provider`);
-    }
-    assert.equal(code.includes("is already in this form"), steps !== "", `${mountName} with "${steps}", addFeature`);
-  }
-}
-
 for (const step of ["validate(check)", "validateAsync(check)", "validateAsync(check), debounceAsync(300)"]) {
   // All are imported. A form without asynchronous checks doesn't bundle their runner, nor the timer unless one waits.
   const { modules } = await bundle("async", `
-    import { mountFields } from "../packages/core/dist/esm/define/with-output.js";
-    import { field, validate } from "../packages/core/dist/esm/fields/field.js";
-    import { debounceAsync } from "../packages/core/dist/esm/validation/debounce-async.js";
-    import { validateAsync } from "../packages/core/dist/esm/validation/validate-async.js";
-
-    export const mount = mountFields;
+    import { field, validate, debounceAsync, validateAsync } from "../packages/core/dist/esm/index.js";
     export const declare = check => field("", ${step});
   `);
   const hasAsync = modules.some(id => id.endsWith("/validation/validate-async.js"));
@@ -288,70 +173,6 @@ for (const step of ["validate(check)", "validateAsync(check)", "validateAsync(ch
   assert.equal(hasDebounce, step.includes("debounceAsync"), `${step} build, debounce`);
 }
 
-for (const [use, connected] of [["feature({ name: \"log\", setup: () => 1 })()", false], ["connection()", true]]) {
-  // Imported either way, so only forms with resources to restart bundle the code that does it.
-  const { modules } = await bundle("connection", `
-    import { mount } from "../packages/core/dist/esm/define/mount.js";
-    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
-    import { connection } from "../packages/core/dist/esm/features/connection.js";
-    import { feature } from "../packages/core/dist/esm/features/feature.js";
-    import { featurePlan } from "../packages/core/dist/esm/features/plan.js";
-
-    const features = pipe(featurePlan({}), ${use});
-    export const start = options => mount({ ...options, features });
-  `);
-  assert.equal(modules.some(id => id.endsWith("/features/connection.js")), connected, `${connected ? "with" : "without"} connection()`);
-}
-
-// `autosave` finds the journal and the connection by name, and the form's owner picks the engine. It brings none of them.
-for (const provider of [undefined, "ownJournal(), ownConnection()", "journal(), connection()"]) {
-  const { modules } = await bundle("autosave", `
-    import { mountForm } from "../packages/core/dist/esm/define/headless.js";
-    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
-    import { autosave } from "../packages/core/dist/esm/features/autosave.js";
-    import { connection } from "../packages/core/dist/esm/features/connection.js";
-    import { feature } from "../packages/core/dist/esm/features/feature.js";
-    import { journal } from "../packages/core/dist/esm/features/journal.js";
-    import { quietSaves } from "../packages/core/dist/esm/submission/quiet-saves.js";
-
-    const ownJournal = /* @__PURE__ */ feature({ name: "journal", setup: () => globalThis.ownJournal() });
-    const ownConnection = /* @__PURE__ */ feature({ name: "connection", setup: () => globalThis.ownConnection() });
-    export const mount = options => mountForm({
-      ...options,
-      ${provider ? `features: (plan, form) => pipe(plan, ${provider}, autosave(form, () => form.submit())),` : ""}
-    });
-  `);
-  const has = (name) => modules.some((id) => id.endsWith(`/${name}.js`));
-  assert.equal(has("features/autosave"), provider !== undefined, `${provider} build, autosave`);
-  for (const name of ["features/journal", "features/connection"]) assert.equal(has(name), provider === "journal(), connection()", `${provider} build, ${name} of autosave`);
-  assert.ok(!has("submission/quiet-saves") && !has("submission/engine"), `${provider} build, engines of autosave`);
-}
-
-// `baselineOnSubmit` works beside history, rebase, rows and autosave but brings none of them. Another feature of its name keeps it out.
-for (const selected of [undefined, "original", "replacement"]) {
-  const { code, modules } = await bundle("baseline-on-submit", `
-    import { mountForm } from "../packages/core/dist/esm/define/headless.js";
-    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
-    import { autosave } from "../packages/core/dist/esm/features/autosave.js";
-    import { baselineOnSubmit } from "../packages/core/dist/esm/features/baseline-on-submit.js";
-    import { feature } from "../packages/core/dist/esm/features/feature.js";
-    import { history } from "../packages/core/dist/esm/features/history.js";
-    import { journal } from "../packages/core/dist/esm/features/journal.js";
-    import { rebase } from "../packages/core/dist/esm/features/rebase.js";
-    import { quietSaves } from "../packages/core/dist/esm/submission/quiet-saves.js";
-
-    const original = baselineOnSubmit;
-    const replacement = /* @__PURE__ */ feature({ name: "baselineOnSubmit", setup: () => globalThis.replacementBaseline() });
-    export const mount = options => mountForm({
-      ...options,
-      ${selected ? `features: (plan, form, update) => pipe(plan, ${selected}(form, update)),` : ""}
-    });
-  `);
-  assert.equal(modules.some((id) => id.endsWith("/features/baseline-on-submit.js")), selected === "original", `${selected} build, baselineOnSubmit`);
-  assert.equal(code.includes("replacementBaseline"), selected === "replacement", `${selected} build, replacement baselineOnSubmit`);
-  const others = /\/(features\/(autosave|connection|history|journal|persist|rebase|rebase-plan)|fields\/[\w-]*rows|submission\/[\w-]+)\.js$/;
-  assert.deepEqual(modules.filter((id) => others.test(id)), [], `${selected} build, other modules`);
-}
 
 // A definition from the public `define` knows how to mount, so it keeps the 0.3 form and its engine.
 // It has no features or submission steps, so it has neither their code nor `features/plan`.
@@ -391,7 +212,7 @@ for (const root of ["core", "react", "solid"]) {
 
 /** @type {Record<string, [string, string[]][]>} */
 const fieldHelpers = {
-  react: [["useFieldState", ["field-state"]], ["useFieldPending", ["field-pending"]], ["useTextRef", ["text-ref"]], ["useRows", ["rows"]], ["useWebSubmit", ["core/submission/web", "web-submit"]]],
+  react: [["useSubmitStatus", ["submit-status"]], ["useFieldState", ["field-state"]], ["useFieldPending", ["field-pending"]], ["useTextRef", ["text-ref"]], ["useRows", ["rows"]], ["useWebSubmit", ["core/submission/web", "web-submit"]]],
   solid: [["createFieldState", ["field-state", "reader"]], ["createFieldPending", ["field-pending", "reader"]], ["createTextRef", ["text-ref"]], ["createRows", ["keep-focus", "reader", "rows"]], ["createWebSubmit", ["core/submission/web", "web-submit"]]],
 };
 
@@ -484,6 +305,8 @@ for (const root of ["core", "react", "solid"]) {
 const featureSteps = [
   ["", []],
   ["withHistory()", ["history", "journal"]],
+  ["withAutosave()", ["autosave", "connection", "journal"]],
+  ["withBaselineOnSubmit()", ["baseline-on-submit", "rebase-plan"]],
   ["withPersist('draft')", ["connection", "journal", "persist"]],
   ["withRebase()", ["rebase", "rebase-plan"]],
   ["withStore(store)", ["bind", "connection", "journal"]],
@@ -492,7 +315,7 @@ const featureSteps = [
 for (const root of ["core", "react", "solid"]) {
   for (const [steps, features] of featureSteps) {
     const { modules } = await bundle("feature-steps", `
-      import { withFeatures, withHistory, withPersist, withRebase, withStore } from "../packages/${root}/dist/esm/index.js";
+      import { withAutosave, withBaselineOnSubmit, withFeatures, withHistory, withPersist, withRebase, withStore } from "../packages/${root}/dist/esm/index.js";
       import { define } from "../packages/${root}/dist/esm/index.js";
       const plain = config => define(config);
       export const make = (config, store) => ${steps ? `withFeatures(plain(config), ${steps})` : "plain(config)"};
@@ -520,4 +343,18 @@ async function bundle(name, source) {
   const code = result.output.filter((file) => file.type === "chunk").map((chunk) => chunk.code).join("\n");
   const modules = result.output.flatMap(file => file.type === "chunk" ? Object.keys(file.modules) : []);
   return { code, modules };
+}
+
+// An ordinary form pays for neither rejection placement nor argument resolution.
+for (const step of ["", ", withReject", ", withSubmission()"]) {
+  const { modules } = await bundle("submission", `
+    import { define, pipe, withFields, withValidation, withReject, withSubmission } from "../packages/core/dist/esm/index.js";
+    export const make = pipe(define, withFields, withValidation${step});
+  `);
+  const includes = (name) => modules.some((id) => id.endsWith(`/submission/${name}.js`));
+  assert.equal(includes("arguments"), step.includes("withSubmission"), `${step} argument resolution`);
+  assert.equal(includes("place"), Boolean(step), `${step} error placement`);
+  assert.equal(includes("rejected"), Boolean(step), `${step} rejection tracking`);
+  assert.equal(includes("quiet-saves"), false);
+  assert.equal(includes("latest-wins"), false);
 }

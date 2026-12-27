@@ -53,23 +53,30 @@ const defineTeam = (entry: string): string => `
   for (const name of Object.keys(core)) assert.equal(forms[name], core[name], name + " isn't core's");
   const required = forms.validate((value) => (value ? undefined : { message: "Required" }));
   const defineTeam = forms.pipe(
-    forms.define, forms.withFields, forms.withRows, forms.withTimedValidation(forms.fieldTiming()),
+    forms.define, forms.withFields, forms.withRows, forms.withTimedValidation(forms.fieldTiming()), forms.withSubmission(),
   );
   const Team = forms.withFeatures(
     defineTeam({
       fields: { name: forms.field("", required), members: forms.each({ email: forms.field("") }) },
       defaultValues: { name: "Ada", members: [{ email: "ada@example.com" }] },
-      onSubmit: async (values) => values.name + " " + values.members.length,
+      submitDefaults: { action: "draft" },
+      onSubmit: async (values, { intent }) => values.name + " " + values.members.length + " " + intent.action,
     }),
     forms.withHistory(),
   );
-  let form;
+  let form, web;
   async function submitTeam() {
     form.field("name").setValue("");
     assert.equal((await form.submit()).status, "invalid");
     form.field("name").setValue("Grace");
     const settled = await form.submit();
-    assert.deepEqual([settled.status, settled.result], ["succeeded", "Grace 1"]);
+    assert.deepEqual([settled.status, settled.result], ["succeeded", "Grace 1 draft"]);
+    const button = {};
+    web.submitProps({ action: "publish" }).ref(button);
+    const target = {};
+    web.formProps.onSubmit({ target, currentTarget: target, submitter: button, preventDefault() {} });
+    // The default engine joins the attempt that the button started.
+    assert.equal((await form.submit()).result, "Grace 1 publish");
   }
 `;
 
@@ -84,7 +91,7 @@ const renderReact = (major: number, condition?: string): string => `
     form = forms.useForm(Team);
     const name = form.field("name");
     const members = form.rows("members");
-    const web = forms.useWebSubmit(form);
+    web = forms.useWebSubmit(form);
     const ref = forms.useTextRef(name);
     const checking = forms.useFieldPending(name);
     const { value } = forms.useFieldState(name);
@@ -127,7 +134,11 @@ const renderSolid = (entry: string, web: string): string => `
   assert.match(html, /Ada false ada@example.com/);
   // renderToString disposed its form, which refuses submits from then on.
   const { createRoot } = await load("solid-js");
-  form = createRoot(() => forms.createForm(Team));
+  form = createRoot(() => {
+    const mounted = forms.createForm(Team);
+    web = forms.createWebSubmit(mounted);
+    return mounted;
+  });
   await submitTeam();
 `;
 
