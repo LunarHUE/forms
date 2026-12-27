@@ -137,6 +137,7 @@ import {
   createSubmissionEngine,
   latestWins,
   withSubmission,
+  withRowErrors,
   withAutosave,
   withBaselineOnSubmit,
   withFeature,
@@ -223,6 +224,13 @@ export declare const publisher: { readonly submit: (intent: "draft" | "publish")
 export const usePublish = () => ${webSubmit}(publisher, { fallback: "draft" });
 export const publish = webSubmit(publisher, { fallback: "draft" });
 export interface SaveIntent { action: "draft" | "publish" }
+export const defineTeam = pipe(define, withFields, withRows, withValidation, withSubmission<SaveIntent>(), withRowErrors);
+export const teamSubmission = defineTeam({
+  fields: { members: each({ name: field("") }) },
+  onSubmit: (_, { reject, intent }) => intent.action === "publish" && reject({ "members.0.name": { message: "Taken" } })?.applied,
+});
+export const useTeamSubmission = () => ${hook}(teamSubmission).submit({ action: "publish" });
+export const useTeamErrorPath = () => ${hook}(teamSubmission).field("members").get().errors[0]?.path;
 export const defineAccount = pipe(define, withFields, withValidation, withSchema({ defaultOf: (_schema: typeof account) => ({ value: { name: "" } }) }), withSubmission<SaveIntent>());
 export const editAccount = defineAccount({ schema: account, defaultValues: { seats: "1" } });
 // @ts-expect-error A submission step must preserve the missing default for seats.

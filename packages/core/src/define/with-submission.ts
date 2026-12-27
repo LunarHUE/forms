@@ -17,10 +17,10 @@ import type {
 import { configOption, type AnyDefine, type CheckFree, type ConfigOption, type OptionError, type OptionsFor, type OptionsOf } from "./extension.js";
 import type { TimedMembers } from "./field-timing.js";
 import { connectSteps, type HeadlessForm } from "./headless.js";
-import type { OutputSubmissionDefine } from "./output-submission.js";
+import type { ContextFor, OutputSubmissionDefine } from "./output-submission.js";
 import { prepareMount } from "./with-engine.js";
 import type { FieldsConfig, FieldsOption } from "./with-fields.js";
-import type { OutputConfig } from "./with-output.js";
+import type { FieldsetError, OutputConfig } from "./with-output.js";
 import type { FormRows } from "./with-rows.js";
 import type { FormFields, FormOutput, SchemaConfig, SchemaDefine, SchemaFieldset, SchemaFormMembers } from "./with-schema.js";
 import type { OthersOf, RowsMember, ValidatedKind } from "./with-validation.js";
@@ -85,26 +85,26 @@ export interface SubmitDefaults<Args, Defaults> {
 export type DefaultsFor<Args> = (Args & SingleShape<Args>) | undefined;
 
 /** The form of a definition with a submission step. `Members` is what the other steps add to it or replace. */
-export type SubmissionForm<Input, Result, Intent, Call extends readonly unknown[], Members extends object = object> = ("field" extends keyof Members
+export type SubmissionForm<Input, Result, Intent, Call extends readonly unknown[], Members extends object = object, ErrorType extends FormError = FormError> = ("field" extends keyof Members
   ? // A timed form's handles know more.
-    Omit<HeadlessForm<Input, Awaited<Result>, FormError, Intent, Call>, "field">
-  : HeadlessForm<Input, Awaited<Result>, FormError, Intent, Call>) &
+    Omit<HeadlessForm<Input, Awaited<Result>, ErrorType, Intent, Call>, "field">
+  : HeadlessForm<Input, Awaited<Result>, ErrorType, Intent, Call>) &
   Members;
 
 /** What both kinds of definition below have. */
-interface SubmissionBase<Options extends ConfigOption, Input extends object, Output, Props, Result, Intent, Call extends readonly unknown[]>
+interface SubmissionBase<Options extends ConfigOption, Input extends object, Output, Props, Result, Intent, Call extends readonly unknown[], Nested extends boolean>
   extends Pick<Definition<Input, Output, Props, Result>, "~types"> {
   /** Returns the config for one new instance, as `Definition` does. */
-  readonly resolve: (...args: ResolveArgs<Props>) => ResolvedDefinition<Input, Output, Props, Result, SubmissionContext<Input, Props, Intent>> & {
+  readonly resolve: (...args: ResolveArgs<Props>) => ResolvedDefinition<Input, Output, Props, Result, ContextFor<Nested, Input, Props, Intent>> & {
     readonly "~submission": SubmissionWiring<Input, Intent, Call>;
   } & OptionsFor<Options, Input, Output, Props, Result>;
   /** Internal. The adapters tell by it that `~mount` has the type of the whole form. */
   readonly "~features": object;
 }
 
-type MountSubmission<Input, Result, Intent, Call extends readonly unknown[], Members extends object> = (
+type MountSubmission<Input, Result, Intent, Call extends readonly unknown[], Members extends object, Nested extends boolean> = (
   ...props: readonly unknown[]
-) => DefinitionInstance & { readonly form: SubmissionForm<Input, Result, Intent, Call, Members> };
+) => DefinitionInstance & { readonly form: SubmissionForm<Input, Result, Intent, Call, Members, Nested extends true ? FieldsetError : FormError> };
 
 /**
  * A definition whose `submit` takes `Call` and whose `onSubmit` gets `Intent`. Mount it with `useForm`,
@@ -120,10 +120,11 @@ export interface SubmissionDefinition<
   Intent,
   Call extends readonly unknown[],
   Members extends object = object,
-> extends SubmissionBase<Options, Input, Output, Props, Result, Intent, Call> {
+  Nested extends boolean = false,
+> extends SubmissionBase<Options, Input, Output, Props, Result, Intent, Call, Nested> {
   /** Internal, as in `Definition`. */
   readonly "~mount": [Input] extends [Output]
-    ? MountSubmission<Input, Result, Intent, Call, Members>
+    ? MountSubmission<Input, Result, Intent, Call, Members, Nested>
     : OptionError<"Nothing makes the values that onSubmit takes. Use withValidation.">;
 }
 
@@ -137,9 +138,10 @@ export interface ValidatedSubmissionDefinition<
   Intent,
   Call extends readonly unknown[],
   Members extends object,
-> extends SubmissionBase<Options, Input, Output, Props, Result, Intent, Call> {
+  Nested extends boolean = false,
+> extends SubmissionBase<Options, Input, Output, Props, Result, Intent, Call, Nested> {
   /** Internal, as in `Definition`. */
-  readonly "~mount": MountSubmission<Input, Result, Intent, Call, Members>;
+  readonly "~mount": MountSubmission<Input, Result, Intent, Call, Members, Nested>;
 }
 
 type ValuesConfig<Options extends ConfigOption, Input, Output, Props, Result, Args, Defaults> = DefinitionConfig<
@@ -165,13 +167,13 @@ export type SubmissionDefine<Options extends ConfigOption, Args> = <
     | ((props: Props) => ValuesConfig<Options, Input, Output, Props, Result, Args, Defaults>),
 ) => SubmissionDefinition<Options, Input, Output, Props, Result, Args, SubmitCall<Args, Defaults>>;
 
-type SubmissionFieldsConfig<Options extends ConfigOption, F extends Fieldset, Output, Props, Result, Args, Defaults> = FieldsConfig<
+type SubmissionFieldsConfig<Options extends ConfigOption, F extends Fieldset, Output, Props, Result, Args, Defaults, Nested extends boolean = false> = FieldsConfig<
   Options,
   F,
   Props,
   Result,
   Output,
-  SubmissionContext<FieldsetInput<F>, Props, Args>
+  ContextFor<Nested, FieldsetInput<F>, Props, Args>
 > &
   SubmitDefaults<Args, Defaults>;
 
@@ -189,14 +191,13 @@ export interface SubmissionFieldsDefine<Options extends ConfigOption, Args> {
   ): SubmissionDefinition<Options, Input, Output, Props, Result, Args, SubmitCall<Args, Defaults>>;
 }
 
-type FieldsContext<F extends Fieldset, Props, Args> = SubmissionContext<FieldsetInput<F>, Props, Args>;
-
 /** The same after `withRows`. */
-export interface SubmissionRowsDefine<Options extends ConfigOption, Args> {
+export interface SubmissionRowsDefine<Options extends ConfigOption, Args, Nested extends boolean = false> {
+  readonly "~rowErrors": Nested extends true ? false : SubmissionRowsDefine<Options, Args, true>;
   <F extends Fieldset, Props = undefined, Result = undefined, Defaults extends DefaultsFor<Args> = undefined>(
     config:
-      | SubmissionFieldsConfig<Options, F, FieldsetInput<F>, Props, Result, Args, Defaults>
-      | ((props: Props) => SubmissionFieldsConfig<Options, F, FieldsetInput<F>, Props, Result, Args, Defaults>),
+      | SubmissionFieldsConfig<Options, F, FieldsetInput<F>, Props, Result, Args, Defaults, Nested>
+      | ((props: Props) => SubmissionFieldsConfig<Options, F, FieldsetInput<F>, Props, Result, Args, Defaults, Nested>),
   ): SubmissionDefinition<
     Options & FieldsOption<F>,
     FieldsetInput<F>,
@@ -205,25 +206,27 @@ export interface SubmissionRowsDefine<Options extends ConfigOption, Args> {
     Result,
     Args,
     SubmitCall<Args, Defaults>,
-    { readonly rows: FormRows<F> }
+    { readonly rows: FormRows<F> },
+    Nested
   >;
 }
 
-type ValidatedConfig<Options extends ConfigOption, F extends Fieldset, Props, Result, Args, Defaults> = OutputConfig<
+type ValidatedConfig<Options extends ConfigOption, F extends Fieldset, Props, Result, Args, Defaults, Nested extends boolean> = OutputConfig<
   Options,
   F,
   Props,
   Result,
-  FieldsContext<F, Props, Args>
+  ContextFor<Nested, FieldsetInput<F>, Props, Args>
 > &
   SubmitDefaults<Args, Defaults>;
 
 /** The same after `withValidation` or `withTimedValidation`. `onSubmit` takes the output of the fields. */
-export interface SubmissionValidatedDefine<Kind extends ValidatedKind, Args> {
+export interface SubmissionValidatedDefine<Kind extends ValidatedKind, Args, Nested extends boolean = false> {
+  readonly "~rowErrors": Nested extends true ? false : SubmissionValidatedDefine<Kind, Args, true>;
   <F extends Fieldset, Props = undefined, Result = undefined, Defaults extends DefaultsFor<Args> = undefined>(
     config:
-      | ValidatedConfig<Kind["options"], F, Props, Result, Args, Defaults>
-      | ((props: Props) => ValidatedConfig<Kind["options"], F, Props, Result, Args, Defaults>),
+      | ValidatedConfig<Kind["options"], F, Props, Result, Args, Defaults, Nested>
+      | ((props: Props) => ValidatedConfig<Kind["options"], F, Props, Result, Args, Defaults, Nested>),
   ): ValidatedSubmissionDefinition<
     Kind["options"] & FieldsOption<F>,
     FieldsetInput<F>,
@@ -232,11 +235,12 @@ export interface SubmissionValidatedDefine<Kind extends ValidatedKind, Args> {
     Result,
     Args,
     SubmitCall<Args, Defaults>,
-    RowsMember<F, Kind["rows"]> & (Kind["timed"] extends true ? TimedMembers<F> : object)
+    RowsMember<F, Kind["rows"]> & (Kind["timed"] extends true ? TimedMembers<F> : object),
+    Nested
   >;
 }
 
-type SubmissionSchemaConfig<Kind extends ValidatedKind, Known, S extends StandardSchemaV1 | undefined, F, X, Props, Result, Args, Defaults, Read> = {
+type SubmissionSchemaConfig<Kind extends ValidatedKind, Known, S extends StandardSchemaV1 | undefined, F, X, Props, Result, Args, Defaults, Read, Nested extends boolean> = {
   readonly schema?: S;
   readonly fields?: F;
   readonly extraFields?: X;
@@ -249,14 +253,15 @@ type SubmissionSchemaConfig<Kind extends ValidatedKind, Known, S extends Standar
       NoInfer<FormOutput<S, F, X, Known>>,
       Props,
       Result,
-      SubmissionContext<NoInfer<FieldsetInput<FormFields<S, F, X, Known, Read>>>, Props, Args>
+      ContextFor<Nested, NoInfer<FieldsetInput<FormFields<S, F, X, Known, Read>>>, Props, Args>
     >,
     "onSubmit"
   > &
   SubmitDefaults<Args, Defaults>;
 
 /** The same after `withSchema`. */
-export interface SubmissionSchemaDefine<Kind extends ValidatedKind, Known, Args, Read> {
+export interface SubmissionSchemaDefine<Kind extends ValidatedKind, Known, Args, Read, Nested extends boolean = false> {
+  readonly "~rowErrors": Nested extends true ? false : SubmissionSchemaDefine<Kind, Known, Args, Read, true>;
   <
     S extends StandardSchemaV1 | undefined = undefined,
     F extends SchemaFieldset = {},
@@ -266,8 +271,8 @@ export interface SubmissionSchemaDefine<Kind extends ValidatedKind, Known, Args,
     Defaults extends DefaultsFor<Args> = undefined,
   >(
     config:
-      | SubmissionSchemaConfig<Kind, Known, S, F, X, Props, Result, Args, Defaults, Read>
-      | ((props: Props) => SubmissionSchemaConfig<Kind, Known, S, F, X, Props, Result, Args, Defaults, Read>),
+      | SubmissionSchemaConfig<Kind, Known, S, F, X, Props, Result, Args, Defaults, Read, Nested>
+      | ((props: Props) => SubmissionSchemaConfig<Kind, Known, S, F, X, Props, Result, Args, Defaults, Read, Nested>),
   ): ValidatedSubmissionDefinition<
     Kind["options"] & FieldsOption<FormFields<S, F, X, Known, Read>>,
     FieldsetInput<FormFields<S, F, X, Known, Read>>,
@@ -276,7 +281,8 @@ export interface SubmissionSchemaDefine<Kind extends ValidatedKind, Known, Args,
     Result,
     Args,
     SubmitCall<Args, Defaults>,
-    SchemaFormMembers<Kind, S, FormFields<S, F, X, Known, Read>, FormOutput<S, F, X, Known>>
+    SchemaFormMembers<Kind, S, FormFields<S, F, X, Known, Read>, FormOutput<S, F, X, Known>>,
+    Nested
   >;
 }
 
@@ -378,15 +384,13 @@ const addArguments = (define: unknown) =>
  * await form.submit({ action: "publish" }); // notify stays false.
  * ```
  *
- * It is the last step of a define function, so it goes after `withFields`,
- * `withRows`, the validation steps and `withSchema`. The form keeps what those
- * add, and `onSubmit` still gets their output. Features go on the definition
- * with `withFeatures`. In a config, custom options with callbacks go after
+ * It goes after `withFields`, `withRows`, the validation steps and `withSchema`.
+ * The form keeps what those add, and `onSubmit` still gets their output.
+ * Features go on the definition with `withFeatures`. In a config, custom options
+ * with callbacks go after
  * `onSubmit`, or TypeScript can't infer its result.
  *
- * `reject` takes the names of top-level fields. After `withOutput`,
- * `mountFields` makes the form, and `withRowErrors` can follow, so that
- * `reject` also takes the fields in rows and groups.
+ * Add `withRowErrors` after this step to reject fields inside rows and groups.
  */
 export function withSubmission<Args extends object = never>(
   ...missing: [Args] extends [never] ? [message: "Write the arguments' type, or use withReject."] : []

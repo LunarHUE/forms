@@ -20,7 +20,7 @@ export interface RowSubmissionContext<Input, Props, Intent> extends SubmitContex
   readonly reject: (this: void, errors?: SubmittedRowErrors<Input, FieldsetError>) => RowErrorPlacement<FieldsetError> | undefined;
 }
 
-type ContextFor<Nested extends boolean, Input, Props, Intent> = Nested extends true
+export type ContextFor<Nested extends boolean, Input, Props, Intent> = Nested extends true
   ? RowSubmissionContext<Input, Props, Intent>
   : SubmissionContext<Input, Props, Intent>;
 

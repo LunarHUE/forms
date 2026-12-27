@@ -47,6 +47,7 @@ Mount the definition with your adapter's `useForm` or `createForm`.
 | `validate`, `validateWith`, `validateAsync`, `validateRows`, `validateWhen`, `submitWhen`, `schemaField`, `debounceAsync` | Put checks and conditions on a field |
 | `withFeature`, `withFeatures`, `withHistory`, `withPersist`, `withRebase`, `withStore`, `withStoreRebase` | Add custom per-form APIs, undo, saved drafts, fresh server data and a store you own |
 | `withSubmission`, `withReject` | Add typed submit arguments and server errors, or server errors alone |
+| `withRowErrors` | After either submission step, reject nested names such as `members.0.email` using submitted indexes. Use `keyOf` to follow reordered rows. |
 | `withAutosave`, `withBaselineOnSubmit` | Save edits after a delay and mark the submitted values clean on success |
 | `webSubmit` | Connects a form to a `<form>` element and its submit buttons |
 

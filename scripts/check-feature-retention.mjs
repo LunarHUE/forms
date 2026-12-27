@@ -346,14 +346,15 @@ async function bundle(name, source) {
 }
 
 // An ordinary form pays for neither rejection placement nor argument resolution.
-for (const step of ["", ", withReject", ", withSubmission()"]) {
+for (const step of ["", ", withReject", ", withSubmission()", ", withReject, withRowErrors"]) {
   const { modules } = await bundle("submission", `
-    import { define, pipe, withFields, withValidation, withReject, withSubmission } from "../packages/core/dist/esm/index.js";
+    import { define, pipe, withFields, withValidation, withReject, withRowErrors, withSubmission } from "../packages/core/dist/esm/index.js";
     export const make = pipe(define, withFields, withValidation${step});
   `);
   const includes = (name) => modules.some((id) => id.endsWith(`/submission/${name}.js`));
   assert.equal(includes("arguments"), step.includes("withSubmission"), `${step} argument resolution`);
   assert.equal(includes("place"), Boolean(step), `${step} error placement`);
+  assert.equal(includes("place-rows"), step.includes("withRowErrors"), `${step} row error placement`);
   assert.equal(includes("rejected"), Boolean(step), `${step} rejection tracking`);
   assert.equal(includes("quiet-saves"), false);
   assert.equal(includes("latest-wins"), false);

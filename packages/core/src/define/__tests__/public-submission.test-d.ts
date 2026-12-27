@@ -15,6 +15,7 @@ import { withAutosave } from "../with-autosave.js";
 import { withBaselineOnSubmit } from "../with-baseline-on-submit.js";
 import { withFields } from "../with-fields.js";
 import { withRows } from "../with-rows.js";
+import { withRowErrors } from "../with-row-errors.js";
 import { withSchema } from "../with-schema.js";
 import { withReject, withSubmission } from "../with-submission.js";
 import { withTimedValidation, withValidation } from "../with-validation.js";
@@ -175,4 +176,24 @@ describe("the save steps", () => {
     // @ts-expect-error It is already there.
     withFeatures(plain, withBaselineOnSubmit(), withBaselineOnSubmit());
   });
+});
+
+it("requires a submission step and preserves its arguments with row errors", () => {
+  const rows = pipe(define, withFields, withRows);
+  // @ts-expect-error A form needs reject before it can reject nested fields.
+  pipe(rows, withRowErrors);
+  const nested = pipe(rows, saves, withRowErrors);
+  // @ts-expect-error Only one placement step.
+  pipe(nested, withRowErrors);
+  const team = nested({
+    fields: { members },
+    onSubmit: (_, { intent, reject }) => {
+      expectTypeOf(intent).toEqualTypeOf<SaveArguments>();
+      reject({ "members.0.name": { message: "Taken" } });
+      // @ts-expect-error Unknown top-level field.
+      reject({ "other.0.name": { message: "Taken" } });
+    },
+  });
+  expectTypeOf(team["~mount"]().form.submit).parameters.toEqualTypeOf<[SaveArguments]>();
+  expectTypeOf(team["~mount"]().form.field("members").get().errors[0]?.path).toEqualTypeOf<readonly PropertyKey[] | undefined>();
 });

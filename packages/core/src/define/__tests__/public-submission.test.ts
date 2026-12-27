@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { deferred } from "../fixtures/deferred.js";
+import type { RowErrorPlacement } from "../../submission/place-rows.js";
 import { each } from "../../fields/each.js";
 import { field, validate } from "../../fields/field.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
@@ -9,6 +11,7 @@ import { fieldTiming } from "../field-timing.js";
 import { pipe } from "../pipe.js";
 import { withFields } from "../with-fields.js";
 import { withRows } from "../with-rows.js";
+import { withRowErrors } from "../with-row-errors.js";
 import { withSchema } from "../with-schema.js";
 import { withReject, withSubmission } from "../with-submission.js";
 import { withTimedValidation, withValidation } from "../with-validation.js";
@@ -130,4 +133,78 @@ describe("withSubmission on define", () => {
     connect();
     expect(await form.submit()).toMatchObject({ status: "succeeded", result: 1 });
   });
+});
+
+describe("withRowErrors on define", () => {
+  it("follows a keyed cell before and after rejection and clears it on success", async () => {
+    const a = { id: "a", name: "Ada" };
+    let applied: RowErrorPlacement["applied"] | undefined;
+    const pending = deferred<void>();
+    const started = deferred<void>();
+    const b = { id: "b", name: "Grace" };
+    const definition = pipe(define, withFields, withRows, withValidation, saves, withRowErrors)({
+      fields: { members },
+      defaultValues: { members: [a, b] },
+      submitDefaults,
+      onSubmit: async (_, { intent, reject }) => {
+        if (intent.notify) {
+          started.resolve();
+          await pending.promise;
+          applied = reject({ "members.0.name": taken })?.applied;
+        }
+      },
+    });
+    const { form } = definition["~mount"]();
+    const rows = form.rows("members");
+    const [ada] = rows.get().rows;
+    if (!ada) throw new Error("No row.");
+    const cell = rows.field(ada, "name");
+    const submission = form.submit({ notify: true });
+    await started.promise;
+    form.field("members").setValue([b, a]);
+    pending.resolve();
+    expect((await submission).status).toBe("rejected");
+    expect(applied).toEqual([{ name: "members.0.name", path: ["members", 1, "name"] }]);
+    expect(cell.get().errors).toEqual([{ ...taken, path: ["members", 1, "name"] }]);
+    form.field("members").setValue([a, b]);
+    expect(cell.get().errors).toEqual([{ ...taken, path: ["members", 0, "name"] }]);
+    expect((await form.submit()).status).toBe("succeeded");
+    expect(cell.get().errors).toEqual([]);
+  });
+});
+
+it("keeps group errors through sibling edits and skips stale or missing rows", async () => {
+  const team = pipe(define, withFields, withValidation, withReject, withRowErrors)({
+    fields: { members, owner: { name: field(""), email: field("") } },
+    defaultValues: { members: [...start.members, { id: "b", name: "Grace" }] },
+    onSubmit: (_, { reject }) => {
+      form.field("members").setValue([{ id: "a", name: "Edited" }]);
+      expect(reject({ "members.0.name": taken, "members.1.name": taken, "owner.email": taken })?.unapplied)
+        .toMatchObject([{ reason: "changed" }, { reason: "removed" }]);
+    },
+  });
+  const { form } = withFeatures(team, withHistory())["~mount"]();
+  expect((await form.submit()).status).toBe("rejected");
+  const owner = form.field("owner");
+  owner.setValue({ name: "Ada", email: "" });
+  expect(owner.get().errors).toEqual([{ ...taken, path: ["owner", "email"] }]);
+  owner.setValue({ name: "Ada", email: "new" });
+  expect(owner.get().errors).toEqual([]);
+});
+
+it("keeps the rest of a nested path when a keyed group moves", async () => {
+  const fields = { people: each({ id: field(""), address: { city: field(""), zip: field("") } }, { keyOf: (row) => row.id }) };
+  const a = { id: "a", address: { city: "London", zip: "" } };
+  const b = { ...a, id: "b" };
+  const { form } = pipe(define, withFields, withRows, withReject, withRowErrors)({
+    fields,
+    defaultValues: { people: [a, b] },
+    onSubmit: (_, { reject }) => { reject({ "people.0.address.zip": taken }); },
+  })["~mount"]();
+  await form.submit();
+  const people = form.field("people");
+  people.setValue([b, { ...a, address: { city: "Paris", zip: "" } }]);
+  expect(people.get().errors).toEqual([{ ...taken, path: ["people", 1, "address", "zip"] }]);
+  people.setValue([b, { ...a, address: { city: "Paris", zip: "75001" } }]);
+  expect(people.get().errors).toEqual([]);
 });

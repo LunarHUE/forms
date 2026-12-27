@@ -122,7 +122,7 @@ export function placeRowErrors<F extends Fieldset, E extends PathError = PathErr
   input: NoInfer<FieldsetInput<F>> | DeepReadonly<NoInfer<FieldsetInput<F>>>,
   errors: SubmittedRowErrors<NoInfer<FieldsetInput<F>>, NoInfer<E>>,
   /** Gets each nested error put on the form, for `keepRowErrors`. */
-  nested?: WeakSet<object>,
+  nested?: { add(error: PathError): void },
 ): RowErrorPlacement<E>;
 // The signature above ties the names to the fields. In here they are the strings the server sent.
 export function placeRowErrors<E extends PathError>(
@@ -130,7 +130,7 @@ export function placeRowErrors<E extends PathError>(
   fields: Fieldset,
   input: Readonly<Record<string, unknown>>,
   errors: Readonly<Record<string, Many<E> | undefined>>,
-  nested?: WeakSet<object>,
+  nested?: { add(error: PathError): void },
 ): RowErrorPlacement<E> {
   return form.run(() => {
     const { values } = form.get();
