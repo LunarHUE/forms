@@ -13,6 +13,6 @@
       "solid-js/jsx-runtime": ["./compat/solid-1.9/node_modules/solid-js/types/jsx.d.ts"]
     }
   },
-  "include": ["src/*.ts", "src/*.test-d.tsx", "src/tests/solid1.ts"],
+  "include": ["src/*.ts", "src/__tests__/*.test-d.ts", "src/__tests__/*.test-d.tsx", "src/__tests__/solid1.ts"],
   "exclude": ["src/solid2.ts", "src/*.test.ts"]
 }

@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Choice, type FrameworkApp, pickFrameworks } from "./changed/pick.js";
+import { selectNamed } from "./changed/select.js";
 import { readWorkspace } from "./changed/workspace.js";
 import { frameworks } from "./contract/frameworks.js";
 
@@ -85,9 +86,8 @@ function choose(args: Args): Choice {
   const known = frameworks.map((framework) => framework.name);
   if (args.all) return { frameworks: known, reasons: ["Everything: --all."] };
   if (args.named.length > 0) {
-    const unknown = args.named.filter((name) => !known.includes(name));
-    if (unknown.length > 0) throw new Error(`Unknown framework ${unknown.join(", ")}. Known: ${known.join(", ")}.`);
-    return { frameworks: args.named, reasons: [`Named with --framework: ${args.named.join(", ")}.`] };
+    const named = selectNamed(args.named, frameworks).map((framework) => framework.name);
+    return { frameworks: named, reasons: [`Named with --framework: ${named.join(", ")}.`] };
   }
   const changed = changedFiles(args.base);
   const choice = pickFrameworks(changed, readWorkspace(root), frameworkApps());
@@ -108,6 +108,9 @@ const args = parseArgs(process.argv.slice(2));
 const chosen = choose(args);
 const choice = args.newest ? newestOnly(chosen) : chosen;
 for (const reason of choice.reasons) console.log(reason);
+// A change can reach no major. A run that was asked for by name, or for
+// everything, must have one.
+if (args.all || args.named.length > 0) selectNamed(choice.frameworks, frameworks);
 console.log(choice.frameworks.length === 0 ? "Nothing to run." : `Running: ${choice.frameworks.join(", ")}.`);
 if (args.dryRun || choice.frameworks.length === 0) process.exit(0);
 
@@ -121,8 +124,6 @@ const result = spawnSync(
       ...process.env,
       // Only the chosen apps are built and served.
       E2E_FRAMEWORKS: choice.frameworks.join(","),
-      // Specs import the contract, which imports the library from source.
-      NODE_OPTIONS: [process.env["NODE_OPTIONS"], "--conditions=@lunarhue/source"].filter(Boolean).join(" "),
     },
   },
 );

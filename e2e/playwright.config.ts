@@ -1,13 +1,15 @@
 import { availableParallelism } from "node:os";
 import { defineConfig, devices } from "@playwright/test";
+import { selectNamed } from "./changed/select.js";
 import { type Framework, frameworks } from "./contract/index.js";
 import type { Options } from "./specs/fixtures.js";
 
 // `run.ts` sets E2E_FRAMEWORKS to the frameworks it picked, so only their
-// apps are built and served. Without it every framework runs.
+// apps are built and served. Without it every framework runs. Set to nothing or
+// to an unknown name it is an error, not a run without tests.
 const picked = process.env["E2E_FRAMEWORKS"]?.split(",").filter((name) => name !== "");
 const selected: readonly Framework[] =
-  picked === undefined ? frameworks : frameworks.filter((framework) => picked.includes(framework.name));
+  selectNamed(picked ?? frameworks.map((framework) => framework.name), frameworks);
 
 // E2E_BROWSER runs every framework in another browser. Unset or empty, it is Chromium.
 const browsers = { chromium: "Desktop Chrome", firefox: "Desktop Firefox", webkit: "Desktop Safari" } as const;
@@ -33,7 +35,7 @@ export default defineConfig<Options>({
   // can be far more than the container may use. This counts the usable ones.
   workers: Math.max(1, Math.floor(availableParallelism() / 2)),
   forbidOnly: process.env["CI"] !== undefined,
-  reporter: [["list"], ["./skips.ts"], ...(process.env["CI"] === undefined ? [] : [["html", { open: "never" }] as const])],
+  reporter: [["list"], ...(process.env["CI"] === undefined ? [] : [["html", { open: "never" }] as const])],
   use: { trace: "retain-on-failure" },
   // One project per framework, all running the same specs.
   projects: selected.map((framework) => ({

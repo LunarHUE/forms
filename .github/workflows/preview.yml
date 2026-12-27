@@ -4,6 +4,7 @@ name: Preview
 # which comments install links on the PR. Nothing goes to npm.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches: [main]
 
@@ -21,6 +22,8 @@ jobs:
     if: >-
       github.event.repository.private == false && github.repository == 'LunarHUE/forms'
       && github.head_ref != 'changeset-release/main'
+      && github.base_ref != 'next/0.3.0'
+      && (github.head_ref != 'next/0.3.0' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -117,7 +117,7 @@ describe("replacing the whole array", () => {
     expect(members.replace(list, [a]).rows).not.toBe(list.rows);
   });
 
-  it("keeps rows by index without keys, as 0.2 does", () => {
+  it("keeps rows by index without keys", () => {
     const tags = createRows<string>();
     const list = tags.create(["x", "x"]);
     const shorter = tags.replace(list, ["y"]);

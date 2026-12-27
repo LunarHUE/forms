@@ -5,7 +5,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { define, type HeadlessForm, type StateHandle, useFieldState, useForm, useTextRef } from "./index.js";
 
-// `useTextRef` on the server's HTML of a standalone form, all through the
+// `useTextRef` on the server's HTML of a form, all through the
 // package's entry. Every page hydrates under StrictMode.
 
 interface Values {

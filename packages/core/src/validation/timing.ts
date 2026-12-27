@@ -1,14 +1,13 @@
-import type { WriteOptions } from "../handle.js";
+import type { FormResetOptions, WriteOptions } from "../handle.js";
 import { hasOwn } from "../internal/equality.js";
 import type { CheckMark, FormKey, FormState } from "../internal/form-state.js";
-import type { FormResetOptions } from "../store.js";
 import type { ValidateTiming } from "../validator.js";
 import type { FieldInputs, FieldReads, SyncFieldRecord } from "./check.js";
 import type { EditSelector } from "./dependencies.js";
 import { validateFields, type ValidateFieldsOptions } from "./run.js";
 
 export interface ValidationTimingOptions<V, S extends SyncFieldRecord> extends Pick<ValidateFieldsOptions<S>, "mapError"> {
-  /** What first checks a field, as in 0.2. Defaults to `"blur"`. After that, every edit does. */
+  /** What first checks a field. Defaults to `"blur"`. After that, every edit does. */
   readonly on?: ValidateTiming | undefined;
   /**
    * Picks what an edit checks again. Pass the result of `createEditSelector`

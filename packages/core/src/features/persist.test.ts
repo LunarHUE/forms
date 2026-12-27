@@ -8,12 +8,11 @@ import { withFields } from "../define/with-fields.js";
 import { mountFields, withOutput } from "../define/with-output.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
-import type { StorageLike } from "../plugins/persist.js";
 import { createSubmissionEngine } from "../submission/engine.js";
 import { connection } from "./connection.js";
 import { feature } from "./feature.js";
 import { journal, type JournalTransaction, type OriginJournal } from "./journal.js";
-import { persist } from "./persist.js";
+import { persist, type StorageLike } from "./persist.js";
 
 const engine = createSubmissionEngine;
 

@@ -1,5 +1,5 @@
-import type { FormError } from "../errors.js";
-import type { HandleBase, NamedFieldHandle, WriteOptions } from "../handle.js";
+import type { FormError, Many } from "../errors.js";
+import type { SetValue, WriteOptions } from "../handle.js";
 import type { DeepReadonly } from "../value.js";
 import { own } from "./equality.js";
 import { type Cell, type FormKey, type FormState, listAt, sameFieldIn, sameState } from "./form-state.js";
@@ -17,7 +17,7 @@ export interface FieldState<T, E = FormError> {
 }
 
 /** One top-level field of a form. It reads and writes the form state and holds no state of its own. */
-export interface StateHandle<T, E = FormError> extends Pick<HandleBase<T, E>, "setTouched" | "setErrors"> {
+export interface StateHandle<T, E = FormError> {
   readonly key: string;
   /** The field's current state. Inside `run` this includes the writes so far. */
   get(this: void): FieldState<T, E>;
@@ -32,10 +32,17 @@ export interface StateHandle<T, E = FormError> extends Pick<HandleBase<T, E>, "s
    */
   subscribe(this: void, listener: () => void): () => void;
   /**
-   * Writes as a 0.2 handle does. A function is an updater, and a plain object
-   * merges one level deep into an object or a missing value unless `replace` is true.
+   * Writes a new value. A function is an updater, and a plain object merges
+   * one level deep into an object or a missing value unless `replace` is true.
    */
-  readonly setValue: NamedFieldHandle<T, E>["setValue"];
+  readonly setValue: SetValue<T>;
+  /** Marks the field touched, or not with false. It runs no check. */
+  setTouched(touched?: boolean): void;
+  /**
+   * Replaces the field's user errors. They come after validation issues in
+   * `errors`, don't block submit, and clear on the next user edit.
+   */
+  setErrors(errors: Many<E>): void;
 }
 
 /** Returns the handle of the field at `key`, the same one on every call. */

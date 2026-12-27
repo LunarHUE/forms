@@ -9,7 +9,7 @@ import type { UserConfig } from "tsdown";
 
 const shared: UserConfig = {
   // Tests, benchmarks and their fixtures under src/bench and src/**/fixtures never ship.
-  entry: ["src/**/*.ts", "!src/**/*.test.ts", "!src/**/*.test-d.ts", "!src/**/*.bench.ts", "!src/bench/**", "!src/**/fixtures/**"],
+  entry: ["src/**/*.ts", "!src/**/*.test.ts", "!src/**/*.test-d.ts", "!src/**/*.bench.ts", "!src/bench/**", "!src/**/fixtures/**", "!src/**/__tests__/**"],
   root: "src",
   unbundle: true,
   target: "es2020",
@@ -49,19 +49,13 @@ export function libraryBuild(): UserConfig[] {
   ];
 }
 
-// Declarations for a package whose users don't install core: the adapters,
-// schema, bind and devtools. tsc writes them to dist/types first, then this bundles
-// each entry's and inlines @lunarhue/forms-core, so the package's types are
-// its own. A consumer under a strict install (pnpm, Bun isolated) can't
-// resolve core, and declarations tsc writes for that consumer's code must
-// name only the packages it installed. The entries share one chunk of core's
-// types, so a type from `.` and the same type from `./plugins` are one type.
-// No entry exports that chunk, so each entry must export every core type its
-// functions return, or the consumer's emit fails with TS2883.
+// Inline core in the adapter declarations so strict installs can resolve
+// inferred types without a direct dependency on core. Each entry must
+// export every core type its functions return, or emit fails with TS2883.
 export function typesBuild(entries: readonly string[]): UserConfig[] {
   const types: UserConfig = {
     entry: Object.fromEntries(entries.map((name) => [name, `dist/types/${name}.d.ts`])),
-    // Without the @lunarhue/source condition, so core resolves to its built declarations.
+    // Resolve core from its built declarations without the source condition.
     tsconfig: "tsconfig.build.json",
     // The input is declarations already, so oxc only parses them.
     dts: { dtsOnly: true, generator: "oxc" },

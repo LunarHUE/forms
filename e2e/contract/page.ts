@@ -53,8 +53,6 @@ export const statusFor = (path: string): number =>
 export const testIds = {
   /** The state probe, filled once the page is live. */
   probe: "probe",
-  /** A render counter. A field's counter id is the field's dotted name. */
-  renders: (id: string): string => `renders-${id}`,
 };
 
 /** The heading of the index page. */

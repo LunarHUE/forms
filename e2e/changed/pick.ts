@@ -78,6 +78,7 @@ export function pickFrameworks(
   packages: readonly WorkspacePackage[],
   apps: readonly FrameworkApp[],
 ): Choice {
+  if (apps.length === 0) throw new Error("There are no apps to pick from.");
   const all = apps.map((app) => app.framework);
   const code = changed.filter((file) => !isDocs(file));
   if (code.length === 0) {

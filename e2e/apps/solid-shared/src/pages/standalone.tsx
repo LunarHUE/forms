@@ -1,6 +1,6 @@
 import { standaloneScenario as scenario } from "@lunarhue/forms-e2e/contract";
 import { createFieldState, createForm, createTextRef, define, type StateHandle } from "@lunarhue/forms-solid";
-import { SourceProbe } from "../parts.js";
+import { SourceProbe } from "../source-probe.js";
 
 const contact = define(scenario.definition);
 const { labels } = scenario;

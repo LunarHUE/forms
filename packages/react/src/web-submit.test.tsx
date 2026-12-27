@@ -4,8 +4,8 @@ import { createPortal } from "react-dom";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createForms, define, fieldValidators, useFieldRef, useForm, useWebSubmit } from "./index.js";
-import { settle } from "./test/helpers.js";
+import { define, field, pipe, useFieldState, useForm, useWebSubmit, validate, withFields, withValidation } from "./index.js";
+import { settle } from "./__tests__/helpers.js";
 
 // `useWebSubmit` with React's own refs and events, all through the package's
 // entry. Testing Library renders under StrictMode, which also detaches and
@@ -29,19 +29,12 @@ beforeEach(() => {
 });
 afterEach(() => { document.removeEventListener("submit", record); });
 
-const forms = createForms();
-/** Its `submit` can go without arguments. */
-const post = forms.define(({ title }: { readonly title: string }) => ({
-  defaultValues: { title },
-  onSubmit: (value, { intent }: { readonly intent: SaveArguments | undefined }) => { saves.push([value.title, intent]); },
-}));
+/** A form whose `submit` can go without arguments. It keeps its identity for the life of the component. */
+const useTitled = (title: string) => useState(() => ({ submit: async (intent?: SaveArguments) => { saves.push([title, intent]); } }))[0];
 /** Its `submit` needs them. */
-const strict = forms.define({
-  defaultValues: { title: "Strict" },
-  onSubmit: (value, { intent }: { readonly intent: SaveArguments }) => { saves.push([value.title, intent]); },
-});
+const strict = { submit: async (intent: SaveArguments) => { saves.push(["Strict", intent]); } };
 
-const usePost = (title: string) => useWebSubmit(useForm(post, { title }));
+const usePost = (title: string) => useWebSubmit(useTitled(title));
 
 interface PostProps {
   readonly title: string;
@@ -83,10 +76,9 @@ function Shared({ target, linked }: { readonly target: "one" | "two"; readonly l
 }
 
 function Strict({ fallback }: { readonly fallback: SaveArguments }) {
-  const form = useForm(strict);
-  const { formProps, submitProps } = useWebSubmit(form, { fallback });
+  const { formProps, submitProps } = useWebSubmit(strict, { fallback });
   return (
-    <form aria-label="strict" {...form.formProps} {...formProps}>
+    <form aria-label="strict" {...formProps}>
       <button {...submitProps({ action: "publish" })}>Publish</button>
       <button type="submit">Plain</button>
     </form>
@@ -126,7 +118,7 @@ const Buttons = memo(function Buttons({ web }: { readonly web: ReturnType<typeof
 
 /** Changes the form given to `useWebSubmit`. */
 function Switching({ second }: { readonly second: boolean }) {
-  const [one, two] = [useForm(post, { title: "One" }), useForm(post, { title: "Two" })];
+  const [one, two] = [useTitled("One"), useTitled("Two")];
   const web = useWebSubmit(second ? two : one);
   return (
     <form {...web.formProps}>
@@ -263,7 +255,7 @@ describe("useWebSubmit", () => {
     expect(seen.size).toBe(1);
   });
 
-  it("submits a form from the standalone define, once while a submission is pending", async () => {
+  it("submits a form from define, once while a submission is pending", async () => {
     const done: (() => void)[] = [];
     const note = define({ defaultValues: { text: "Hi" }, onSubmit: () => new Promise<void>((resolve) => { done.push(resolve); }) });
     function Note() {
@@ -286,31 +278,31 @@ describe("useWebSubmit", () => {
     unmount();
   });
 
-  it("still runs the form's checks and focuses the first invalid field", async () => {
-    const checked = forms.define({
-      defaultValues: { title: "" },
-      validate: { fields: fieldValidators({ title: (value: string) => (value ? undefined : { message: "Required" }) }) },
-      onSubmit: (value, { intent }: { readonly intent: SaveArguments }) => { saves.push([value.title, intent]); },
+  it("still runs the form's checks", async () => {
+    const saved: string[] = [];
+    const checked = pipe(define, withFields, withValidation)({
+      fields: { title: field("", validate((value: string) => (value ? undefined : { message: "Required" }))) },
+      onSubmit: (values) => { saved.push(values.title); },
     });
     function Checked() {
       const form = useForm(checked);
-      const { formProps, submitProps } = useWebSubmit(form, { fallback: { action: "draft" } });
-      const ref = useFieldRef(form.root.at("title"));
+      const { formProps, submitProps } = useWebSubmit(form);
+      const { errors } = useFieldState(form.field("title"));
       return (
-        <form {...form.formProps} {...formProps}>
-          <input ref={ref} aria-label="title" />
-          <button {...submitProps({ action: "publish" })}>Save</button>
-          <button type="button" onClick={() => form.root.at("title").setValue("Post")}>Fill</button>
+        <form {...formProps}>
+          <output>{errors.map(({ message }) => message).join()}</output>
+          <button {...submitProps()}>Save</button>
+          <button type="button" onClick={() => form.field("title").setValue("Post")}>Fill</button>
         </form>
       );
     }
     render(<Checked />);
     await click("Save");
-    expect(saves).toEqual([]);
-    expect(document.activeElement).toBe(screen.getByLabelText("title"));
+    expect(saved).toEqual([]);
+    expect(screen.getByRole("status").textContent).toBe("Required");
     await click("Fill");
     await click("Save");
-    expect(saves).toEqual([["Post", { action: "publish" }]]);
+    expect(saved).toEqual(["Post"]);
   });
 
   it("links the server's buttons when it hydrates", async () => {

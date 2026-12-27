@@ -1,6 +1,5 @@
 import type { FormError } from "../errors.js";
-import type { WriteOptions } from "../handle.js";
-import type { FormResetOptions } from "../store.js";
+import type { FormResetOptions, WriteOptions } from "../handle.js";
 import type { DeepReadonly } from "../value.js";
 import { own, sameAt, sameEntries, sameList } from "./equality.js";
 import { createTransactionState, type TransactionState } from "./transaction.js";

@@ -1,13 +1,14 @@
 // Checks that Node can load the packages as npm would install them. Each consumer is a project
 // outside the repo with our tarballs unpacked into its node_modules, so nothing resolves
-// through the workspace, its source condition or a bundler. Every entry in a tarball's `exports`
-// is loaded with `import` and with `require`, both have to export the same names, and the
-// adapters then render a form on the server.
+// through the workspace, its source condition or a bundler. A tarball has to export exactly the
+// entries listed in `published`. Each is loaded with `import` and with `require`, both have to
+// export the same names, and the adapters then render and submit a form on the server.
 //
 // Peers are linked from the workspace's own install, so this needs no network. Build first:
 //
 //   bun run build && bun run check:packed            every consumer
 //   bun run check:packed "react 17" "solid 2"        only these
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,8 +16,17 @@ import { dirname, join } from "node:path";
 import { buildTarball, packageDirs, root, run } from "./tarball.js";
 
 const legacy = "@lunarhue/react-legacy";
+const corePackage = "@lunarhue/forms-core";
 const reactPackage = "@lunarhue/forms-react";
 const solidPackage = "@lunarhue/forms-solid";
+
+/** Every published package and its public subpaths, besides `./package.json`. */
+const published: Readonly<Record<string, readonly string[]>> = {
+  [corePackage]: ["."],
+  // `./legacy` is what an app aliases `#lunarhue/react` to when its bundler can't set conditions.
+  [reactPackage]: [".", "./legacy"],
+  [solidPackage]: [".", "./v1"],
+};
 
 type Format = "import" | "require";
 
@@ -35,30 +45,60 @@ interface Consumer {
   readonly exercise?: string;
 }
 
-// The hooks that come from `#lunarhue/react`: `useForm` takes an id from it, and the readers
-// subscribe through it. react-dom is CommonJS in every version, so both formats require it.
+// A form with every kind of step, defined from the root entry in `entry`. The first submit
+// has to fail its check and the second has to give the handler the edited values.
+const defineTeam = (entry: string): string => `
+  const forms = await load("${entry}");
+  const core = await load("${corePackage}");
+  for (const name of Object.keys(core)) assert.equal(forms[name], core[name], name + " isn't core's");
+  const required = forms.validate((value) => (value ? undefined : { message: "Required" }));
+  const defineTeam = forms.pipe(
+    forms.define, forms.withFields, forms.withRows, forms.withTimedValidation(forms.fieldTiming()),
+  );
+  const Team = forms.withFeatures(
+    defineTeam({
+      fields: { name: forms.field("", required), members: forms.each({ email: forms.field("") }) },
+      defaultValues: { name: "Ada", members: [{ email: "ada@example.com" }] },
+      onSubmit: async (values) => values.name + " " + values.members.length,
+    }),
+    forms.withHistory(),
+  );
+  let form;
+  async function submitTeam() {
+    form.field("name").setValue("");
+    assert.equal((await form.submit()).status, "invalid");
+    form.field("name").setValue("Grace");
+    const settled = await form.submit();
+    assert.deepEqual([settled.status, settled.result], ["succeeded", "Grace 1"]);
+  }
+`;
+
+// Reading a field, its pending check and the rows goes through the `useSyncExternalStore` of
+// `#lunarhue/react`. react-dom is CommonJS in every version, so both formats require it.
 const renderReact = (major: number, condition?: string): string => `
   const { createElement, version } = await load("react");
   assert.equal(version.split(".")[0], "${major}");
   const { renderToString } = require("react-dom/server");
-  const full = await load("${reactPackage}");
-  const mini = await load("${reactPackage}/mini");
-
-  const Contact = full.define({ defaultValues: { name: "Ada" }, onSubmit: () => {} });
-  function Headless() {
-    return createElement("p", null, full.useFieldState(full.useForm(Contact).field("name")).value);
+  ${defineTeam(reactPackage)}
+  function App() {
+    form = forms.useForm(Team);
+    const name = form.field("name");
+    const members = form.rows("members");
+    const web = forms.useWebSubmit(form);
+    const ref = forms.useTextRef(name);
+    const checking = forms.useFieldPending(name);
+    const { value } = forms.useFieldState(name);
+    return createElement("form", web.formProps,
+      createElement("input", { ref, value, onChange() {} }),
+      createElement("output", null, String(checking)),
+      forms.useRows(members).map((row) => createElement(Member, { key: row.key, handle: members.field(row, "email") })),
+      createElement("button", web.submitProps(), "Save"),
+    );
   }
-  assert.match(renderToString(createElement(Headless)), /<p[^>]*>Ada<\\/p>/);
-
-  for (const { createForms, inputProps, useForm } of [full, mini]) {
-    const TextField = ({ field }) => createElement("input", inputProps(field));
-    const definition = createForms({ fields: { TextField } }).define({ defaultValues: { name: "Ada" } });
-    function App() {
-      const form = useForm(definition);
-      return createElement(form.TextField, { name: "name" });
-    }
-    assert.match(renderToString(createElement(App)), /value="Ada"/);
-  }
+  const Member = ({ handle }) => createElement("p", null, forms.useFieldState(handle).value);
+  const html = renderToString(createElement(App));
+  for (const part of [/value="Ada"/, /<output[^>]*>false</, /<p[^>]*>ada@example.com</, /<button type="submit"/]) assert.match(html, part);
+  await submitTeam();
 
   if (format === "require") {
     // Rendering can't tell the two modules apart on React 18 and later.
@@ -71,9 +111,24 @@ const renderReact = (major: number, condition?: string): string => `
 
 const renderSolid = (entry: string, web: string): string => `
   const { renderToString } = await load("${web}");
-  const { createFieldState, createForm, define } = await load("${entry}");
-  const Contact = define({ defaultValues: { name: "Ada" }, onSubmit: () => {} });
-  assert.match(renderToString(() => createFieldState(createForm(Contact).field("name"))().value), /Ada/);
+  ${defineTeam(entry)}
+  const html = renderToString(() => {
+    form = forms.createForm(Team);
+    const name = form.field("name");
+    const members = form.rows("members");
+    const web = forms.createWebSubmit(form);
+    assert.equal(web.submitProps().type, "submit");
+    assert.equal(typeof forms.createTextRef(name), "function");
+    const state = forms.createFieldState(name);
+    const checking = forms.createFieldPending(name);
+    const rows = forms.createRows(members);
+    return [state().value, String(checking()), ...rows().map((row) => forms.createFieldState(members.field(row, "email"))().value)].join(" ");
+  });
+  assert.match(html, /Ada false ada@example.com/);
+  // renderToString disposed its form, which refuses submits from then on.
+  const { createRoot } = await load("solid-js");
+  form = createRoot(() => forms.createForm(Team));
+  await submitTeam();
 `;
 
 function react(major: 16 | 17 | 18 | 19, condition?: string): Consumer {
@@ -102,6 +157,7 @@ function solid1(version: "1.8" | "1.9"): Consumer {
 }
 
 const consumers: readonly Consumer[] = [
+  { name: "core", packages: [], peers: {} },
   react(16, legacy),
   react(17, legacy),
   react(18),
@@ -116,28 +172,16 @@ const consumers: readonly Consumer[] = [
     skip: [`${solidPackage}/v1`],
     exercise: renderSolid(solidPackage, "@solidjs/web"),
   },
-  {
-    name: "schema",
-    packages: ["@lunarhue/forms-schema"],
-    peers: { valibot: "packages/schema/node_modules/valibot", zod: "packages/schema/node_modules/zod" },
-  },
-  {
-    name: "bind",
-    packages: ["@lunarhue/forms-bind"],
-    peers: { "solid-js": "packages/bind/node_modules/solid-js", zustand: "packages/bind/node_modules/zustand" },
-  },
-  { name: "devtools", packages: ["@lunarhue/forms-devtools"], peers: {} },
 ];
 
-/** The packed entries of `name`, as the specifiers a consumer writes. */
+/** The packed entries of `name`, as the specifiers a consumer writes. Throws when they aren't the published ones. */
 function entries(modules: string, name: string, skip: readonly string[]): string[] {
   // Our own package.json, whose `exports` is always a map of subpaths.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const manifest = JSON.parse(readFileSync(join(modules, name, "package.json"), "utf8")) as { readonly exports: Readonly<Record<string, unknown>> };
-  return Object.keys(manifest.exports)
-    .filter((subpath) => subpath !== "./package.json")
-    .map((subpath) => name + subpath.slice(1))
-    .filter((specifier) => !skip.includes(specifier));
+  const subpaths = Object.keys(manifest.exports).filter((subpath) => subpath !== "./package.json");
+  assert.deepEqual(subpaths.toSorted(), published[name]?.toSorted(), `the subpaths ${name} exports`);
+  return subpaths.map((subpath) => name + subpath.slice(1)).filter((specifier) => !skip.includes(specifier));
 }
 
 /** The program a consumer runs. It prints the names each entry exports. */
@@ -183,7 +227,7 @@ delete env.NODE_PATH;
 /** Runs `consumer` in `dir` and returns what went wrong, if anything. */
 function check(consumer: Consumer, dir: string, tarballs: ReadonlyMap<string, string>): string | undefined {
   const modules = join(dir, "node_modules");
-  const installed = ["@lunarhue/forms-core", ...consumer.packages];
+  const installed = [corePackage, ...consumer.packages];
   for (const name of installed) {
     const tarball = tarballs.get(name);
     if (tarball === undefined) throw new Error(`No tarball for ${name}.`);
@@ -219,8 +263,9 @@ const temp = mkdtempSync(join(tmpdir(), "forms-packed-"));
 let failed = false;
 try {
   const dirs = packageDirs();
+  assert.deepEqual([...dirs.keys()].toSorted(), Object.keys(published).toSorted(), "the packages under packages/");
   const tarballs = new Map<string, string>();
-  for (const name of new Set(["@lunarhue/forms-core", ...selected.flatMap(({ packages }) => packages)])) {
+  for (const name of new Set([corePackage, ...selected.flatMap(({ packages }) => packages)])) {
     const dir = dirs.get(name);
     if (dir === undefined) throw new Error(`No directory under packages/ holds ${name}.`);
     tarballs.set(name, buildTarball(dir, temp));

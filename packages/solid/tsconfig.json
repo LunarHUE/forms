@@ -8,5 +8,5 @@
     "customConditions": ["@lunarhue/source"]
   },
   "include": ["src"],
-  "exclude": ["src/solid1.ts", "src/tests/solid1.ts"]
+  "exclude": ["src/solid1.ts", "src/__tests__/solid1.ts"]
 }

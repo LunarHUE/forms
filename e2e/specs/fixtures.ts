@@ -1,13 +1,5 @@
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
-import {
-  type Capability,
-  type Framework,
-  frameworks,
-  type ProbeState,
-  type ScenarioId,
-  scenarios,
-  testIds,
-} from "../contract/index.js";
+import { type Framework, frameworks, type ScenarioId, scenarios, testIds } from "../contract/index.js";
 
 /** What each project passes to its specs. */
 export interface Options {
@@ -124,26 +116,12 @@ export const test = base.extend<Fixtures & Options>({
 
 export { expect };
 
-/** Skips the running spec, with the framework's reason, when the framework lacks `capability`. */
-export function requires(framework: Framework, capability: Capability): void {
-  const reason = framework.lacks?.[capability];
-  test.skip(reason !== undefined, `${framework.name} lacks ${capability}. ${reason}`);
-}
-
 /** Opens a scenario's page and waits until it has hydrated, which is when the probe fills. */
 export async function open(page: Page, id: ScenarioId): Promise<void> {
   const scenario = scenarios.find((entry) => entry.id === id);
   if (scenario === undefined) throw new Error(`No scenario "${id}".`);
   await page.goto(scenario.route);
   await expect(page.getByTestId(testIds.probe)).not.toBeEmpty();
-}
-
-/** The form's state as the probe shows it now. */
-export async function probe(page: Page): Promise<ProbeState> {
-  const text = await page.getByTestId(testIds.probe).textContent();
-  // The probe writes JSON of exactly this shape.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return JSON.parse(text ?? "null") as ProbeState;
 }
 
 /** An input by its label. */
@@ -165,18 +143,6 @@ export const caret = (field: Locator) =>
     value: element.value,
     selection: [element.selectionStart, element.selectionEnd, element.selectionDirection],
   }));
-
-/** The element that holds an input's errors, found through its `aria-describedby`. */
-export async function describedBy(page: Page, field: Locator): Promise<Locator> {
-  const id = await field.getAttribute("aria-describedby");
-  expect(id, "the input points at its errors").not.toBeNull();
-  return page.locator(`[id="${id}"]`);
-}
-
-/** The count a render counter shows. */
-export async function renders(page: Page, id: string): Promise<number> {
-  return Number(await page.getByTestId(testIds.renders(id)).textContent());
-}
 
 /** Collects console errors, warnings and page errors from now on. */
 export function consoleProblems(page: Page): string[] {

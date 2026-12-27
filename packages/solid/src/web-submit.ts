@@ -1,4 +1,4 @@
-import { type SubmitTarget, type WebSubmit, type WebSubmitOptions, webSubmit } from "@lunarhue/forms-core/plugins";
+import { type SubmitTarget, type WebSubmit, type WebSubmitOptions, webSubmit } from "@lunarhue/forms-core";
 import { getOwner, onCleanup } from "solid-js";
 
 /**
@@ -9,16 +9,15 @@ import { getOwner, onCleanup } from "solid-js";
  * ```tsx
  * const { formProps, submitProps } = createWebSubmit(form);
  * return (
- *   <form {...form.formProps} {...formProps}>
+ *   <form {...formProps}>
  *     <button {...submitProps("draft")}>Save</button>
  *     <button {...submitProps("publish")}>Publish</button>
  *   </form>
  * );
  * ```
  *
- * A form from the standalone `define` has no `formProps` of its own, so there
- * spread only these. Its `submit` takes no arguments, and neither does
- * `submitProps`.
+ * The `submit` of a form from `define` takes no arguments, and neither does
+ * its `submitProps`.
  *
  * Enter uses the form's default button. After `requestSubmit()` without a
  * button, and for a button without `submitProps`, the form submits with

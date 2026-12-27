@@ -1,6 +1,5 @@
 // Run after build. Most of 0.3 has no public export yet, so its cases import the built ESM directly.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { build } from "vite";
 
@@ -120,7 +119,7 @@ for (const used of [false, true]) {
   assert.ok(!has("features/journal"), "rebase brings no journal");
 }
 
-// `persist` imports only types from the journal, the connection and the 0.2 plugin, so others with those names replace both.
+// `persist` imports only types from the journal and the connection, so others with those names replace both.
 for (const providers of [undefined, "otherJournal(), otherConnection()", "journal(), otherConnection()", "otherJournal(), connection()", "journal(), connection()"]) {
   const { modules } = await bundle("persist", `
     import { defineForm } from "../packages/core/dist/esm/define/definition.js";
@@ -372,13 +371,8 @@ const mounting = [
 ];
 // What `withRows` uses. Only its own form has the first two, and any mounted form has the rest.
 const rowModules = ["fields/keyed-rows", "fields/rows", "internal/equality", "internal/form-state", "internal/memo", "internal/write"];
-// The 0.2 store uses these too, so both kinds of form have them.
-const shared = ["internal/equality", "internal/write"];
-const mountingOnly = new RegExp(`^((define|fields)/|(${mounting.filter((id) => !shared.includes(id)).join("|")})$)`);
-
-// The roots export `define` beside `createForms`. A bundle has only the one it uses.
-for (const [root, factory] of [["core", "createFormsCore"], ["react", "createForms"], ["solid", "createForms"]]) {
-  /** @type {[string, string[] | undefined][]} */
+for (const root of ["core", "react", "solid"]) {
+  /** @type {[string, string[]][]} */
   const cases = [
     ["define", mounting],
     ["configOption", ["define/extension"]],
@@ -386,38 +380,30 @@ for (const [root, factory] of [["core", "createFormsCore"], ["react", "createFor
     ["withFields", ["define/extension", "define/with-fields", "fields/field", "fields/fieldset", "internal/equality"]],
     ["each", ["fields/each"]],
     ["withRows", ["define/with-rows", ...rowModules]],
-    // It still chains 0.2 validators too, so it brings what those need, but no definition step and no engine.
-    ["pipe", ["internal/equality", "store/validate/inputs", "validate-timing"]],
-    [factory, undefined],
+    ["pipe", ["define/pipe"]],
   ];
   for (const [used, expected] of cases) {
     const { modules } = await bundle("root", `export { ${used} } from "../packages/${root}/dist/esm/index.js";`);
     const kept = modules.flatMap((id) => /\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []).toSorted();
-    if (expected) assert.deepEqual(kept, expected, `${root} ${used} build, modules`);
-    else assert.deepEqual(kept.filter((id) => mountingOnly.test(id)), [], `${root} ${used} build, 0.3 modules`);
+    assert.deepEqual(kept, expected, `${root} ${used} build, modules`);
   }
 }
 
 /** @type {Record<string, [string, string[]][]>} */
 const fieldHelpers = {
   react: [["useFieldState", ["field-state"]], ["useFieldPending", ["field-pending"]], ["useTextRef", ["text-ref"]], ["useRows", ["rows"]], ["useWebSubmit", ["core/submission/web", "web-submit"]]],
-  solid: [["createFieldState", ["field-state", "reader"]], ["createFieldPending", ["field-pending", "reader"]], ["createTextRef", ["text-ref"]], ["createRows", ["items", "reader", "rows"]], ["createWebSubmit", ["core/submission/web", "web-submit"]]],
+  solid: [["createFieldState", ["field-state", "reader"]], ["createFieldPending", ["field-pending", "reader"]], ["createTextRef", ["text-ref"]], ["createRows", ["keep-focus", "reader", "rows"]], ["createWebSubmit", ["core/submission/web", "web-submit"]]],
 };
 
-// The adapters' hooks take both kinds of definition, and a bundle has the form of only the kind it makes.
 for (const [root, hook] of [["react", "useForm"], ["solid", "createForm"]]) {
-  for (const factory of ["define", "createForms"]) {
-    const { modules } = await bundle("hook", `export { ${factory}, ${hook} } from "../packages/${root}/dist/esm/index.js";`);
+  {
+    const { modules } = await bundle("hook", `export { define, ${hook} } from "../packages/${root}/dist/esm/index.js";`);
     const keptOf = (/** @type {string} */ name) =>
       modules.flatMap((id) => new RegExp(`/packages/${name}/dist/esm/(.+)\\.js$`).exec(id)?.[1] ?? []).toSorted();
     const core = keptOf("core");
-    if (factory === "createForms") {
-      assert.deepEqual(core.filter((id) => mountingOnly.test(id)), [], `${root} ${factory} and ${hook} build, 0.3 modules`);
-      continue;
-    }
-    assert.deepEqual(core, mounting, `${root} ${factory} and ${hook} build, core modules`);
-    const adapter = keptOf(root).filter((id) => !/^(forms|forms-runtime|problem|react18|solid2)$/.test(id));
-    assert.deepEqual(adapter, [], `${root} ${factory} and ${hook} build, 0.2 adapter modules`);
+    assert.deepEqual(core, mounting, `${root} define and ${hook} build, core modules`);
+    const adapter = keptOf(root).filter((id) => !/^(form|create-form|reader|problem|react18|solid2)$/.test(id));
+    assert.deepEqual(adapter, [], `${root} define and ${hook} build, unexpected adapter modules`);
   }
 
   // Reading a field brings its own module, plus the reader that Solid's fields share, and no core. The text ref is apart from both.
@@ -434,15 +420,15 @@ for (const [root, hook] of [["react", "useForm"], ["solid", "createForm"]]) {
 // `define` is in the root too, so this also checks that importing the root doesn't keep it. All imports are public.
 const ownEngine = "withEngine((hooks) => globalThis.replacementEngine(hooks))";
 const fields = ["define/extension", "define/with-fields", "fields/field", "fields/fieldset"];
-const validators = ["store/validate/inputs", "validate-timing"];
+const composition = ["define/pipe"];
 for (const [root, hook] of [["core", undefined], ["react", "useForm"], ["solid", "createForm"]]) {
   const own = mounting.filter((id) => id !== "define/define" && id !== "submission/engine");
   /** @type {[string, string[]][]} */
   const cases = [
     [ownEngine, own],
     [`withFields(${ownEngine})`, [...own, ...fields]],
-    [`pipe(${ownEngine}, withFields)`, [...own, ...fields, ...validators]],
-    [`pipe(${ownEngine}, configOption("label"), withFields, withRows)`, [...own, ...fields, ...validators, "define/with-rows", ...rowModules.filter((id) => !own.includes(id))]],
+    [`pipe(${ownEngine}, withFields)`, [...own, ...fields, ...composition]],
+    [`pipe(${ownEngine}, configOption("label"), withFields, withRows)`, [...own, ...fields, ...composition, "define/with-rows", ...rowModules.filter((id) => !own.includes(id))]],
   ];
   for (const [made, expected] of cases) {
     const { code, modules } = await bundle("engine", `
@@ -458,11 +444,10 @@ for (const [root, hook] of [["core", undefined], ["react", "useForm"], ["solid",
 
 // All of these are imported every time. Without `withValidation`, a form with rows has no validation,
 // not even what follows issues. Without `withTimedValidation`, it has only what a submit needs.
-// The adapters give the same modules, so their `./plugins` brings no second copy and nothing of 0.2.
-for (const [root, entry] of [["core", "plugins/index"], ["react", "plugins"], ["solid", "plugins"]]) {
+for (const root of ["core", "react", "solid"]) {
   for (const [checked, timed] of [[false, false], [true, false], [true, true]]) {
     const { code, modules } = await bundle("row-validation", `
-      import { fieldTiming, withTimedValidation, withValidation } from "../packages/${root}/dist/esm/${entry}.js";
+      import { fieldTiming, withTimedValidation, withValidation } from "../packages/${root}/dist/esm/index.js";
       import { define, withFields, withRows } from "../packages/${root}/dist/esm/index.js";
       export const defineRows = ${checked ? `${timed ? "withTimedValidation(fieldTiming())" : "withValidation"}(withRows(withFields(define)))` : "withRows(withFields(define))"};
     `);
@@ -478,10 +463,10 @@ for (const [root, entry] of [["core", "plugins/index"], ["react", "plugins"], ["
 }
 
 // Validation without rows ships nothing that tracks them, and only `withSchema` brings what it adds.
-for (const [root, entry] of [["core", "plugins/index"], ["react", "plugins"], ["solid", "plugins"]]) {
+for (const root of ["core", "react", "solid"]) {
   for (const schema of [false, true]) {
     const { modules } = await bundle("form-schema", `
-      import { withSchema, withValidation } from "../packages/${root}/dist/esm/${entry}.js";
+      import { withSchema, withValidation } from "../packages/${root}/dist/esm/index.js";
       import { define, withFields, withRows } from "../packages/${root}/dist/esm/index.js";
       export const defineForm = ${schema ? "withSchema()(withValidation(withFields(define)))" : "withValidation(withFields(define))"};
     `);
@@ -504,10 +489,10 @@ const featureSteps = [
   ["withStore(store)", ["bind", "connection", "journal"]],
   ["withStore(store), withHistory()", ["bind", "connection", "history", "journal"]],
 ];
-for (const [root, entry] of [["core", "plugins/index"], ["react", "plugins"], ["solid", "plugins"]]) {
+for (const root of ["core", "react", "solid"]) {
   for (const [steps, features] of featureSteps) {
     const { modules } = await bundle("feature-steps", `
-      import { withFeatures, withHistory, withPersist, withRebase, withStore } from "../packages/${root}/dist/esm/${entry}.js";
+      import { withFeatures, withHistory, withPersist, withRebase, withStore } from "../packages/${root}/dist/esm/index.js";
       import { define } from "../packages/${root}/dist/esm/index.js";
       const plain = config => define(config);
       export const make = (config, store) => ${steps ? `withFeatures(plain(config), ${steps})` : "plain(config)"};
@@ -519,21 +504,6 @@ for (const [root, entry] of [["core", "plugins/index"], ["react", "plugins"], ["
     assert.deepEqual(core.filter((id) => /^(plugins|store)(\/|$)/.test(id)), [], `${root} build with "${steps}", 0.2 modules`);
   }
 }
-
-// The size limits of 0.2 import these lists, so an export that isn't in one would have no limit.
-const added = ["configOption", "define", "each", "field", "withEngine", "withFields", "withRows"];
-const legacyFile = (/** @type {string} */ name) => join(import.meta.dir, `fixtures/legacy/${name}.js`);
-for (const root of ["core", "react", "solid", "vue"]) {
-  const all = await bundle("root", `export * from "../packages/${root}/dist/esm/index.js";`);
-  const legacy = await bundle("legacy", `export * from ${JSON.stringify(legacyFile(root))};`);
-  const expected = [...legacy.exports, ...added, ...(fieldHelpers[root] ?? []).map(([helper]) => helper)];
-  assert.equal(expected.length, all.exports.length, `${root}, export count`);
-  assert.deepEqual(new Set(expected), new Set(all.exports), `${root}, 0.2 exports`);
-  const kept = legacy.modules.flatMap((id) => /\/packages\/core\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []);
-  assert.deepEqual(kept.filter((id) => mountingOnly.test(id)), [], `${root}, 0.3 modules in the 0.2 exports`);
-}
-// Solid 1 isn't installed here, so its list is compared as text.
-assert.equal(readFileSync(legacyFile("solid-v1"), "utf8").replace("/dist/v1/", "/dist/"), readFileSync(legacyFile("solid"), "utf8"));
 
 async function bundle(name, source) {
   const input = join(import.meta.dir, `${name}-consumer.js`);
@@ -549,6 +519,5 @@ async function bundle(name, source) {
   });
   const code = result.output.filter((file) => file.type === "chunk").map((chunk) => chunk.code).join("\n");
   const modules = result.output.flatMap(file => file.type === "chunk" ? Object.keys(file.modules) : []);
-  const exports = result.output.flatMap((file) => file.type === "chunk" && file.isEntry ? file.exports : []);
-  return { code, modules, exports };
+  return { code, modules };
 }

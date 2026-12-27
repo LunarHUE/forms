@@ -6,7 +6,7 @@ import { createFormState, type FormState } from "../internal/form-state.js";
 import { type ResetHook, resetHooks } from "../internal/reset-hooks.js";
 import { saveHooks } from "../internal/save-hooks.js";
 import { createTransactionState, type TransactionState } from "../internal/transaction.js";
-import type { FormResetOptions } from "../store.js";
+import type { FormResetOptions } from "../handle.js";
 import type { Settlement, Snapshot, SubmissionEngine, SubmissionEngineFor, SubmissionHooks } from "../submission/engine.js";
 import type { PlatformAbortSignal } from "../value.js";
 import type { Definition, ResolveArgs, ResolvedDefinition } from "./definition.js";

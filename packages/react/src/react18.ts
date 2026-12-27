@@ -21,6 +21,3 @@ export const useSyncExternalStore = hooks.useSyncExternalStore as UseSyncExterna
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion
 export const useId = hooks.useId as () => string;
-
-/** React 18 ids match between server and client, so there is nothing to warn about. */
-export function generatedIdUsed(): void {}
