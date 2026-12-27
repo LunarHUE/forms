@@ -301,5 +301,5 @@ function validated<Options extends ConfigOption>(
     return extended as unknown as ValidatedDefinition<Options, F, Props, Result, true>;
   };
   // As in `withRows`.
-  return Object.assign(defineValidated, { optionNames: define.optionNames });
+  return Object.assign(defineValidated, define);
 }

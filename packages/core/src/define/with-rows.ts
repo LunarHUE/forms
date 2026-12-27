@@ -87,5 +87,5 @@ export function withRows<Options extends ConfigOption>(define: FieldsDefine<Opti
     };
   };
   // `withSchema` refuses options by their names.
-  return Object.assign(defineRows, { optionNames: define.optionNames });
+  return Object.assign(defineRows, define);
 }
