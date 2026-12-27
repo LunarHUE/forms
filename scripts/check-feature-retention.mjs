@@ -106,11 +106,13 @@ const fieldHelpers = {
 
 for (const [root, hook] of [["react", "useForm"], ["solid", "createForm"]]) {
   {
-    const { modules } = await bundle("hook", `export { define, ${hook} } from "../packages/${root}/dist/esm/index.js";`);
+    const { code, modules } = await bundle("hook", `export { define, ${hook} } from "../packages/${root}/dist/esm/index.js";`);
     const keptOf = (/** @type {string} */ name) =>
       modules.flatMap((id) => new RegExp(`/packages/${name}/dist/esm/(.+)\\.js$`).exec(id)?.[1] ?? []).toSorted();
     const core = keptOf("core");
-    assert.deepEqual(core, mounting, `${root} define and ${hook} build, core modules`);
+    // Mounted Field views use errorId. Option IDs and path encoding stay optional.
+    assert.deepEqual(core, [...mounting, "internal/identity"].toSorted(), `${root} define and ${hook} build, core modules`);
+    assert.doesNotMatch(code, /---option-|\.codePointAt\(/, `${root} ${hook} retained option or path encoding`);
     const adapter = keptOf(root).filter((id) => !/^(form|create-form|field|mounted|hydrating|reader|problem|react18|solid2)$/.test(id));
     assert.deepEqual(adapter, [], `${root} define and ${hook} build, unexpected adapter modules`);
   }
@@ -139,6 +141,7 @@ const fields = ["define/extension", "define/with-fields", "fields/field", "field
 const composition = ["define/pipe"];
 for (const [root, hook] of [["core", undefined], ["react", "useForm"], ["solid", "createForm"]]) {
   const own = mounting.filter((id) => id !== "define/define" && id !== "submission/engine");
+  if (hook) own.push("internal/identity");
   /** @type {[string, string[]][]} */
   const cases = [
     [ownEngine, own],
