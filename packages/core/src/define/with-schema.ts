@@ -10,7 +10,7 @@ import type { CheckSiblings, FieldsetResult } from "../validation/fieldset.js";
 import { formLevel, validateWhole } from "../validation/whole-schema.js";
 import type { IsUnion, LeafValue } from "../value.js";
 import type { DefinitionConfig, DefinitionInstance } from "./definition.js";
-import type { ConfigOption, ExtendedDefinition, OptionError, OptionsFor } from "./extension.js";
+import { type CheckFree, type ConfigOption, type ExtendedDefinition, type OptionError, type OptionsFor, refuseTaken } from "./extension.js";
 import type { TimedMembers } from "./field-timing.js";
 import type { FieldsDefaults, FieldsOption } from "./with-fields.js";
 import type { RowsMember, ValidatedKind, WholeChecks } from "./with-validation.js";
@@ -237,6 +237,12 @@ type NeedsValidation<D> = "~validated" extends keyof D
 
 type KindOf<D> = D extends { readonly "~validated": infer Kind extends ValidatedKind } ? Kind : ValidatedKind;
 
+/** The options that this step adds. `withFields` already refused another `fields`. */
+interface WholeOptions extends ConfigOption {
+  readonly schema?: unknown;
+  readonly extraFields?: unknown;
+}
+
 interface LooseConfig extends WholeChecks {
   readonly schema?: StandardSchemaV1 | undefined;
   readonly fields?: SchemaFieldset | undefined;
@@ -390,7 +396,7 @@ function wholeConfig({ schema, fields = {}, extraFields = {}, defaultValues = {}
 export function withSchema<Known extends StandardSchemaV1 = never, Read extends ReadDefault = ReadDefault>({ defaultOf }: SchemaOptions<Known, Read> = {}): <
   D extends object,
 >(
-  define: D & NeedsValidation<D>,
+  define: D & NeedsValidation<D> & CheckFree<WholeOptions, KindOf<D>["options"]>,
 ) => SchemaDefine<KindOf<D>, Known, Read> {
   // `FormFields` gives only the schemas in `Known` a default, so it gets no others unless a default is missing.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
@@ -398,9 +404,12 @@ export function withSchema<Known extends StandardSchemaV1 = never, Read extends 
   const resolve = (config: LooseConfig): object =>
     config.schema ? wholeConfig({ ...config, schema: config.schema }, read) : { ...config, fields: toFields(config.fields ?? {}, read) };
   const step =
-    (define: (config: (props: unknown) => object) => unknown) =>
-    (config: LooseConfig | ((props: unknown) => LooseConfig)) =>
-      define((props) => resolve(typeof config === "function" ? config(props) : config));
+    (define: (config: (props: unknown) => object) => unknown) => {
+      refuseTaken(define, "schema");
+      refuseTaken(define, "extraFields");
+      return (config: LooseConfig | ((props: unknown) => LooseConfig)) =>
+        define((props) => resolve(typeof config === "function" ? config(props) : config));
+    };
   // The types say how the steps before this one see the config.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   return step as never;

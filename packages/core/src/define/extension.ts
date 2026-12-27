@@ -143,6 +143,15 @@ export type OptionStep<Added extends ConfigOption> = <D extends AnyDefine>(
   define: D & CheckFree<Added, OptionsOf<D>>,
 ) => WithOption<D, Added>;
 
+/** Throws when an earlier step added the option `name`. Returns the names that `define` has. */
+export function refuseTaken(define: object, name: string): readonly string[] {
+  // The base definition has none. Only the steps set it.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const { optionNames: names = [] } = define as { readonly optionNames?: readonly string[] };
+  if (names.includes(name)) throw new Error(`Option "${name}" is already defined.`);
+  return names;
+}
+
 const reserved: Readonly<Record<ReservedName, true>> = { defaultValues: true, onSubmit: true, props: true };
 
 /**
@@ -160,9 +169,7 @@ const reserved: Readonly<Record<ReservedName, true>> = { defaultValues: true, on
 export function configOption<Added extends ConfigOption = never>(name: OptionName<Added> & string): OptionStep<Added> {
   if (Object.keys(reserved).includes(name)) throw new Error(`Option "${name}" is reserved.`);
   const step = (define: AnyDefine): unknown => {
-    // The base definition has none.
-    const names = "optionNames" in define ? define.optionNames : [];
-    if (names.includes(name)) throw new Error(`Option "${name}" is already defined.`);
+    const names = refuseTaken(define, name);
     // `define` copies every config key to each instance, so only the types change.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const base = define as typeof defineForm;

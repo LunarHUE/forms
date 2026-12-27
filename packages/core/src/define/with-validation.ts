@@ -268,13 +268,13 @@ export function withTimedValidation(
  * `define` is typed as after `withRows`, but may be without that step.
  */
 function validated<Options extends ConfigOption>(
-  define: RowsDefine<Options>,
+  define: RowsDefine<Options> & { readonly optionNames?: readonly string[] },
   connect: <I extends DefinitionInstance>(instance: I, timed: FormTiming | undefined) => I,
   timing?: FieldTimingSource,
 ): <F extends Fieldset, Props, Result>(
   config: OutputConfig<Options, F, Props, Result> | ((props: Props) => OutputConfig<Options, F, Props, Result>),
 ) => ValidatedDefinition<Options, F, Props, Result, true> {
-  return <F extends Fieldset, Props, Result>(
+  const defineValidated = <F extends Fieldset, Props, Result>(
     config: OutputConfig<Options, F, Props, Result> | ((props: Props) => OutputConfig<Options, F, Props, Result>),
   ): ValidatedDefinition<Options, F, Props, Result, true> => {
     const definition = define<F, Props, Result>((props: Props) => {
@@ -300,4 +300,6 @@ function validated<Options extends ConfigOption>(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     return extended as unknown as ValidatedDefinition<Options, F, Props, Result, true>;
   };
+  // As in `withRows`.
+  return Object.assign(defineValidated, { optionNames: define.optionNames });
 }

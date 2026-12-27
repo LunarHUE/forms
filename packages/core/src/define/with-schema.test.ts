@@ -9,6 +9,7 @@ import { validateWith } from "../validation/dependencies.js";
 import { validateAsync } from "../validation/validate-async.js";
 import { define } from "./define.js";
 import type { Definition } from "./definition.js";
+import { type ConfigOption, configOption } from "./extension.js";
 import { fieldTiming } from "./field-timing.js";
 import type { HeadlessForm } from "./headless.js";
 import { pipe } from "./pipe.js";
@@ -494,5 +495,23 @@ describe("rows", () => {
     expect(form).not.toHaveProperty("rows");
     expect(await form.submit()).toMatchObject({ status: "invalid" });
     expect(form.get().errors).toEqual({ tags: [{ message: "Missing", path: ["tags", 0, "text"] }] });
+  });
+});
+
+describe("custom options with a name of this step", () => {
+  interface Schema extends ConfigOption {
+    readonly schema?: string;
+  }
+  interface Extra extends ConfigOption {
+    readonly extraFields?: string;
+  }
+
+  it("are refused when the step is added, also after rows and either validation", () => {
+    const schema = pipe(define, configOption<Schema>("schema"), withFields, withValidation);
+    const extra = pipe(define, withFields, configOption<Extra>("extraFields"), withRows, withTimedValidation(fieldTiming()));
+    // @ts-expect-error the types refuse it first
+    expect(() => withSchema()(schema)).toThrow('Option "schema" is already defined.');
+    // @ts-expect-error the types refuse it first
+    expect(() => withSchema()(extra)).toThrow('Option "extraFields" is already defined.');
   });
 });

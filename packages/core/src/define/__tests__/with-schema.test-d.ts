@@ -249,6 +249,23 @@ describe("the steps before it", () => {
     expectTypeOf(pipe(define, withFields, withValidation, withSchema())).toBeFunction();
   });
 
+  it("can't have added schema or extraFields", () => {
+    interface Schema extends ConfigOption {
+      readonly schema?: string;
+    }
+    interface Extra extends ConfigOption {
+      readonly extraFields: string;
+    }
+    const defineSchema = pipe(define, configOption<Schema>("schema"), withFields, withValidation);
+    // @ts-expect-error schema is already defined
+    pipe(defineSchema, withSchema());
+    const defineExtra = pipe(define, withFields, configOption<Extra>("extraFields"), withRows, withTimedValidation(fieldTiming()));
+    // @ts-expect-error extraFields is already defined
+    pipe(defineExtra, withSchema());
+    const schemaStep = withSchema();
+    expectTypeOf<Extract<Parameters<typeof schemaStep<typeof defineSchema>>[0], { readonly optionError: string }>["optionError"]>().toEqualTypeOf<'Option "schema" is already defined.'>();
+  });
+
   it("keep their options, rows and timed members", () => {
     const defineAll = pipe(define, configOption<Summary>("summary"), withFields, withRows, withTimedValidation(fieldTiming()), withSchema());
     const whole = defineAll({

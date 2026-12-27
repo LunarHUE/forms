@@ -61,7 +61,7 @@ export interface RowsDefine<Options extends ConfigOption> {
  * they refuse the write or reset that has them, before anything changes.
  */
 export function withRows<Options extends ConfigOption>(define: FieldsDefine<Options>): RowsDefine<Options> {
-  return <F extends Fieldset, Props, Result>(
+  const defineRows = <F extends Fieldset, Props, Result>(
     config: FieldsConfig<Options, F, Props, Result> | ((props: Props) => FieldsConfig<Options, F, Props, Result>),
   ): RowsDefinition<Options, F, Props, Result> => {
     const definition = define<F, Props, Result>(config);
@@ -86,4 +86,6 @@ export function withRows<Options extends ConfigOption>(define: FieldsDefine<Opti
       },
     };
   };
+  // `withSchema` refuses options by their names.
+  return Object.assign(defineRows, { optionNames: define.optionNames });
 }
