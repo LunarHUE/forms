@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { fieldRows } from "../define/field-rows.js";
+import { define } from "../define/define.js";
 import { fieldTiming } from "../define/field-timing.js";
-import { defineForm } from "../define/definition.js";
 import { pipe } from "../define/pipe.js";
 import { withFields } from "../define/with-fields.js";
-import { mountFields, withOutput } from "../define/with-output.js";
+import { withRows } from "../define/with-rows.js";
+import { withTimedValidation, withValidation } from "../define/with-validation.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
+import { mountDefinition } from "../fixtures/mount.js";
 import { createFormState } from "../internal/form-state.js";
-import { createSubmissionEngine } from "../submission/engine.js";
 import { validateWhen } from "./conditions.js";
 import { validateFieldset, type FieldsetFailure } from "./fieldset.js";
 import { validateFields } from "./run.js";
@@ -18,7 +18,6 @@ import { validateRows, type RowError } from "./validate-rows.js";
 interface Phone { id: number; value: string }
 interface Member { id: number; email: string; phones: Phone[] }
 
-const define = pipe(defineForm, withFields, withOutput);
 const keyOf = ({ id }: { id: number }) => id;
 const person = (id: number, email: string, phones: Phone[] = []): Member => ({ id, email, phones });
 const taken = (...path: PropertyKey[]) => ({ message: "Taken", path });
@@ -124,11 +123,7 @@ describe("validateRows in a form", () => {
 
   it("moves the issues of a submit with their rows and drops those of a removed one", async () => {
     const onSubmit = vi.fn<() => void>();
-    const { form } = mountFields({
-      definition: define({ fields: { members }, defaultValues: { members: start }, onSubmit }),
-      engine: createSubmissionEngine,
-      rows: fieldRows(),
-    });
+    const { form } = mountDefinition(pipe(define, withFields, withRows, withValidation)({ fields: { members }, defaultValues: { members: start }, onSubmit }));
     expect(await form.submit()).toMatchObject({ status: "invalid" });
     expect(onSubmit).not.toHaveBeenCalled();
     expect(form.get().issues).toEqual({ members: [taken("members", 0, "email"), taken("members", 2, "email")] });
@@ -149,12 +144,7 @@ describe("validateRows in a form", () => {
 
   it("checks every row again on each edit, move and removal in a timed form", () => {
     const onFailure = vi.fn<(failures: readonly FieldsetFailure[]) => void>();
-    const { form } = mountFields({
-      definition: define({ fields: { members }, defaultValues: { members: start } }),
-      engine: createSubmissionEngine,
-      rows: fieldRows(),
-      timing: fieldTiming({ onFailure }),
-    });
+    const { form } = mountDefinition(pipe(define, withFields, withRows, withTimedValidation(fieldTiming({ onFailure })))({ fields: { members }, defaultValues: { members: start } }));
     const rows = form.rows("members");
     const [first, second] = rows.get().rows;
     if (!first || !second) throw new Error("There are no rows.");
@@ -175,13 +165,10 @@ describe("validateRows in a form", () => {
   function mountSlow() {
     const answers: (() => void)[] = [];
     const slow = validateAsync((_name: string) => new Promise<undefined>((resolve) => { answers.push(() => { resolve(undefined); }); }));
-    const { form } = mountFields({
-      definition: define({
-        fields: { name: field("", slow), members },
-        defaultValues: { members: [person(1, "a@", [{ id: 1, value: "5" }, { id: 2, value: "5" }]), person(2, "b@"), person(3, "b@")] },
-      }),
-      engine: createSubmissionEngine,
-    });
+    const { form } = mountDefinition(pipe(define, withFields, withValidation)({
+      fields: { name: field("", slow), members },
+      defaultValues: { members: [person(1, "a@", [{ id: 1, value: "5" }, { id: 2, value: "5" }]), person(2, "b@"), person(3, "b@")] },
+    }));
     return { form, answer: () => { for (const resolve of answers) resolve(); } };
   }
 
@@ -214,7 +201,7 @@ describe("validateRows in a form", () => {
     const again = form.submit();
     form.field("members").setValue([person(2, "b@"), person(3, "b@"), person(1, "a@", [...same])]);
     answer();
-    expect(await again).toMatchObject({ status: "invalid" });
+    expect(await again).toMatchObject({ status: "cancelled" });
     expect(form.get().issues).toEqual({});
   });
 });

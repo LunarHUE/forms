@@ -23,6 +23,7 @@ export type InstallFeature = (
   plan: FeaturePlan<FeatureForm, NoFeatures>,
   form: FeatureForm,
   update: (change: Partial<AnySnapshot>) => void,
+  fields?: object,
 ) => LoosePlan;
 
 /** One step's part in one new instance. */
@@ -97,7 +98,7 @@ function mountWith({ mount, setups }: FeatureSteps, props: unknown): DefinitionI
   try {
     let plan: LoosePlan = featurePlanOf<FeatureForm>(form);
     // `finish` ran while the form was made.
-    for (const { install } of features) if (update) plan = install(plan, form, update);
+    for (const { install } of features) if (update) plan = install(plan, form, update, instance["~fields"]);
     installPlan(plan, form, cleanups.add);
   } catch (error) {
     try {

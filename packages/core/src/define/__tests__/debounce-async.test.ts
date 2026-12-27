@@ -1,21 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { each } from "../../fields/each.js";
 import { field, validate } from "../../fields/field.js";
-import { createSubmissionEngine } from "../../submission/engine.js";
+import { mountDefinition } from "../../fixtures/mount.js";
 import { debounceAsync } from "../../validation/debounce-async.js";
 import { validateWith } from "../../validation/dependencies.js";
 import type { FieldsetFailure } from "../../validation/fieldset.js";
 import type { FieldsetTimingOptions } from "../../validation/fieldset-timing.js";
 import { validateAsync, type AsyncCheckContext } from "../../validation/validate-async.js";
-import { defineForm } from "../definition.js";
-import { fieldRows } from "../field-rows.js";
+import { define } from "../define.js";
 import { fieldTiming } from "../field-timing.js";
 import { pipe } from "../pipe.js";
 import { withFields } from "../with-fields.js";
-import { mountFields, withOutput } from "../with-output.js";
+import { withRows } from "../with-rows.js";
+import { withTimedValidation } from "../with-validation.js";
 
-const engine = createSubmissionEngine;
-const define = pipe(defineForm, withFields, withOutput);
 const error = (message: string) => ({ message });
 const at = (message: string, ...path: PropertyKey[]) => ({ message, path });
 const undo = () => { throw new Error("undo"); };
@@ -39,19 +37,15 @@ function server() {
 function mount(options: FieldsetTimingOptions = { on: "input" }) {
   const { ask, ...requests } = server();
   const required = validate((value: string) => (value ? undefined : error("Required")));
-  const mounted = mountFields({
-    definition: define({
-      fields: {
-        name: field("", required, ask, debounceAsync(300)),
-        slow: field("", ask, debounceAsync(1000)),
-        plain: field(""),
-        confirm: field("", validateWith(["plain"], (_confirm: string, _values: { plain: string }) => undefined), ask, debounceAsync(300)),
-        address: { zip: field("", ask, debounceAsync(300)) },
-      },
-    }),
-    engine,
-    timing: fieldTiming(options),
-  });
+  const mounted = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming(options)))({
+    fields: {
+      name: field("", required, ask, debounceAsync(300)),
+      slow: field("", ask, debounceAsync(1000)),
+      plain: field(""),
+      confirm: field("", validateWith(["plain"], (_confirm: string, _values: { plain: string }) => undefined), ask, debounceAsync(300)),
+      address: { zip: field("", ask, debounceAsync(300)) },
+    },
+  }));
   return { ...mounted, ...requests, name: mounted.form.field("name") };
 }
 
@@ -131,15 +125,10 @@ describe("debounceAsync on edits", () => {
   it("delays the checks in rows, whose blur ends every row's", async () => {
     const { ask, asked } = server();
     const row = { id: field(0), email: field("", ask, debounceAsync(300)) };
-    const { form } = mountFields({
-      definition: define({
-        fields: { members: each(row, { keyOf: ({ id }) => id }) },
-        defaultValues: { members: [{ id: 1, email: "a" }, { id: 2, email: "b" }] },
-      }),
-      engine,
-      rows: fieldRows(),
-      timing: fieldTiming({ on: "input" }),
-    });
+    const { form } = mountDefinition(pipe(define, withFields, withRows, withTimedValidation(fieldTiming({ on: "input" })))({
+      fields: { members: each(row, { keyOf: ({ id }) => id }) },
+      defaultValues: { members: [{ id: 1, email: "a" }, { id: 2, email: "b" }] },
+    }));
     const move = () => {
       const [first] = form.rows("members").get().rows;
       if (!first) throw new Error("There are no rows.");
@@ -158,11 +147,7 @@ describe("debounceAsync on edits", () => {
 
   it("covers checks added after it, and the last delay wins", async () => {
     const { ask, asked } = server();
-    const { form } = mountFields({
-      definition: define({ fields: { name: field("", ask, debounceAsync(1000), debounceAsync(100), ask) } }),
-      engine,
-      timing: fieldTiming({ on: "input" }),
-    });
+    const { form } = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming({ on: "input" })))({ fields: { name: field("", ask, debounceAsync(1000), debounceAsync(100), ask) } }));
     form.field("name").setValue("a");
     await vi.advanceTimersByTimeAsync(99);
     expect(asked()).toEqual([]);
@@ -289,11 +274,7 @@ describe("cancelled delays", () => {
   it("skip the field's synchronous checks too", async () => {
     const checked = vi.fn<(value: string) => undefined>();
     const { ask } = server();
-    const { form } = mountFields({
-      definition: define({ fields: { name: field("", validate((value: string) => checked(value)), ask, debounceAsync(300)) } }),
-      engine,
-      timing: fieldTiming({ on: "input" }),
-    });
+    const { form } = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming({ on: "input" })))({ fields: { name: field("", validate((value: string) => checked(value)), ask, debounceAsync(300)) } }));
     form.field("name").setValue("a");
     form.field("name").setValue("ab");
     await vi.advanceTimersByTimeAsync(300);

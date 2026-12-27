@@ -1,24 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
 import { each } from "../../fields/each.js";
 import { field, validate } from "../../fields/field.js";
-import { createSubmissionEngine } from "../../submission/engine.js";
+import { mountDefinition } from "../../fixtures/mount.js";
 import { validateWhen } from "../../validation/conditions.js";
 import { validateWith } from "../../validation/dependencies.js";
 import type { FieldsetFailure } from "../../validation/fieldset.js";
 import type { FieldsetTimingOptions } from "../../validation/fieldset-timing.js";
 import { validateAsync } from "../../validation/validate-async.js";
-import { defineForm } from "../definition.js";
-import { fieldRows } from "../field-rows.js";
+import { define } from "../define.js";
 import { fieldTiming } from "../field-timing.js";
 import { pipe } from "../pipe.js";
 import { withFields } from "../with-fields.js";
-import { mountFields, withOutput } from "../with-output.js";
+import { withRows } from "../with-rows.js";
+import { withTimedValidation } from "../with-validation.js";
 
 interface Contact { id: string; kind: string; value: string }
 interface Member { id: number; role: string; email: string; contacts: Contact[] }
 interface Range { min: number; max: number }
 
-const define = pipe(defineForm, withFields, withOutput);
 const error = (message: string) => ({ message });
 const at = (message: string, ...path: PropertyKey[]) => ({ message, path });
 const offline = new Error("offline");
@@ -56,31 +55,26 @@ function mount(members: readonly Member[], options?: FieldsetTimingOptions) {
       value: field("", validateWith(["kind"], (value: string, { kind }: { kind: string }) => (kind === "mail" ? isMail(value) : undefined))),
     }, { keyOf: ({ id }) => id }),
   };
-  const mounted = mountFields({
-    definition: define({
-      fields: {
-        members: each(row, { keyOf: ({ id }) => id }),
-        range: {
-          min: field(0),
-          max: field(9, validateWith(["min"], (max: number, { min }: { min: number }) => {
-            if (max < 0) throw offline;
-            return max < min ? error("Below min") : undefined;
-          })),
-        },
-        // Reads a whole group and a whole array.
-        size: field(0, validateWith(["range", "members"], (size: number, values: { range: Range; members: readonly { id: number }[] }) => {
-          checkedSize(size);
-          return values.members.length > values.range.max ? error(`Over ${values.range.max}`) : undefined;
+  const mounted = mountDefinition(pipe(define, withFields, withRows, withTimedValidation(fieldTiming(options)))({
+    fields: {
+      members: each(row, { keyOf: ({ id }) => id }),
+      range: {
+        min: field(0),
+        max: field(9, validateWith(["min"], (max: number, { min }: { min: number }) => {
+          if (max < 0) throw offline;
+          return max < min ? error("Below min") : undefined;
         })),
-        // Reads a field that reads others itself.
-        note: field("", validateWith(["size"], (_note: string, { size }: { size: number }) => (size > 5 ? error("Big") : undefined))),
       },
-      defaultValues: { members: [...members] },
-    }),
-    engine: createSubmissionEngine,
-    rows: fieldRows(),
-    timing: fieldTiming(options),
-  });
+      // Reads a whole group and a whole array.
+      size: field(0, validateWith(["range", "members"], (size: number, values: { range: Range; members: readonly { id: number }[] }) => {
+        checkedSize(size);
+        return values.members.length > values.range.max ? error(`Over ${values.range.max}`) : undefined;
+      })),
+      // Reads a field that reads others itself.
+      note: field("", validateWith(["size"], (_note: string, { size }: { size: number }) => (size > 5 ? error("Big") : undefined))),
+    },
+    defaultValues: { members: [...members] },
+  }));
   const { form } = mounted;
   const rows = form.rows("members");
   const rowAt = (index: number) => {
@@ -244,15 +238,10 @@ function mountAsync(options?: FieldsetTimingOptions) {
       requests.push({ id, answer: (message) => { resolve(message === undefined ? undefined : error(message)); }, fail: () => { reject(offline); } });
     }));
   const parts = each({ id: field("", ask) }, { keyOf });
-  const mounted = mountFields({
-    definition: define({
-      fields: { limit: field(3), lines: field(each({ id: field("", ask), parts }, { keyOf }), validateWith(["limit"], notOver)) },
-      defaultValues: { lines: [{ id: "a", parts: [{ id: "a1" }, { id: "a2" }] }, { id: "b", parts: [] }] },
-    }),
-    engine: createSubmissionEngine,
-    rows: fieldRows(),
-    timing: fieldTiming(options),
-  });
+  const mounted = mountDefinition(pipe(define, withFields, withRows, withTimedValidation(fieldTiming(options)))({
+    fields: { limit: field(3), lines: field(each({ id: field("", ask), parts }, { keyOf }), validateWith(["limit"], notOver)) },
+    defaultValues: { lines: [{ id: "a", parts: [{ id: "a1" }, { id: "a2" }] }, { id: "b", parts: [] }] },
+  }));
   const { form } = mounted;
   const rows = form.rows("lines");
   const move = (from: number, to: number) => {

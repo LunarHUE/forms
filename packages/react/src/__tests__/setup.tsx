@@ -1,3 +1,5 @@
+// First, since it has to run before React loads.
+import { resetRefresh } from "./refresh.js";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
 
@@ -7,4 +9,5 @@ configure({ reactStrictMode: true });
 // Vitest runs without globals, so Testing Library can't register its own cleanup.
 afterEach(() => {
   cleanup();
+  resetRefresh();
 });

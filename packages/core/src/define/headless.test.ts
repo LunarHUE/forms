@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { field, validate } from "../fields/field.js";
+import { mountDefinition } from "../fixtures/mount.js";
 import { setIssues } from "../internal/issues.js";
 import { createSubmissionEngine, type SubmissionEngine } from "../submission/engine.js";
-import type { PlatformAbortSignal } from "../value.js";
 import { validateFields } from "../validation/run.js";
+import type { PlatformAbortSignal } from "../value.js";
+import { define } from "./define.js";
 import { defineForm, type Definition } from "./definition.js";
 import { mountForm, type MountFormOptions, type MountTransformOptions } from "./headless.js";
+import { withEngine } from "./with-engine.js";
 
 declare function setTimeout(run: () => void, ms: number): unknown;
 
@@ -20,14 +23,14 @@ interface Props {
 /** Mounts a form whose saves are settled by hand, in `saves`. */
 function make(props: Props = { name: "Ada" }, engine: SubmissionEngine = createSubmissionEngine) {
   const saves: { readonly values: Values; readonly props: Props; readonly done: (result: string) => void; readonly fail: (error: unknown) => void }[] = [];
-  const definition = defineForm(({ name }: Props) => ({
+  const definition = withEngine(engine)(({ name }: Props) => ({
     defaultValues: { name, tags: ["a"] },
     onSubmit: (values, ctx) =>
       new Promise<string>((done, fail) => {
         saves.push({ values, props: ctx.props, done, fail });
       }),
   }));
-  const { form, dispose } = mountForm({ definition, engine }, props);
+  const { form, dispose } = mountDefinition(definition, props);
   const statuses: string[] = [];
   form.status.subscribe(({ status }) => void statuses.push(status));
   return { form, dispose, saves, statuses, name: form.field("name") };
@@ -82,8 +85,8 @@ describe("a form", () => {
   });
 
   it("shares nothing with another instance", async () => {
-    const definition = defineForm({ defaultValues: { name: "" }, onSubmit: (values) => values.name });
-    const mountOne = () => mountForm({ definition, engine: createSubmissionEngine });
+    const definition = define({ defaultValues: { name: "" }, onSubmit: (values) => values.name });
+    const mountOne = () => mountDefinition(definition);
     const [first, second] = [mountOne(), mountOne()];
     first.form.field("name").setValue("Ada");
     await first.form.submit();

@@ -1,18 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineForm } from "../define/definition.js";
-import { fieldRows } from "../define/field-rows.js";
+import { define } from "../define/define.js";
 import { fieldTiming } from "../define/field-timing.js";
-import { mountForm } from "../define/headless.js";
 import { pipe } from "../define/pipe.js";
+import { withEngine } from "../define/with-engine.js";
 import { withFields } from "../define/with-fields.js";
-import { mountFields, withOutput } from "../define/with-output.js";
+import { withRows } from "../define/with-rows.js";
 import { type SubmissionContext, withSubmission } from "../define/with-submission.js";
+import { withTimedValidation, withValidation } from "../define/with-validation.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
+import { mountDefinition, withPlan } from "../fixtures/mount.js";
 import { createSubmissionEngine, type SubmissionEngine } from "../submission/engine.js";
 import { latestWins } from "../submission/latest-wins.js";
 import { quietSaves } from "../submission/quiet-saves.js";
-import { validateFields } from "../validation/run.js";
 import { autosave, type AutosaveStatus } from "./autosave.js";
 import { type Connection, connection } from "./connection.js";
 import { feature } from "./feature.js";
@@ -32,7 +32,7 @@ type Context = SubmissionContext<Values, undefined, SaveArguments>;
 
 const auto: SaveArguments = { auto: true };
 const manual: SaveArguments = { auto: false };
-const isAuto = (intent: SaveArguments) => intent.auto;
+const isAuto = (intent: unknown) => typeof intent === "object" && intent !== null && "auto" in intent && intent.auto === true;
 const required = (value: string) => (value ? undefined : { message: "Required" });
 const wait = 100;
 
@@ -56,18 +56,12 @@ interface Save {
 /** A connected form whose saves wait for the test. An empty title is invalid. */
 function setup(engine: SubmissionEngine = createSubmissionEngine) {
   const saves: Save[] = [];
-  const definition = pipe(defineForm, withSubmission<SaveArguments>())({
-    defaultValues: { title: "one", tags: ["a"] },
+  const { form, dispose } = mountDefinition(withPlan(pipe(withEngine(quietSaves(engine, isAuto)), withFields, withValidation, withSubmission<SaveArguments>())({
+    fields: { title: field("one", validate(required)), tags: field<string[]>(["a"]) },
     onSubmit: (values: Values, context: Context) =>
       new Promise<void>((resolve, fail) => { saves.push({ values, context, resolve, fail }); }),
-  });
-  const { form, dispose } = mountForm({
-    definition,
-    engine: quietSaves(engine, isAuto),
-    validate: (checked) => validateFields(checked, { title: field("", validate(required)) }),
-    features: (plan, made) =>
-      pipe(plan, journal(), connection(), history(made), autosave(made, () => made.submit(auto), wait)),
-  });
+  }), (plan, made) =>
+    pipe(plan, journal(), connection(), history(made), autosave(made, () => made.submit(auto), wait))));
   form.connection.connect();
   const statuses: string[] = [];
   form.autosave.status.subscribe(({ status }) => { statuses.push(status); });
@@ -365,11 +359,7 @@ describe("a save that doesn't succeed", () => {
 
   it("can be a save that throws at once", async () => {
     const error = new Error("broken");
-    const { form } = mountForm({
-      definition: defineForm({ defaultValues: { title: "" } }),
-      engine: createSubmissionEngine,
-      features: (plan, made) => pipe(plan, journal(), connection(), autosave(made, () => { throw error; }, wait)),
-    });
+    const { form } = mountDefinition(withPlan(define({ defaultValues: { title: "" } }), (plan, made) => pipe(plan, journal(), connection(), autosave(made, () => { throw error; }, wait))));
     form.connection.connect();
     form.field("title").setValue("two");
     await pass();
@@ -377,12 +367,8 @@ describe("a save that doesn't succeed", () => {
   });
 
   it("can be one that hides what it sent", async () => {
-    const { form } = mountForm({
-      definition: defineForm({ defaultValues: { title: "" } }),
-      engine: createSubmissionEngine,
-      features: (plan, made) =>
-        pipe(plan, journal(), connection(), autosave(made, () => Promise.resolve({ status: "succeeded", intent: undefined, result: undefined }), wait)),
-    });
+    const { form } = mountDefinition(withPlan(define({ defaultValues: { title: "" } }), (plan, made) =>
+      pipe(plan, journal(), connection(), autosave(made, () => Promise.resolve({ status: "succeeded", intent: undefined, result: undefined }), wait))));
     form.connection.connect();
     form.field("title").setValue("two");
     expect(await form.autosave.flush()).toBe(false);
@@ -730,16 +716,10 @@ describe("going back to the saved values around a quiet submission from outside"
 
   it("works in a timed fieldset form with rows", async () => {
     const sent: string[] = [];
-    const { form } = mountFields({
-      definition: pipe(defineForm, withFields, withOutput, withSubmission<SaveArguments>())({
-        fields: { name: field("A"), members: each({ id: field(0) }) },
-        onSubmit: ({ name }) => { sent.push(name); },
-      }),
-      engine: quietSaves(latestWins(createSubmissionEngine), isAuto),
-      rows: fieldRows(),
-      timing: fieldTiming(),
-      features: (plan, made) => pipe(plan, journal(), connection(), autosave(made, () => made.submit(auto), wait)),
-    });
+    const { form } = mountDefinition(withPlan(pipe(withEngine(quietSaves(latestWins(createSubmissionEngine), isAuto)), withFields, withRows, withTimedValidation(fieldTiming()), withSubmission<SaveArguments>())({
+      fields: { name: field("A"), members: each({ id: field(0) }) },
+      onSubmit: ({ name }) => { sent.push(name); },
+    }), (plan, made) => pipe(plan, journal(), connection(), autosave(made, () => made.submit(auto), wait))));
     form.connection.connect();
     form.field("name").setValue("B");
     await form.submit(auto);
@@ -752,11 +732,7 @@ describe("going back to the saved values around a quiet submission from outside"
 /** A form whose `save` is the given function. `submit` really submits it. */
 function setupSave(makeSave: (submit: () => ReturnType<ReturnType<typeof setup>["form"]["submit"]>) => Parameters<typeof autosave>[1]) {
   const sent: string[] = [];
-  const { form } = mountForm({
-    definition: pipe(defineForm, withSubmission<SaveArguments>())({ defaultValues: { title: "one" }, onSubmit: ({ title }) => { sent.push(title); } }),
-    engine: quietSaves(createSubmissionEngine, isAuto),
-    features: (plan, made) => pipe(plan, journal(), connection(), autosave(made, makeSave(() => made.submit(auto)), wait)),
-  });
+  const { form } = mountDefinition(withPlan(pipe(withEngine(quietSaves(createSubmissionEngine, isAuto)), withSubmission<SaveArguments>())({ defaultValues: { title: "one" }, onSubmit: ({ title }) => { sent.push(title); } }), (plan, made) => pipe(plan, journal(), connection(), autosave(made, makeSave(() => made.submit(auto)), wait))));
   form.connection.connect();
   return { form, sent, title: form.field("title") };
 }
@@ -796,14 +772,10 @@ describe("a save that submits later", () => {
 describe("a form without arguments", () => {
   it("answers a flush when a reset's abort listener submits again at once", async () => {
     const saves: { readonly signal: object; readonly resolve: () => void }[] = [];
-    const { form } = mountForm({
-      definition: defineForm({
-        defaultValues: { title: "one" },
-        onSubmit: (_values, { signal }) => new Promise<void>((resolve) => { saves.push({ signal, resolve }); }),
-      }),
-      engine: createSubmissionEngine,
-      features: (plan, made) => pipe(plan, journal(), connection(), autosave(made, () => made.submit(), wait)),
-    });
+    const { form } = mountDefinition(withPlan(define({
+      defaultValues: { title: "one" },
+      onSubmit: (_values, { signal }) => new Promise<void>((resolve) => { saves.push({ signal, resolve }); }),
+    }), (plan, made) => pipe(plan, journal(), connection(), autosave(made, () => made.submit(), wait))));
     form.connection.connect();
     form.field("title").setValue("two");
     const flushed = form.autosave.flush();
@@ -821,15 +793,10 @@ describe("a form without arguments", () => {
 
   it("doesn't count values as saved when an invalid submission of them starts as a save settles", async () => {
     const saves: { readonly title: string; readonly resolve: () => void }[] = [];
-    const { form } = mountForm({
-      definition: defineForm({
-        defaultValues: { title: "one" },
-        onSubmit: ({ title }) => new Promise<void>((resolve) => { saves.push({ title, resolve }); }),
-      }),
-      engine: createSubmissionEngine,
-      validate: (checked) => validateFields(checked, { title: field("", validate(required)) }),
-      features: (plan, made) => pipe(plan, journal(), connection(), autosave(made, () => made.submit(), wait)),
-    });
+    const { form } = mountDefinition(withPlan(pipe(define, withFields, withValidation)({
+      fields: { title: field("one", validate(required)) },
+      onSubmit: ({ title }) => new Promise<void>((resolve) => { saves.push({ title, resolve }); }),
+    }), (plan, made) => pipe(plan, journal(), connection(), autosave(made, () => made.submit(), wait))));
     form.connection.connect();
     const title = form.field("title");
     title.setValue("A");
@@ -967,11 +934,7 @@ describe("with other features and forms", () => {
       }),
     });
     const onSubmit = vi.fn<(values: { title: string }) => void>();
-    const { form, dispose } = mountForm({
-      definition: defineForm({ defaultValues: { title: "" }, onSubmit: (values) => { onSubmit(values); } }),
-      engine: createSubmissionEngine,
-      features: (plan, made) => pipe(plan, ownJournal(), ownConnection(), autosave(made, () => made.submit(), wait)),
-    });
+    const { form, dispose } = mountDefinition(withPlan(define({ defaultValues: { title: "" }, onSubmit: (values) => { onSubmit(values); } }), (plan, made) => pipe(plan, ownJournal(), ownConnection(), autosave(made, () => made.submit(), wait))));
     form.field("title").setValue("two");
     await pass();
     expect(onSubmit).not.toHaveBeenCalled();
@@ -994,18 +957,11 @@ describe("with other features and forms", () => {
 
   it("saves the output of a timed fieldset form with rows", async () => {
     const sent: unknown[] = [];
-    const definition = pipe(defineForm, withFields, withOutput, withSubmission<SaveArguments>())({
+    const { form } = mountDefinition(withPlan(pipe(withEngine(quietSaves(createSubmissionEngine, isAuto)), withFields, withRows, withTimedValidation(fieldTiming()), withSubmission<SaveArguments>())({
       fields: { name: field("", validate(required)), members: each({ id: field(0), email: field("", validate(required)) }, { keyOf: (row) => row.id }) },
       defaultValues: { name: "Ada", members: [{ id: 1, email: "a@b.c" }, { id: 2, email: "d@e.f" }] },
       onSubmit: (values) => { sent.push(values); },
-    });
-    const { form } = mountFields({
-      definition,
-      engine: quietSaves(createSubmissionEngine, isAuto),
-      rows: fieldRows(),
-      timing: fieldTiming(),
-      features: (plan, made) => pipe(plan, journal(), connection(), autosave(made, () => made.submit(auto), wait)),
-    });
+    }), (plan, made) => pipe(plan, journal(), connection(), autosave(made, () => made.submit(auto), wait))));
     form.connection.connect();
     form.field("name").handleBlur();
     await pass();

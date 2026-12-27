@@ -2,26 +2,88 @@ import { act, render, screen } from "@testing-library/react";
 import { Activity, StrictMode, Suspense, use, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { defineForm } from "../../../core/src/define/definition.js";
-import type { RowsForm } from "../../../core/src/define/field-rows.js";
-import { pipe } from "../../../core/src/define/pipe.js";
-import { withFields } from "../../../core/src/define/with-fields.js";
-import { withOutput } from "../../../core/src/define/with-output.js";
-import type { AsyncChecks } from "../../../core/src/validation/async.js";
-import { createSubmissionEngine, each, field, type Row } from "../index.js";
-import { useCheckedRows, useRows } from "./headless.js";
+import {
+  define,
+  each,
+  field,
+  type KeyedRows,
+  pipe,
+  type Row,
+  useFieldState,
+  useForm,
+  useRows,
+  withFeature,
+  withFields,
+  withRows,
+} from "../index.js";
 import { settle } from "./helpers.js";
 
-// Asynchronous checks of single rows, stopped and started by React's effects.
+// Asynchronous checks of single rows, a feature an app can write with the
+// public steps, stopped and started by React's effects through `onConnect`.
 // Testing Library renders everything here under StrictMode.
 
-const fields = { members: each({ id: field(0), email: field("") }, { keyOf: ({ id }) => id }) };
-const team = pipe(
-  defineForm,
-  withFields,
-  withOutput,
-)({ fields, defaultValues: { members: [{ id: 1, email: "a" }, { id: 2, email: "b" }] } });
-type TeamForm = RowsForm<typeof fields, undefined>["form"];
+interface Person {
+  readonly id: number;
+  readonly email: string;
+}
+
+type Outcome = "fulfilled" | "rejected" | "cancelled";
+
+/** Runs at most one check per row. A run ends when its row is removed and when the form disconnects. */
+function rowChecks(rows: Pick<KeyedRows<Person>, "get" | "subscribe">, onConnect: (start: () => () => void) => unknown) {
+  const pending = new Map<Row, () => void>();
+  let connected = false;
+  onConnect(() => {
+    connected = true;
+    const unsubscribe = rows.subscribe(() => {
+      const present = new Set(rows.get().rows);
+      for (const [row, cancel] of pending) {
+        if (present.has(row)) continue;
+        cancel();
+        onStale(row);
+      }
+    });
+    return () => {
+      // Set first, because an abort listener may start other work.
+      connected = false;
+      unsubscribe();
+      for (const cancel of pending.values()) cancel();
+    };
+  });
+  return {
+    pending,
+    run: (row: Row, start: (signal: AbortSignal) => Promise<string>, apply: (message: string) => void) =>
+      new Promise<Outcome>((resolve) => {
+        if (!connected) {
+          resolve("cancelled");
+          return;
+        }
+        pending.get(row)?.();
+        const controller = new AbortController();
+        const cancel = () => {
+          pending.delete(row);
+          resolve("cancelled");
+          controller.abort();
+        };
+        const end = (status: Outcome, message: string) => {
+          if (pending.get(row) !== cancel) return;
+          pending.delete(row);
+          apply(message);
+          resolve(status);
+        };
+        pending.set(row, cancel);
+        start(controller.signal).then((message) => end("fulfilled", message), () => end("rejected", "failed"));
+      }),
+  };
+}
+
+const people = pipe(define, withFields, withRows)({
+  fields: { members: each({ id: field(0), email: field("") }, { keyOf: ({ id }) => id }) },
+  defaultValues: { members: [{ id: 1, email: "a" }, { id: 2, email: "b" }] },
+});
+const team = withFeature(people, "checks", (owner, onConnect) => rowChecks(owner.rows("members"), onConnect));
+const useTeam = () => useForm(team);
+type TeamForm = ReturnType<typeof useTeam>;
 
 /** One call of the check. It ignores its signal and settles by hand, like a request that can't be stopped. */
 interface Call {
@@ -36,7 +98,6 @@ const applied = vi.fn<(email: string, message: string) => void>();
 const settled = vi.fn<(status: string) => void>();
 const onStale = vi.fn<(row: Row) => void>();
 let form: TeamForm;
-let checks: AsyncChecks<Row>;
 
 beforeEach(() => {
   calls.length = 0;
@@ -44,13 +105,13 @@ beforeEach(() => {
 });
 
 /** Hands what `Team` mounted to the tests. */
-function expose(mounted: { readonly form: TeamForm; readonly checks: AsyncChecks<Row> }) {
-  ({ form, checks } = mounted);
+function expose(mounted: TeamForm) {
+  form = mounted;
 }
 
-/** Starts the check of `row`, which puts its message on wherever the row is by then. */
-function check(on: AsyncChecks<Row>, to: TeamForm, row: Row, email: string) {
-  void on
+/** Starts the check of `row`, which puts its message on the row's email, wherever the row is by then. */
+function check(to: TeamForm, row: Row, email: string) {
+  void to.checks
     .run(
       row,
       (signal) =>
@@ -58,15 +119,12 @@ function check(on: AsyncChecks<Row>, to: TeamForm, row: Row, email: string) {
           calls.push({ email, done, fail });
           signal.addEventListener("abort", () => aborted(email));
         }),
-      (result) => {
-        const message = result.status === "fulfilled" ? result.value : "failed";
+      (message) => {
         applied(email, message);
-        const index = to.rows("members").get().rows.indexOf(row);
-        const { errors } = to.field("members").get();
-        to.field("members").setErrors([...errors.filter(({ path }) => path?.[1] !== index), { message, path: ["members", index, "email"] }]);
+        to.rows("members").field(row, "email").setErrors({ message });
       },
     )
-    .then(({ status }) => settled(status));
+    .then((status) => settled(status));
 }
 
 interface TeamProps {
@@ -74,23 +132,21 @@ interface TeamProps {
   readonly auto?: boolean;
 }
 
-function Member(props: TeamProps & { readonly form: TeamForm; readonly checks: AsyncChecks<Row>; readonly row: Row; readonly email: string }) {
-  const { auto, form: owner, checks: own, row, email } = props;
+function Member({ auto, form: owner, row }: TeamProps & { readonly form: TeamForm; readonly row: Row }) {
+  const { value: email } = useFieldState(owner.rows("members").field(row, "email"));
   useEffect(() => {
-    if (auto) check(own, owner, row, email);
-  }, [auto, own, owner, row, email]);
+    if (auto) check(owner, row, email);
+  }, [auto, owner, row, email]);
   return <li>{email}</li>;
 }
 
 function Team({ auto }: TeamProps) {
-  const mounted = useCheckedRows({ definition: team, engine: createSubmissionEngine, onStale });
-  const { items, rows } = useRows(mounted.form.field("members"), mounted.form.rows("members"));
+  const mounted = useTeam();
+  const rows = useRows(mounted.rows("members"));
   useEffect(() => expose(mounted), [mounted]);
   return (
     <ul>
-      {rows.map((row, index) => (
-        <Member key={row.id} auto={auto ?? false} form={mounted.form} checks={mounted.checks} row={row} email={items[index]?.email ?? ""} />
-      ))}
+      {rows.map((row) => <Member key={row.id} auto={auto ?? false} form={mounted} row={row} />)}
     </ul>
   );
 }
@@ -108,7 +164,9 @@ function rowAt(index: number): Row {
 }
 
 const shown = () => screen.getAllByRole("listitem").map(({ textContent }) => textContent);
-const errors = () => form.field("members").get().errors.map(({ message, path }) => [path?.[1], message]);
+const emailOf = (row: Row) => form.rows("members").field(row, "email");
+/** The errors on the emails, each with the index of its row. */
+const errors = () => form.rows("members").get().rows.flatMap((row, index) => emailOf(row).get().errors.map(({ message }) => [index, message]));
 const emails = () => calls.map(({ email }) => email);
 const abortedEmails = () => aborted.mock.calls.map(([email]) => email);
 const statuses = () => settled.mock.calls.map(([status]) => status);
@@ -130,15 +188,15 @@ describe("a pending row check", () => {
     const [first, second] = [rowAt(0), rowAt(1)];
     const listener = vi.fn<() => void>();
     form.subscribe(listener);
-    check(checks, form, first, "a");
-    check(checks, form, second, "b");
+    check(form, first, "a");
+    check(form, second, "b");
     // What an abort listener starts is refused too.
-    aborted.mockImplementation((email) => { check(checks, form, first, `again ${email}`); });
+    aborted.mockImplementation((email) => { check(form, first, `again ${email}`); });
     unmount();
     expect(abortedEmails()).toEqual(["a", "b"]);
-    expect(checks.pending.size).toBe(0);
+    expect(form.checks.pending.size).toBe(0);
 
-    check(checks, form, first, "late");
+    check(form, first, "late");
     await finishAll("taken");
     expect(emails()).toEqual(["a", "b"]);
     expect(abortedEmails()).toEqual(["a", "b"]);
@@ -153,12 +211,12 @@ describe("a pending row check", () => {
     const [mounted, first, second] = [form, rowAt(0), rowAt(1)];
     act(() => {
       form.rows("members").move(second, 0);
-      form.field("members").setErrors([{ message: "kept", path: ["members", 1, "email"] }]);
+      emailOf(first).setErrors({ message: "kept" });
     });
-    check(checks, form, second, "b");
+    check(form, second, "b");
     rerender(page("hidden"));
     expect(abortedEmails()).toEqual(["b"]);
-    check(checks, form, second, "hidden");
+    check(form, second, "hidden");
     await finishAll("taken");
     expect(emails()).toEqual(["b"]);
     expect(statuses()).toEqual(["cancelled", "cancelled"]);
@@ -173,12 +231,12 @@ describe("a pending row check", () => {
     // Showing the form restarts nothing by itself.
     expect(emails()).toEqual(["b"]);
 
-    check(checks, form, second, "b");
+    check(form, second, "b");
     act(() => form.rows("members").move(second, 1));
     calls[1]?.done("taken");
     await act(settle);
-    // The move is an edit, which clears the errors set by hand. The answer goes where the row is now.
-    expect(errors()).toEqual([[1, "taken"]]);
+    // Each error follows its row, and the answer goes where its row is now.
+    expect(errors()).toEqual([[0, "kept"], [1, "taken"]]);
     expect(onStale).not.toHaveBeenCalled();
     expect(abortedEmails()).toEqual(["b"]);
   });
@@ -186,13 +244,13 @@ describe("a pending row check", () => {
   it("is cancelled with its row, and once only when the form then goes away", async () => {
     const { unmount } = render(<Team />);
     const [first, second] = [rowAt(0), rowAt(1)];
-    check(checks, form, first, "a");
-    check(checks, form, second, "b");
-    onStale.mockImplementation((row) => { expect(checks.pending.has(row)).toBe(false); });
+    check(form, first, "a");
+    check(form, second, "b");
+    onStale.mockImplementation((row) => { expect(form.checks.pending.has(row)).toBe(false); });
     act(() => form.rows("members").remove(first));
     expect(abortedEmails()).toEqual(["a"]);
     expect(onStale.mock.calls).toEqual([[first]]);
-    expect(checks.pending.has(second)).toBe(true);
+    expect(form.checks.pending.has(second)).toBe(true);
     unmount();
     expect(abortedEmails()).toEqual(["a", "b"]);
     expect(onStale).toHaveBeenCalledOnce();
@@ -202,7 +260,7 @@ describe("a pending row check", () => {
 
   it("is cancelled even when a status listener throws", () => {
     const { unmount } = render(<Team />);
-    check(checks, form, rowAt(0), "a");
+    check(form, rowAt(0), "a");
     void form.submit();
     form.status.subscribe(() => { throw new Error("stop"); });
     expect(unmount).toThrow("stop");
@@ -216,11 +274,11 @@ describe("a check started by an effect", () => {
     // The extra unmount cancelled the first run of each row.
     expect(emails()).toEqual(["a", "b", "a", "b"]);
     expect(abortedEmails()).toEqual(["a", "b"]);
-    expect(checks.pending.size).toBe(2);
+    expect(form.checks.pending.size).toBe(2);
     await finishAll("taken");
     expect(applied.mock.calls).toEqual([["a", "taken"], ["b", "failed"]]);
     expect(errors()).toEqual([[0, "taken"], [1, "failed"]]);
-    expect(checks.pending.size).toBe(0);
+    expect(form.checks.pending.size).toBe(0);
   });
 
   it("starts again when an Activity shows the form, and the hidden run can't answer for it", async () => {
@@ -229,9 +287,9 @@ describe("a check started by an effect", () => {
     aborted.mockClear();
     for (let round = 0; round < 2; round++) {
       rerender(page("hidden", true));
-      expect(checks.pending.size).toBe(0);
+      expect(form.checks.pending.size).toBe(0);
       rerender(page("visible", true));
-      expect(checks.pending.size).toBe(2);
+      expect(form.checks.pending.size).toBe(2);
     }
     // StrictMode may start and cancel extra runs, so only the last of each row is live.
     const last = calls.slice(-2);
@@ -263,13 +321,13 @@ describe("Suspense", () => {
     };
     act(() => root.render(tree(false)));
     const [mounted, first] = [form, rowAt(0)];
-    check(checks, form, first, "a");
+    check(form, first, "a");
     await act(async () => {
       root.render(tree(true));
       await settle();
     });
     expect(container.textContent).toContain("loading");
-    expect(checks.pending.has(first)).toBe(true);
+    expect(form.checks.pending.has(first)).toBe(true);
     expect(aborted).not.toHaveBeenCalled();
     await act(async () => {
       load("loaded");

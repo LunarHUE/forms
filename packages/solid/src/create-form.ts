@@ -1,21 +1,20 @@
 import type { DefinedForm, DefinitionInstance, HeadlessForm, ResolveArgs, SubmitStatus } from "@lunarhue/forms-core";
-import { batch, createSignal, onMounted } from "#solid";
+import { batched, onMounted } from "#solid";
 import { onCleanup } from "solid-js";
+import { snapshotReader } from "./reader.js";
 
-/**
- * Makes `form` one for Solid. Core calls the listeners of a commit one by one,
- * and Solid 1 would run effects between them, so `run` and `reset` are batched.
- */
+/** No submission has started when a form is made, so the server renders this. */
+const idle: SubmitStatus<never> = { status: "idle" };
+
+/** Makes `form` one for Solid, whose `status` is an accessor. */
 function adaptHeadless(form: HeadlessForm<unknown, unknown>): object {
-  // A submit can start in a component body, so the signal allows owned writes.
-  const [status, setStatus] = createSignal(form.status.get(), { ownedWrite: true });
-  onCleanup(form.status.subscribe(() => setStatus(form.status.get())));
-  return {
-    ...form,
-    status,
-    run: <T>(fn: () => T): T => batch(() => form.run(fn)),
-    reset: (options?: Parameters<typeof form.reset>[0]) => batch(() => form.reset(options)),
+  const { get, subscribe } = form.status;
+  const initial = () => {
+    const now = get();
+    // The form's own idle object, so that nothing updates after hydration when no submission has started.
+    return now.status === "idle" ? now : idle;
   };
+  return { ...form, status: snapshotReader(get, initial, subscribe) };
 }
 
 /** A definition with its types erased. */
@@ -27,7 +26,6 @@ interface Mountable {
 function mountDefinition(definition: Mountable, ...props: unknown[]): object {
   const instance = definition["~mount"](...props);
   onCleanup(instance.dispose);
-  instance["~batch"]?.(batch);
   // Only then, since a form without features has nothing to start, and in Solid 2 the effect takes a hydration id.
   if ("~features" in definition) {
     onMounted(() => {
@@ -44,9 +42,7 @@ function mountDefinition(definition: Mountable, ...props: unknown[]): object {
       }
     });
   }
-  // `define` mounts a headless form.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return adaptHeadless(instance.form as HeadlessForm<unknown, unknown>);
+  return adaptHeadless(batched(instance));
 }
 
 /** The form `createForm` makes from a definition of `define`. */

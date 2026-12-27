@@ -2,7 +2,7 @@ import type { FormError, Many } from "../errors.js";
 import type { SetValue, WriteOptions } from "../handle.js";
 import type { DeepReadonly } from "../value.js";
 import { own } from "./equality.js";
-import { type Cell, type FormKey, type FormState, listAt, sameFieldIn, sameState } from "./form-state.js";
+import { type Cell, type ErrorWriter, type FormKey, type FormState, listAt, sameFieldIn, sameState } from "./form-state.js";
 import { memo } from "./memo.js";
 import { errorList, written } from "./write.js";
 
@@ -106,7 +106,7 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
       },
       // Keyed rows pass `cells`.
       setTouched: (touched?: boolean, cells?: readonly Cell[]) => state.setTouched(key, touched, cells),
-      setErrors: (errors: unknown, relocating?: boolean) => state.setErrors(key, errorList(errors), relocating),
+      setErrors: (errors: unknown, writer?: ErrorWriter) => state.setErrors(key, errorList(errors), writer),
     };
   };
 

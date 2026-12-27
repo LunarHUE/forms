@@ -1,4 +1,4 @@
-import { isPlainObject, own } from "../internal/equality.js";
+import { hasOwn, isPlainObject, own } from "../internal/equality.js";
 import { restoreOrigin } from "../internal/restore-origin.js";
 import type { Connection } from "./connection.js";
 import { feature, type FeatureContext } from "./feature.js";
@@ -48,7 +48,7 @@ function defaultStorage(): StorageLike | undefined {
 }
 
 /** Returns the `start` of the form's connection resource. */
-function createPersistence(journal: OriginJournal, form: PersistForm, { key, storage }: PersistOptions): () => () => void {
+function createPersistence(journal: OriginJournal, form: PersistForm, { key, storage }: PersistOptions, fields?: object): () => () => void {
   const initial = form.get().values;
   // The values that need no save. A reset can bring back this very object, so a draft clears it.
   let saved: object | undefined = initial;
@@ -95,6 +95,8 @@ function createPersistence(journal: OriginJournal, form: PersistForm, { key, sto
       saved = undefined;
       journal.runAs(restoreOrigin, () => {
         for (const [name, item] of Object.entries(value)) {
+          // Only a declared fieldset tells us which optional fields still belong to the form.
+          if (fields && !hasOwn(fields, name)) continue;
           // Changed before the form was connected, so newer than what was saved.
           if (!Object.is(own(before, name), own(initial, name))) continue;
           // Nothing checks that a saved value still has the field's type.
@@ -183,7 +185,8 @@ export const persist = /* @__PURE__ */ feature({
     { form: { journal, connection }, onCleanup }: FeatureContext<{ journal: OriginJournal; connection: Connection }>,
     form: PersistForm,
     options: string | PersistOptions,
+    fields?: object,
   ): void {
-    onCleanup(connection.add(createPersistence(journal, form, typeof options === "string" ? { key: options } : options)));
+    onCleanup(connection.add(createPersistence(journal, form, typeof options === "string" ? { key: options } : options, fields)));
   },
 });

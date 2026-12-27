@@ -23,7 +23,7 @@ describe("persist", () => {
     const { form } = mountForm({ definition, engine, features: (plan, made) => pipe(plan, journal(), connection(), persist(made, "draft")) });
     expectTypeOf(form.persist).toEqualTypeOf<void>();
     expectTypeOf(form.connection).toEqualTypeOf<Connection>();
-    expectTypeOf(persist).parameters.toEqualTypeOf<[form: PersistForm, options: string | PersistOptions]>();
+    expectTypeOf(persist).parameters.toEqualTypeOf<[form: PersistForm, options: string | PersistOptions, fields?: object | undefined]>();
     mountForm({ definition, engine, features: (plan, made) => pipe(plan, journal(), connection(), persist(made, { key: "draft", storage })) });
     // @ts-expect-error The key is missing.
     mountForm({ definition, engine, features: (plan, made) => pipe(plan, journal(), connection(), persist(made, { storage })) });

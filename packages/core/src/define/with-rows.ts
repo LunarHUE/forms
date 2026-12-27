@@ -61,36 +61,24 @@ export interface RowsDefine<Options extends ConfigOption> {
  * they refuse the write or reset that has them, before anything changes.
  */
 export function withRows<Options extends ConfigOption>(define: FieldsDefine<Options>): RowsDefine<Options> {
-  return <F extends Fieldset, Props, Result>(
+  const defineRows = <F extends Fieldset, Props, Result>(
     config: FieldsConfig<Options, F, Props, Result> | ((props: Props) => FieldsConfig<Options, F, Props, Result>),
   ): RowsDefinition<Options, F, Props, Result> => {
-    /** Gives the mount that is about to resolve its config the fields in it. */
-    let claim: ((own: Fieldset) => void) | undefined;
-    const definition = define<F, Props, Result>((props: Props) => {
-      // Taken before the config runs, since that or the engine may resolve or mount this definition again.
-      const give = claim;
-      claim = undefined;
-      const made = typeof config === "function" ? config(props) : config;
-      give?.(made.fields);
-      return made;
-    });
+    const definition = define<F, Props, Result>(config);
     // The public `define` sets it.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    const mount = definition["~mount"] as (...props: readonly unknown[]) => DefinitionInstance;
+    const mount = definition["~mount"] as (...props: readonly unknown[]) => DefinitionInstance & { readonly "~fields": F };
     return {
       ...definition,
       "~mount": (...props) => {
-        let fields: Fieldset = {};
-        claim = (own) => { fields = own; };
-        // It resolves the config before it calls anything else.
         const instance = mount(...props);
         // `define` mounts a headless form, which has all of these.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         const form = instance.form as FormAround;
         const array = memo(new Map<string, RootHandle>(), (key) => keepErrors(form.field(key), form));
-        const { rows, track } = createItemRows(fields, (member, state = form.get()) => state[member], array, form);
+        const { rows, track } = createItemRows(instance["~fields"], (member, state = form.get()) => state[member], array, form);
         track(form.get().values);
-        form.beforeWrite(({ values }) => { track(values); });
+        form.beforeWrite(({ values }, _before, undo) => { track(values, undo); });
         form.subscribe(forgetCells);
         // `FormRows` allows only the names of `each` fields.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
@@ -98,4 +86,6 @@ export function withRows<Options extends ConfigOption>(define: FieldsDefine<Opti
       },
     };
   };
+  // `withSchema` refuses options by their names.
+  return Object.assign(defineRows, define);
 }

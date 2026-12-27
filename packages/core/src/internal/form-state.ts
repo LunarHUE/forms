@@ -53,6 +53,13 @@ export interface CheckMark {
 export type FirstChecks = ReadonlyMap<string | CheckMark, CheckMark | undefined>;
 
 /**
+ * Whose errors a `setErrors` writes, for what tells manual errors from a rejection's. True for a
+ * write that only moves errors. A function picks the ones it writes, in this and any later list,
+ * so that the rest keep their owner. Without one, all of the field's errors are the writer's.
+ */
+export type ErrorWriter = true | ((this: void, error: object) => boolean);
+
+/**
  * The state of one form. Each write is one commit, and `run` makes several
  * writes one commit that a throw rolls back whole. A write, or an outermost
  * `run`, that leaves the contents as they were wakes nobody.
@@ -70,7 +77,7 @@ export interface FormState<V, E = FormError> extends Pick<TransactionState<FormS
   /** `cells` is internal. It replaces the touched cells of all keyed rows. */
   setTouched(this: void, key: FormKey<V>, touched?: boolean, cells?: readonly Cell[]): void;
   /** Replaces one field's user errors. An empty list clears them. Validation issues stay. */
-  setErrors(this: void, key: FormKey<V>, errors: readonly E[], relocating?: boolean): void;
+  setErrors(this: void, key: FormKey<V>, errors: readonly E[], writer?: ErrorWriter): void;
   /**
    * Goes back to the baseline, or to the value the form started with, or to
    * new `values`. The result is the new baseline, and every flag and error is cleared.
@@ -111,11 +118,13 @@ function put(record: object, key: string, value: unknown): object {
   return next;
 }
 
+export const emptyList: readonly never[] = [];
+
 /** The list at `key` of an `errors` or `issues` record. Empty when there is none. */
 export function listAt(record: object, key: string): readonly unknown[] {
   // Only lists are ever put in these two records.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return (own(record, key) ?? []) as readonly unknown[];
+  return (own(record, key) ?? emptyList) as readonly unknown[];
 }
 
 /**

@@ -1,8 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { defineForm } from "../define/definition.js";
-import { mountForm } from "../define/headless.js";
 import { pipe } from "../define/pipe.js";
+import { withEngine } from "../define/with-engine.js";
+import { withFields } from "../define/with-fields.js";
 import { withSubmission, type SubmissionContext } from "../define/with-submission.js";
+import { withValidation } from "../define/with-validation.js";
+import { field, type Field } from "../fields/field.js";
+import { mountDefinition } from "../fixtures/mount.js";
+import { validateAsync } from "../validation/validate-async.js";
 import type { PlatformAbortSignal } from "../value.js";
 import { createSubmissionEngine, type SubmissionEngine, type SubmissionHooks } from "./engine.js";
 import { latestWins } from "./latest-wins.js";
@@ -208,7 +212,7 @@ it("calls a custom engine's methods on the engine", async () => {
   expect(cancel).toHaveBeenCalledTimes(2);
 });
 
-describe("in mountForm", () => {
+describe("in a mounted form", () => {
   interface Values {
     title: string;
   }
@@ -217,9 +221,10 @@ describe("in mountForm", () => {
   }
   type Context = SubmissionContext<Values, undefined, SaveArguments>;
 
-  function mountPost(options: Pick<Parameters<typeof mountForm<Values, undefined, unknown>>[0], "validate"> = {}, use: SubmissionEngine = engine) {
+  function mountPost(use: SubmissionEngine = engine, title: Field<string, string> = field("")) {
     const saves: { values: Values; context: Context; resolve: (id: string) => void }[] = [];
-    const definition = pipe(defineForm, withSubmission<SaveArguments>())({
+    const definition = pipe(withEngine(use), withFields, withValidation, withSubmission<SaveArguments>())({
+      fields: { title },
       defaultValues: { title: "" },
       submitDefaults: { action: "draft" },
       onSubmit: (values: Values, context: Context) =>
@@ -227,7 +232,7 @@ describe("in mountForm", () => {
           saves.push({ values, context, resolve });
         }),
     });
-    const { form, dispose } = mountForm({ definition, engine: use, ...options });
+    const { form, dispose } = mountDefinition(definition);
     const save = (index: number) => {
       const found = saves[index];
       if (!found) throw new Error(`Save ${index} hasn't started`);
@@ -237,7 +242,7 @@ describe("in mountForm", () => {
   }
 
   it("still joins the pending submission with the engine as it is", async () => {
-    const { form, saves, save } = mountPost({}, createSubmissionEngine);
+    const { form, saves, save } = mountPost(createSubmissionEngine);
     const first = form.submit({ action: "publish" });
     expect(form.submit({ action: "draft" })).toBe(first);
     await nextTurn();
@@ -276,30 +281,28 @@ describe("in mountForm", () => {
   });
 
   it("aborts a pending check, whose late result and issues are dropped", async () => {
-    const checks: { signal: PlatformAbortSignal; finish: (valid: boolean) => void }[] = [];
-    const { form, saves, save } = mountPost({
-      validate: async (checked, { input, signal }) => {
-        const valid = await new Promise<boolean>((finish) => {
-          checks.push({ signal, finish });
-        });
-        checked.update({ errors: { title: [{ message: `Checked ${input.title}` }] } });
-        return valid && { input, output: input };
-      },
-    });
+    const checks: { signal: PlatformAbortSignal | undefined; finish: (valid: boolean) => void }[] = [];
+    const check = validateAsync((value: string, { signal }) => new Promise<{ message: string } | undefined>((done) => {
+      checks.push({ signal, finish: (valid) => { done(valid ? undefined : { message: `Checked ${value}` }); } });
+    }));
+    const { form, saves, save } = mountPost(engine, field("", check));
     form.field("title").setValue("one");
     const first = form.submit();
     form.field("title").setValue("two");
     const second = form.submit();
-    expect(checks.map(({ signal }) => signal.aborted)).toEqual([true, false]);
-    checks[0]?.finish(true);
+    expect(checks.map(({ signal }) => signal?.aborted)).toEqual([true, false]);
+    checks[0]?.finish(false);
     await nextTurn();
     expect(saves).toEqual([]);
     expect(form.get().errors).toEqual({});
     checks[1]?.finish(true);
     await nextTurn();
-    expect(form.get().errors).toEqual({ title: [{ message: "Checked two" }] });
     save(0).resolve("2");
     expect([(await first).status, (await second).status]).toEqual(["cancelled", "succeeded"]);
+    const third = form.submit();
+    checks[2]?.finish(false);
+    expect((await third).status).toBe("invalid");
+    expect(form.get().errors).toMatchObject({ title: [{ message: "Checked two" }] });
   });
 
   it("resets to idle and ignores both saves", async () => {

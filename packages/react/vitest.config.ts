@@ -47,6 +47,7 @@ function reactCompilerPlugin(): Plugin {
   };
 }
 
+// `vitest.react-uncompiled.config.ts` runs the same tests without the Compiler.
 // The type tests here use JSX, so they are .test-d.tsx as well as .test-d.ts.
 // Runtime tests are .test.tsx and run in jsdom, all under StrictMode (see src/__tests__/setup.tsx).
 export default {

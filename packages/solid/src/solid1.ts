@@ -1,6 +1,8 @@
 // The Solid calls the adapter makes that differ between Solid 1 and Solid 2,
 // for Solid 1. See `solid2.ts`, which exports the same names with the same types.
+import type { DefinitionInstance, HeadlessForm } from "@lunarhue/forms-core";
 import {
+  batch,
   createEffect,
   createSignal as signal,
   onCleanup,
@@ -48,8 +50,18 @@ export function disposal(owner: Owner): () => boolean {
 }
 
 /**
- * Runs `fn` and holds its writes until it returns. Solid 1 applies a write
- * outside a batch at once, so a render effect would rewrite the DOM before
- * `fn` reads it.
+ * Returns the form of `instance` with its commits batched. Core calls the
+ * listeners of a commit one by one, and Solid 1 applies a write outside a
+ * batch at once, so it would run effects between them.
  */
-export { batch } from "solid-js";
+export function batched(instance: DefinitionInstance): HeadlessForm<unknown, unknown> {
+  instance["~batch"]?.(batch);
+  // `define` mounts a headless form.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const form = instance.form as HeadlessForm<unknown, unknown>;
+  return {
+    ...form,
+    run: (fn) => batch(() => form.run(fn)),
+    reset: (options) => batch(() => form.reset(options)),
+  };
+}

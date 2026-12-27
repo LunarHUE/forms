@@ -2,9 +2,11 @@ import type { FormError } from "../errors.js";
 import type { Field } from "../fields/field.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
 import { findPlace, type Place, places, type TrackedRows } from "../fields/keyed-rows.js";
+import { own, sameEntries } from "../internal/equality.js";
 import { listAt, type FormState } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
 import { validateFieldset } from "../validation/fieldset.js";
+import { followNested, nodeAt } from "../validation/follow-rows.js";
 import type { DefinitionInstance } from "./definition.js";
 import type { ConfigOption, ExtendedDefinition, OptionError } from "./extension.js";
 import type { FieldTimingConnection, FieldTimingSource, TimedMembers } from "./field-timing.js";
@@ -99,10 +101,10 @@ interface FormTiming extends Pick<FieldTimingConnection<Fieldset>, "pause"> {
 /** By the form's `get`, since a definition may make another form while it still makes one. */
 const validations = new WeakMap<object, FormValidation>();
 
-/** The error at a place, with `rest` after the place's own path. */
-function placed(error: FormError, place: Place, now: NonNullable<ReturnType<Place>>, rest: readonly PropertyKey[]): FieldsetError {
-  const copy = { ...error, path: [...now.path, ...rest] };
-  places.set(copy, place);
+/** The error with another path, still on its `place` if it has one. */
+function placed(error: FormError, place: Place | undefined, path: readonly PropertyKey[]): FieldsetError {
+  const copy = { ...error, path };
+  if (place) places.set(copy, place);
   return copy;
 }
 
@@ -119,7 +121,7 @@ function validation({ fields, validate, finish = (form) => form }: NonNullable<W
     const rows = rowsOf?.(key);
     const found = rows && findPlace(rows, () => ({ path: [key] }), path, 1);
     const now = found?.();
-    return found && now ? placed(error, found, now, path.slice(now.path.length)) : error;
+    return found && now ? placed(error, found, [...now.path, ...path.slice(now.path.length)]) : error;
   };
   const follow = (state: FormState<Values>): FormState<Values> => ({
     ...state,
@@ -129,18 +131,23 @@ function validation({ fields, validate, finish = (form) => form }: NonNullable<W
         // Only the checks and this put issues on the form.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         const issues = listAt(state.get().issues, key) as readonly FieldsetError[];
+        // Where an issue without a place starts, which is on a group, a plain field or the array itself.
+        const root = () => ({ path: [key], value: own(state.get().values, key) });
         const held = issues.map((error) => {
           const place = places.get(error);
-          return { error, place, depth: place?.()?.path.length };
+          return { error, place, was: (place ?? root)() };
         });
         state.setValue(key, value, options);
-        const next = held.flatMap(({ error, place, depth }) => {
-          // An error of the array itself, or of a field without rows.
-          if (!place) return error;
-          const now = place();
-          if (!now) return [];
+        const next = held.flatMap(({ error, place, was }) => {
+          const now = (place ?? root)();
+          if (!now || !was) return [];
           const { path = [] } = error;
-          return now.path.every((segment, at) => segment === path[at]) ? error : placed(error, place, now, path.slice(depth));
+          const at = was.path.length;
+          const moved = [...now.path, ...path.slice(at)];
+          // A place is a row or a field directly in one. Arrays in a group have no tracked rows, so this finds theirs.
+          const found = rowsOf ? followNested(nodeAt(fields, was.path), moved, at, was.value, now.value) : moved;
+          if (!found) return [];
+          return sameEntries(found, path) ? error : placed(error, place, found);
         });
         if (next.some((error, at) => error !== issues[at]) || next.length < issues.length) setIssues(state, key, next);
       });
@@ -214,9 +221,14 @@ function connectTiming<I extends DefinitionInstance>(instance: I, timed: FormTim
  * errors have the paths into its rows from when they were checked. With it, an
  * issue in a row goes on the field it is about, at any depth, and is in that
  * field's `errors` before its user errors. It follows the row and its parents
- * when they move, in the same commit, and goes away with them. An edit keeps it
- * until the next submit, as for any field. An issue about a whole row is only
- * in the errors of the top-level array, and follows the row too.
+ * when they move, in the same commit, and goes away with them. So does an issue
+ * in the rows of an `each` inside a group, which are matched by its `keyOf`, or
+ * else by their objects. An edit keeps it until the next submit, as for any
+ * field. An issue about a whole row is only in the errors of the top-level
+ * array, and follows the row too.
+ *
+ * An edit during asynchronous checks drops the issues it may have made stale.
+ * When that leaves none to show, the submission settles as `cancelled`.
  *
  * `onSubmit` gets what the schemas return, in new objects and arrays, without
  * the fields whose `submitWhen` is false. The form keeps the values as they
@@ -256,13 +268,13 @@ export function withTimedValidation(
  * `define` is typed as after `withRows`, but may be without that step.
  */
 function validated<Options extends ConfigOption>(
-  define: RowsDefine<Options>,
+  define: RowsDefine<Options> & { readonly optionNames?: readonly string[] },
   connect: <I extends DefinitionInstance>(instance: I, timed: FormTiming | undefined) => I,
   timing?: FieldTimingSource,
 ): <F extends Fieldset, Props, Result>(
   config: OutputConfig<Options, F, Props, Result> | ((props: Props) => OutputConfig<Options, F, Props, Result>),
 ) => ValidatedDefinition<Options, F, Props, Result, true> {
-  return <F extends Fieldset, Props, Result>(
+  const defineValidated = <F extends Fieldset, Props, Result>(
     config: OutputConfig<Options, F, Props, Result> | ((props: Props) => OutputConfig<Options, F, Props, Result>),
   ): ValidatedDefinition<Options, F, Props, Result, true> => {
     const definition = define<F, Props, Result>((props: Props) => {
@@ -288,4 +300,6 @@ function validated<Options extends ConfigOption>(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     return extended as unknown as ValidatedDefinition<Options, F, Props, Result, true>;
   };
+  // As in `withRows`.
+  return Object.assign(defineValidated, define);
 }

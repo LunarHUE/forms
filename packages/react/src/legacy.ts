@@ -92,6 +92,18 @@ const useStoreOnServer: UseSyncExternalStore = (_subscribe, getSnapshot, getServ
 export const useSyncExternalStore: UseSyncExternalStore =
   optional("useSyncExternalStore") ?? (onServer ? useStoreOnServer : useStoreOnClient);
 
+const noStore = () => () => {};
+const nothing = () => {};
+
+/**
+ * Runs `note` while the component first renders over the server's HTML, as in
+ * `react18.ts`. React 16 and 17 don't tell a component that it hydrates, so
+ * there it runs in every first render.
+ */
+export const useBeforeHydration: (note: () => void) => void = optional("useSyncExternalStore")
+  ? (note) => useSyncExternalStore(noStore, nothing, note)
+  : (note) => void useState(note);
+
 let lastId = 0;
 const newId = (): string => `:f${(lastId += 1).toString(36)}:`;
 

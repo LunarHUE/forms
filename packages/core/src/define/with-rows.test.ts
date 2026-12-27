@@ -39,6 +39,21 @@ function mount(definition: { readonly "~mount": (...props: readonly unknown[]) =
 }
 
 describe("withRows", () => {
+  it("forgets row identities assigned to an array in a rolled back edit", () => {
+    const { form, at } = mount(team);
+    const original = at(0);
+    const next = [{ ...ada, name: "Lovelace" }];
+    const membersField = form.field("members");
+    expect(() => form.run(() => {
+      membersField.setValue([]);
+      membersField.setValue(next);
+      expect(at(0)).not.toBe(original);
+      throw new Error("abort");
+    })).toThrow("abort");
+    membersField.setValue(next);
+    expect(at(0)).toBe(original);
+  });
+
   it("edits, moves, adds and removes rows by identity, and submits them", async () => {
     const { form, rows, at, names } = mount(team);
     expect(form.rows("members")).toBe(rows);

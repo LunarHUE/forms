@@ -1,17 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
-import { defineForm } from "../../define/definition.js";
-import { fieldRows } from "../../define/field-rows.js";
+import { define } from "../../define/define.js";
 import { fieldTiming } from "../../define/field-timing.js";
-import { withRowErrors } from "../../define/output-submission.js";
 import { pipe } from "../../define/pipe.js";
 import { withFields } from "../../define/with-fields.js";
-import { mountFields, withOutput } from "../../define/with-output.js";
+import { withRowErrors } from "../../define/with-row-errors.js";
+import { withRows } from "../../define/with-rows.js";
 import { withReject } from "../../define/with-submission.js";
+import { withTimedValidation, withValidation } from "../../define/with-validation.js";
 import { each } from "../../fields/each.js";
 import { field, validate } from "../../fields/field.js";
 import type { Row } from "../../fields/rows.js";
-import { createSubmissionEngine } from "../../submission/engine.js";
-import { createAsyncChecks } from "../../validation/async.js";
+import { errorPath, mountDefinition, withPlan } from "../../fixtures/mount.js";
 import { history } from "../history.js";
 import { journal, type JournalTransaction } from "../journal.js";
 
@@ -20,9 +19,7 @@ interface Member {
   readonly email: string;
 }
 
-const engine = createSubmissionEngine;
 const boom = () => { throw new Error("boom"); };
-const define = pipe(defineForm, withFields, withOutput, withReject, withRowErrors);
 const required = (value: string) => (value ? undefined : { message: "Required" });
 const row = { id: field(0), email: field("", validate(required)) };
 const keyed = each(row, { keyOf: ({ id }) => id });
@@ -39,22 +36,21 @@ interface Options {
   readonly members?: readonly Member[];
   readonly declared?: typeof keyed;
   readonly timed?: boolean;
-  readonly onStale?: (stale: Row) => void;
   readonly onSubmit?: (reject: Reject) => unknown;
 }
 
-function setup({ members = [a, b, c], declared = keyed, timed = false, onStale, onSubmit }: Options = {}) {
-  const { form, dispose } = mountFields({
-    definition: define({
+function setup({ members = [a, b, c], declared = keyed, timed = false, onSubmit }: Options = {}) {
+  // Both give a form of the same type.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const checks = timed ? (withTimedValidation(fieldTiming({ on: "input" })) as unknown as typeof withValidation) : withValidation;
+  const { form, dispose } = mountDefinition(withPlan(
+    pipe(define, withFields, withRows, checks, withReject, withRowErrors)({
       fields: { title: field(""), members: declared },
       defaultValues: { members: [...members] },
       onSubmit: async (_values, { reject }) => { await onSubmit?.(reject); },
     }),
-    engine,
-    rows: fieldRows({ onStale }),
-    ...(timed && { timing: fieldTiming({ on: "input" }) }),
-    features: (plan, made) => pipe(plan, journal(), history(made)),
-  });
+    (plan, made) => pipe(plan, journal(), history(made)),
+  ));
   const rows = form.rows("members");
   const at = (index: number): Row => {
     const found = rows.get().rows[index];
@@ -68,7 +64,7 @@ function setup({ members = [a, b, c], declared = keyed, timed = false, onStale, 
     status: form.history.status,
     ids: () => rows.get().items.map(({ id }) => id),
     /** Each error of the array as `path message`. */
-    shown: () => form.field("members").get().errors.map(({ message, path = [] }) => `${path.join(".")} ${message}`),
+    shown: () => form.field("members").get().errors.map((error) => `${errorPath(error).join(".")} ${error.message}`),
   };
 }
 
@@ -233,38 +229,6 @@ describe("the journal", () => {
   });
 });
 
-describe("checks of single rows", () => {
-  it("go on when undo and redo only move the row", async () => {
-    const checks = createAsyncChecks<Row>();
-    const { rows, at, undo, redo } = setup({ onStale: checks.cancel });
-    const [first, second] = [at(0), at(1)];
-    rows.move(first, 2);
-    const apply = vi.fn<(result: unknown) => void>();
-    const outcomes = [first, second].map((key) => checks.run(key, () => Promise.resolve(key.id), apply));
-    undo();
-    redo();
-    expect(checks.pending.size).toBe(2);
-    expect(await Promise.all(outcomes)).toEqual([first, second].map(({ id }) => ({ status: "fulfilled", value: id })));
-    expect(apply).toHaveBeenCalledTimes(2);
-  });
-
-  it.each<[string, (made: ReturnType<typeof setup>) => void]>([
-    ["takes its insert back", ({ rows }) => { rows.insert(1, added); }],
-    ["puts back its old item", ({ rows, at }) => { rows.set(at(1), { ...b, email: "x" }); }],
-  ])("are cancelled when undo %s", async (_name, change) => {
-    const checks = createAsyncChecks<Row>();
-    const made = setup({ onStale: checks.cancel });
-    change(made);
-    const [other, target] = [made.at(0), made.at(1)];
-    const apply = vi.fn<(result: unknown) => void>();
-    const outcomes = [other, target].map((key) => checks.run(key, () => Promise.resolve("done"), apply));
-    made.undo();
-    expect([checks.pending.has(other), checks.pending.has(target)]).toEqual([true, false]);
-    expect(await Promise.all(outcomes)).toEqual([{ status: "fulfilled", value: "done" }, { status: "cancelled" }]);
-    expect(apply).toHaveBeenCalledOnce();
-  });
-});
-
 describe("errors", () => {
   it("follow their rows through undo and redo without another check", async () => {
     const { form, rows, at, undo, redo, shown } = setup();
@@ -347,12 +311,10 @@ describe("errors", () => {
 
 describe("rollback", () => {
   it("of a run around undo and redo puts back the rows, errors and steps", async () => {
-    const onStale = vi.fn<(stale: Row) => void>();
-    const { form, rows, at, undo, redo, status, ids, shown } = setup({ onStale });
+    const { form, rows, at, undo, redo, status, ids, shown } = setup();
     await form.submit();
     rows.move(at(1), 0);
     rows.remove(at(2));
-    onStale.mockClear();
     const [before, list, flags] = [form.get(), rows.get(), status.get()];
     expect(() => form.run(() => {
       undo();
@@ -365,7 +327,6 @@ describe("rollback", () => {
     expect(form.get()).toBe(before);
     expect(rows.get()).toBe(list);
     expect(status.get()).toBe(flags);
-    expect(onStale).not.toHaveBeenCalled();
     undo();
     undo();
     expect(ids()).toEqual([1, 2, 3]);
@@ -431,14 +392,13 @@ describe("rollback", () => {
 });
 
 describe("dispose", () => {
-  it("lets go of the steps and the rows, and keeps the values", () => {
+  it("lets go of the steps, and keeps the values", () => {
     const { form, rows, at, undo, redo, dispose } = setup();
     rows.move(at(0), 2);
     rows.remove(at(0));
     undo();
     dispose();
     expect([undo(), redo()]).toEqual([false, false]);
-    expect(rows.get()).toEqual({ items: [], rows: [] });
     expect(form.get().values.members).toEqual([b, c, a]);
   });
 });

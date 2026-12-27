@@ -1,3 +1,5 @@
+import { memo } from "../internal/memo.js";
+import type { Rollback } from "../internal/transaction.js";
 import { sameEntries } from "../internal/equality.js";
 
 /** What a list's own key function returns for an item. Keys compare as in a `Map`, so `1` and `"1"` differ. */
@@ -26,8 +28,6 @@ export interface RowList<T> {
  * nothing to do. One that throws returns no list, so the caller's list stays.
  */
 export interface Rows<T> {
-  /** A list with a new row for every item, for a first value or a reset. */
-  create(this: void, items: readonly T[]): RowList<T>;
   /**
    * Swaps the whole array. An item keeps the row that had its key before, and
    * any other item gets a new one. Without a key function rows stay by index.
@@ -53,7 +53,7 @@ export interface Rows<T> {
  *
  * ```ts
  * const members = createRows((member: Member) => member.id);
- * let list = members.create(initial);
+ * let list = members.replace({ items: [], rows: [] }, initial);
  * const [row] = list.rows;
  * list = members.replace(list, reordered); // `row` still belongs to the same member
  * ```
@@ -90,7 +90,6 @@ export function createRows<T>(keyOf?: (item: T) => RowKey): Rows<T> {
   };
 
   return {
-    create: (items) => replace({ items: [], rows: [] }, items),
     replace,
     insert(list, index, item) {
       const at = Math.max(0, index);
@@ -126,17 +125,15 @@ export function createRows<T>(keyOf?: (item: T) => RowKey): Rows<T> {
 }
 
 /** The index of each row, by the array of rows. An edit keeps that array, so only a move, an insert or a removal makes a new index. */
-const indexes = /* @__PURE__ */ new WeakMap<readonly Row[], ReadonlyMap<Row, number>>();
+const indexes = /* @__PURE__ */ memo(new WeakMap<readonly Row[], ReadonlyMap<Row, number>>(), (rows) => new Map(rows.map((each, at) => [each, at])));
 
 /** The index of `row` in `rows`, or -1. `rows` must never change. */
 export function indexOfRow(rows: readonly Row[], row: Row): number {
-  let index = indexes.get(rows);
-  if (!index) indexes.set(rows, (index = new Map(rows.map((each, at) => [each, at]))));
-  return index.get(row) ?? -1;
+  return indexes(rows).get(row) ?? -1;
 }
 
 /** The rows of one array of a form, whoever writes the array. */
-export interface RowTracker<T> extends Omit<Rows<T>, "create" | "insert" | "set" | "remove" | "move"> {
+export interface RowTracker<T> extends Pick<Rows<T>, "replace"> {
   /** The list of the current array, or the last one read once there is no array. */
   get(this: void): RowList<T>;
   /** The first list tracked. */
@@ -144,12 +141,12 @@ export interface RowTracker<T> extends Omit<Rows<T>, "create" | "insert" | "set"
   /** The list of an array that was tracked, in any state of the form. */
   listOf(this: void, items: unknown): RowList<T> | undefined;
   /** Takes an array that is about to be written, and first the current one. Throws when two items have the same key. */
-  track(this: void, items: readonly T[]): void;
+  track(this: void, items: readonly T[], undo?: Rollback): void;
   /** Gives `list.items` the rows of `list`, when they weren't matched by `track`. */
   keep(this: void, list: RowList<T>): void;
   /** As in `Rows`, on the current list. Each writes the list it makes. */
   readonly write: {
-    readonly [Name in "replace" | "insert" | "set" | "remove" | "move"]: Rows<T>[Name] extends (list: RowList<T>, ...args: infer Args) => unknown
+    readonly [Name in "insert" | "set" | "remove" | "move"]: Rows<T>[Name] extends (list: RowList<T>, ...args: infer Args) => unknown
       ? (this: void, ...args: Args) => void
       : never;
   };
@@ -167,7 +164,7 @@ export function createRowTracker<T>(
   keyOf: ((item: T) => RowKey) | undefined,
   current: () => unknown,
   write: (items: readonly T[]) => void,
-  inside?: (list: RowList<T>, before: RowList<T>) => void,
+  inside?: (list: RowList<T>, before: RowList<T>, undo?: Rollback) => void,
 ): RowTracker<T> {
   const rows = createRows<T>(keyOf);
   const none: RowList<T> = { items: [], rows: [] };
@@ -193,19 +190,20 @@ export function createRowTracker<T>(
     get,
     first: () => first,
     listOf,
-    track(items) {
-      if (lists.has(items)) return;
+    track(items, undo) {
+      if (listOf(items)) return;
       const before = get();
       // An edit comes with its own rows, so they aren't matched by key.
       const list = written.items === items ? written : rows.replace(before, items);
       // Before `inside`, whose rows start with it.
       if (first === none) last = first = list;
-      inside?.(list, before);
+      inside?.(list, before, undo);
       // Last, so that an array refused for the rows inside it is refused again.
       lists.set(items, list);
+      undo?.push(() => { lists.delete(items); });
     },
     keep: (list) => void lists.set(list.items, list),
     replace: rows.replace,
-    write: { replace: edit(rows.replace), insert: edit(rows.insert), set: edit(rows.set), remove: edit(rows.remove), move: edit(rows.move) },
+    write: { insert: edit(rows.insert), set: edit(rows.set), remove: edit(rows.remove), move: edit(rows.move) },
   };
 }

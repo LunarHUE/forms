@@ -2,21 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { each } from "../../fields/each.js";
 import { field, validate } from "../../fields/field.js";
 import { schemaField } from "../../fields/schema.js";
+import { mountDefinition } from "../../fixtures/mount.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
-import { createSubmissionEngine } from "../../submission/engine.js";
 import { debounceAsync } from "../../validation/debounce-async.js";
 import { validateWith } from "../../validation/dependencies.js";
 import type { FieldsetTimingOptions } from "../../validation/fieldset-timing.js";
 import { validateAsync } from "../../validation/validate-async.js";
-import { defineForm } from "../definition.js";
-import { fieldRows } from "../field-rows.js";
+import { define } from "../define.js";
 import { fieldTiming } from "../field-timing.js";
 import { pipe } from "../pipe.js";
 import { withFields } from "../with-fields.js";
-import { mountFields, withOutput } from "../with-output.js";
+import { withRows } from "../with-rows.js";
+import { withTimedValidation } from "../with-validation.js";
 
-const engine = createSubmissionEngine;
-const define = pipe(defineForm, withFields, withOutput);
 const error = (message: string) => ({ message });
 const undo = () => { throw new Error("undo"); };
 const settle = () => vi.advanceTimersByTimeAsync(0);
@@ -57,19 +55,15 @@ const names = ["name", "slow", "code", "plain", "confirm"] as const;
 
 function mount(options: FieldsetTimingOptions = { on: "input" }) {
   const { ask, schema, ...requests } = server();
-  const mounted = mountFields({
-    definition: define({
-      fields: {
-        name: field("", ask),
-        slow: field("", ask, debounceAsync(300)),
-        code: schemaField(schema, ""),
-        plain: field("", validate((value: string) => (value ? undefined : error("Required")))),
-        confirm: field("", validateWith(["plain"], (_confirm: string, _values: { plain: string }) => undefined), ask),
-      },
-    }),
-    engine,
-    timing: fieldTiming(options),
-  });
+  const mounted = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming(options)))({
+    fields: {
+      name: field("", ask),
+      slow: field("", ask, debounceAsync(300)),
+      code: schemaField(schema, ""),
+      plain: field("", validate((value: string) => (value ? undefined : error("Required")))),
+      confirm: field("", validateWith(["plain"], (_confirm: string, _values: { plain: string }) => undefined), ask),
+    },
+  }));
   const { form } = mounted;
   /** Every change the listeners were told, in order. */
   const told: string[] = [];
@@ -149,15 +143,10 @@ describe("a pending check", () => {
 
   it("covers an array for the checks in its rows", async () => {
     const { ask, latest } = server();
-    const { form } = mountFields({
-      definition: define({
-        fields: { title: field(""), members: each({ id: field(0), email: field("", ask) }, { keyOf: ({ id }) => id }) },
-        defaultValues: { members: [{ id: 1, email: "a" }] },
-      }),
-      engine,
-      rows: fieldRows(),
-      timing: fieldTiming({ on: "input" }),
-    });
+    const { form } = mountDefinition(pipe(define, withFields, withRows, withTimedValidation(fieldTiming({ on: "input" })))({
+      fields: { title: field(""), members: each({ id: field(0), email: field("", ask) }, { keyOf: ({ id }) => id }) },
+      defaultValues: { members: [{ id: 1, email: "a" }] },
+    }));
     form.field("members").setValue([{ id: 1, email: "a" }, { id: 2, email: "b" }]);
     const { pending } = form.field("members");
     expect([pending.get(), form.field("title").pending.get()]).toEqual([true, false]);
@@ -187,11 +176,7 @@ describe("independent fields", () => {
   it("can end and start in one run", () => {
     // An empty value needs no request, so its check ends at once.
     const ask = validateAsync((value: string) => (value ? new Promise<undefined>(() => undefined) : undefined));
-    const { form } = mountFields({
-      definition: define({ fields: { one: field("", ask), two: field("", ask) } }),
-      engine,
-      timing: fieldTiming({ on: "input" }),
-    });
+    const { form } = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming({ on: "input" })))({ fields: { one: field("", ask), two: field("", ask) } }));
     const [one, two] = [form.field("one"), form.field("two")];
     one.setValue("a");
     const told: string[] = [];
@@ -293,7 +278,7 @@ describe("listeners", () => {
   it("skip a change that an earlier listener took back", () => {
     // An empty value needs no request, so its check ends at once.
     const ask = validateAsync((value: string) => (value ? new Promise<undefined>(() => undefined) : undefined));
-    const { form } = mountFields({ definition: define({ fields: { name: field("", ask) } }), engine, timing: fieldTiming({ on: "input" }) });
+    const { form } = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming({ on: "input" })))({ fields: { name: field("", ask) } }));
     const { pending, setValue } = form.field("name");
     const seen: string[] = [];
     pending.subscribe(() => {

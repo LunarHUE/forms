@@ -5,14 +5,17 @@ import { schemaField } from "../fields/schema.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import { createSubmissionEngine, type SubmissionEngine } from "../submission/engine.js";
 import type { PlatformAbortSignal } from "../value.js";
-import { defineForm } from "./definition.js";
-import { fieldRows } from "./field-rows.js";
+import { mountDefinition } from "../fixtures/mount.js";
+import { define } from "./define.js";
 import { fieldTiming } from "./field-timing.js";
-import { withRowErrors, type RowSubmissionContext } from "./output-submission.js";
+import type { RowSubmissionContext } from "./output-submission.js";
 import { pipe } from "./pipe.js";
+import { withEngine } from "./with-engine.js";
 import { withFields } from "./with-fields.js";
-import { mountFields, withOutput } from "./with-output.js";
+import { withRowErrors } from "./with-row-errors.js";
+import { withRows } from "./with-rows.js";
 import { withReject, withSubmission } from "./with-submission.js";
+import { withTimedValidation, withValidation } from "./with-validation.js";
 
 interface SaveArguments {
   action: "draft" | "publish";
@@ -34,7 +37,6 @@ interface Values<Seats> {
 type Context = RowSubmissionContext<Values<string>, Props, SaveArguments>;
 type Submit = (values: Values<number>, ctx: Context) => unknown;
 
-const engine = createSubmissionEngine;
 const taken = { message: "Taken" };
 const full = { message: "Full" };
 const count: StandardSchemaV1<string, number> = {
@@ -52,8 +54,11 @@ const fields = {
   owner: { email: field("a@b.c") },
   members: each({ id: field(0), seats: schemaField(count, "") }, { keyOf: ({ id }) => id }),
 };
-const define = pipe(defineForm, withFields, withOutput, withSubmission<SaveArguments>());
-const defineNested = pipe(defineForm, withFields, withOutput, withSubmission<SaveArguments>(), withRowErrors);
+const nestedWith = (engine: SubmissionEngine) => pipe(withEngine(engine), withFields, withRows, withValidation, withSubmission<SaveArguments>(), withRowErrors);
+const defineNested = nestedWith(createSubmissionEngine);
+/** Without `withRows`. */
+const defineLoose = pipe(define, withFields, withValidation, withSubmission<SaveArguments>(), withRowErrors);
+const defineTimed = pipe(define, withFields, withRows, withTimedValidation(fieldTiming()), withSubmission<SaveArguments>(), withRowErrors);
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -63,17 +68,20 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-/** A definition with nested rejection, and a function that mounts it with rows. */
-function setup(submit: Submit, use: SubmissionEngine = engine) {
+const teamProps: Props = { title: "Team", action: "draft" };
+
+/** A config with nested rejection, and a function that mounts it with rows. */
+function setup(submit: Submit, engine: SubmissionEngine = createSubmissionEngine) {
   const onSubmit = vi.fn<Submit>(submit);
-  const definition = defineNested(({ title, action }: Props) => ({
+  const config = ({ title, action }: Props) => ({
     fields,
     defaultValues: { title, members: [a, b, c] },
     submitDefaults: { action, notify: false },
     onSubmit,
-  }));
-  const mount = (props: Props = { title: "Team", action: "draft" }) => mountFields({ definition, engine: use, rows: fieldRows() }, props);
-  return { onSubmit, definition, mount };
+  });
+  const definition = nestedWith(engine)(config);
+  const mount = (props: Props = teamProps) => mountDefinition(definition, props);
+  return { onSubmit, config, mount };
 }
 
 type Form = ReturnType<ReturnType<typeof setup>["mount"]>["form"];
@@ -104,7 +112,7 @@ describe("arguments and output", () => {
     const one = { title: "One", action: "draft" } as const;
     const two = { title: "Two", action: "publish" } as const;
     const [first, second] = [mount(one).form, mount(two).form];
-    first.rows("members").replace([b]);
+    first.field("members").setValue([b]);
 
     expect(await first.submit({ action: "publish" })).toEqual({ status: "succeeded", intent: { action: "publish", notify: false }, result: 1 });
     expect(await first.submit()).toMatchObject({ intent: { action: "draft", notify: false } });
@@ -125,8 +133,8 @@ describe("arguments and output", () => {
   });
 
   it("passes required arguments on, without rows", async () => {
-    const definition = define({ fields, defaultValues: { title: "Team" }, onSubmit: (_, { intent }) => intent.action });
-    const { form } = mountFields({ definition, engine });
+    const defineSaved = pipe(define, withFields, withValidation, withSubmission<SaveArguments>());
+    const { form } = mountDefinition(defineSaved({ fields, defaultValues: { title: "Team" }, onSubmit: (_, { intent }) => intent.action }));
     expect(await form.submit({ action: "publish", notify: true })).toEqual({
       status: "succeeded",
       intent: { action: "publish", notify: true },
@@ -140,12 +148,12 @@ describe("reject without withRowErrors", () => {
   it("places top-level errors and reports nested names as unknown", async () => {
     const reports: unknown[] = [];
     const fromServer: Record<string, { message: string }> = { title: taken, "members.0.seats": full };
-    const definition = pipe(defineForm, withFields, withOutput, withReject)({
+    const definition = pipe(define, withFields, withValidation, withReject)({
       fields,
       defaultValues: { title: "Team", members: [a] },
       onSubmit: (_values, { intent, reject }) => reports.push(intent, reject(fromServer)),
     });
-    const { form } = mountFields({ definition, engine });
+    const { form } = mountDefinition(definition);
     expect(await form.submit()).toEqual({ status: "rejected", intent: undefined });
     expect(form.get().errors).toEqual({ title: [taken] });
     expect(reports).toEqual([undefined, { applied: ["title"], unapplied: [{ name: "members.0.seats", reason: "unknown", errors: [full] }] }]);
@@ -198,8 +206,8 @@ describe("withRowErrors", () => {
 
   it("follows a row through the declared keyOf in a form without rows", async () => {
     const slow = slowReject();
-    const { definition } = setup(slow.submit);
-    const { form } = mountFields({ definition, engine }, { title: "Team", action: "draft" });
+    const { config } = setup(slow.submit);
+    const { form } = mountDefinition(defineLoose(config), teamProps);
     const attempt = form.submit();
     await slow.started;
     form.field("members").setValue([c, a, { ...b }]);
@@ -296,7 +304,7 @@ describe("onSubmit's signal", () => {
 
   it("reaches a definition without a submission step, fresh for each attempt", async () => {
     const signals: PlatformAbortSignal[] = [];
-    const definition = pipe(defineForm, withFields, withOutput)({
+    const definition = pipe(define, withFields, withValidation)({
       fields,
       defaultValues: { title: "Team" },
       onSubmit: (_values, { signal }) => {
@@ -304,7 +312,7 @@ describe("onSubmit's signal", () => {
         if (signals.length === 1) form.reset();
       },
     });
-    const { form } = mountFields({ definition, engine });
+    const { form } = mountDefinition(definition);
     expect((await form.submit()).status).toBe("cancelled");
     expect((await form.submit()).status).toBe("succeeded");
     expect(signals.map(({ aborted }) => aborted)).toEqual([true, false]);
@@ -312,7 +320,7 @@ describe("onSubmit's signal", () => {
 });
 
 it("submits transformed rows with the chosen intent after a timed correction", async () => {
-  const definition = defineNested({
+  const definition = defineTimed({
     fields,
     defaultValues: { members: [a, b] },
     submitDefaults: { action: "draft", notify: false },
@@ -322,11 +330,11 @@ it("submits transformed rows with the chosen intent after a timed correction", a
       reject({ "members.0.seats": full });
     },
   });
-  const { form, dispose } = mountFields({ definition, engine, rows: fieldRows(), timing: fieldTiming() });
+  const { form, dispose } = mountDefinition(definition);
   expect(await form.submit()).toMatchObject({ status: "invalid" });
   form.field("title").setValue("Team");
   expect(form.field("title").get().errors).toEqual([]);
-  form.rows("members").replace([b, a]);
+  form.field("members").setValue([b, a]);
   expect(await form.submit({ action: "publish" })).toMatchObject({ status: "rejected" });
   expect(form.get().errors.members).toEqual([{ ...full, path: ["members", 0, "seats"] }]);
   dispose();
@@ -377,7 +385,7 @@ describe("nested errors after a rejection", () => {
       defaultValues: { members: [{ ...a, note: "" }, { ...b, note: "" }] },
       onSubmit: (_values, { reject }) => { reject({ "owner.email": taken, "members.1.seats": full, "members.0": taken }); },
     });
-    const { form } = mountFields({ definition, engine, rows: fieldRows() });
+    const { form } = mountDefinition(definition);
     await form.submit({ action: "draft", notify: false });
     const { errors } = form.get();
     expect(errors.members).toEqual([at(1), { ...taken, path: ["members", 0] }]);
@@ -401,8 +409,8 @@ describe("nested errors after a rejection", () => {
   });
 
   it("work without rows and drop what a repeated key makes ambiguous", async () => {
-    const { definition } = setup((_values, { reject }) => { reject({ "members.1.seats": full }); });
-    const { form } = mountFields({ definition, engine }, { title: "Team", action: "draft" });
+    const { config } = setup((_values, { reject }) => { reject({ "members.1.seats": full }); });
+    const { form } = mountDefinition(defineLoose(config), teamProps);
     await form.submit();
     form.field("members").setValue([{ ...b }, a]);
     expect(form.get().errors.members).toEqual([at(0)]);
@@ -421,7 +429,7 @@ describe("nested errors after a rejection", () => {
       defaultValues: { members: names.map((_, id) => ({ id, seats: "1" })) },
       onSubmit: (_values, { reject }) => { reject(Object.fromEntries(names.map((name) => [name, full]))); },
     });
-    const { form } = mountFields({ definition, engine, rows: fieldRows() });
+    const { form } = mountDefinition(definition);
     await form.submit({ action: "draft", notify: false });
     const placed = form.get().errors.members;
     expect(placed).toEqual(names.map((_, index) => at(index)));
@@ -447,13 +455,13 @@ describe("nested errors after a rejection", () => {
     expect(form.get().errors.members).toHaveLength(size - 1);
   });
 
-  it("find a row without keyOf only while it is the same object", async () => {
+  it("stay with an edited row without keyOf, until their own field changes", async () => {
     const definition = defineNested({
       fields: { members: each({ id: field(0), seats: field("") }) },
       defaultValues: { members: [a, b, c] },
       onSubmit: (_values, { reject }) => { reject({ "members.1.seats": full }); },
     });
-    const { form } = mountFields({ definition, engine, rows: fieldRows() });
+    const { form } = mountDefinition(definition);
     await form.submit({ action: "draft", notify: false });
     const rows = form.rows("members");
     const [first, second] = rows.get().rows;
@@ -464,6 +472,8 @@ describe("nested errors after a rejection", () => {
     rows.set(first, { ...a, seats: "7" });
     expect(form.get().errors.members).toEqual([at(0)]);
     rows.set(second, { ...b, id: 9 });
+    expect(form.get().errors.members).toEqual([at(0)]);
+    rows.set(second, { ...b, seats: "9" });
     expect(form.get().errors).toEqual({});
   });
 
@@ -475,7 +485,7 @@ describe("nested errors after a rejection", () => {
       defaultValues: { teams: [{ id: 1, seats: [x, y] }, { id: 2, seats: [x, y] }] },
       onSubmit: (_values, { reject }) => { reject({ "teams.0.seats.1.name": taken }); },
     });
-    const { form } = mountFields({ definition, engine, rows: fieldRows() });
+    const { form } = mountDefinition(definition);
     await form.submit({ action: "draft", notify: false });
     const teams = form.field("teams");
     teams.setValue([{ id: 2, seats: [x, y] }, { id: 1, seats: [y, x] }]);
@@ -489,7 +499,7 @@ describe("nested errors after a rejection", () => {
   it.each([50, 400])("are placed on %i rows that moved during the submission, with as few reads", async (size) => {
     const keyOf = vi.fn<(member: Member) => number>(({ id }) => id);
     const names = Array.from({ length: size }, (_, index) => `members.${index}.seats` as const);
-    const definition = defineNested({
+    const definition = defineLoose({
       fields: { members: each({ id: field(0), seats: field("") }, { keyOf }) },
       defaultValues: { members: names.map((_, id) => ({ id, seats: "1" })) },
       onSubmit: (_values, { reject }) => {
@@ -499,45 +509,49 @@ describe("nested errors after a rejection", () => {
         reject(Object.fromEntries(names.map((name) => [name, full])));
       },
     });
-    const { form } = mountFields({ definition, engine });
+    const { form } = mountDefinition(definition);
     await form.submit({ action: "draft", notify: false });
     expect(keyOf.mock.calls.length).toBeLessThan(30 * size);
     expect(form.get().errors.members).toEqual(names.map((_, index) => at((index || size) - 1)));
   });
 
-  it("follow many rows inside rows that move, and drop only the ambiguous ones", async () => {
+  it.each([
+    // `withRows` refuses a repeated key. Without it, neither of the two rows can be told from the other.
+    { made: "with rows", defineTeams: defineNested, id: 10, left: [9, 8, 7, 6, 5, 4, 3, 2, 1] },
+    { made: "without rows", defineTeams: defineLoose, id: 8, left: [9, 8, 7, 6, 5, 4, 3, 2] },
+  ])("follow many rows inside rows that move, and drop only the lost ones, $made", async ({ defineTeams, id: other, left }) => {
     const seat = each({ id: field(0), name: field("") }, { keyOf: ({ id }) => id });
     // Every team has the same seat keys, so an index must not mix the teams up.
     const names = [0, 1, 2].flatMap((team) => seats().map(({ id }) => `teams.${team}.seats.${id}.name` as const));
-    const definition = defineNested({
+    const definition = defineTeams({
       fields: { teams: each({ id: field(0), seats: seat }, { keyOf: ({ id }) => id }) },
       defaultValues: { teams: [0, 1, 2].map((id) => ({ id, seats: seats() })) },
       onSubmit: (_values, { reject }) => { reject(Object.fromEntries(names.map((name) => [name, taken]))); },
     });
-    const { form } = mountFields({ definition, engine, rows: fieldRows() });
+    const { form } = mountDefinition(definition);
     await form.submit({ action: "draft", notify: false });
     const teams = form.field("teams");
     expect(teams.get().errors).toHaveLength(30);
-    // Team 2 comes first with its seats reversed. In team 0, seat 9 now has the key of seat 8.
+    // Team 2 comes first with its seats reversed. In team 0, seat 9 now has another key.
     teams.setValue([
       { id: 2, seats: reversed() },
-      { id: 0, seats: reversed().map((item) => (item.id === 9 ? { ...item, id: 8 } : item)) },
+      { id: 0, seats: reversed().map((item) => (item.id === 9 ? { ...item, id: other } : item)) },
       { id: 1, seats: seats().slice(1) },
     ]);
     expect(teams.get().errors).toEqual([
-      ...[9, 8, 7, 6, 5, 4, 3, 2].map((index) => seatAt(1, index)),
+      ...left.map((index) => seatAt(1, index)),
       ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map((index) => seatAt(2, index)),
       ...[9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map((index) => seatAt(0, index)),
     ]);
   });
 
   it("leave top-level and plain user errors as they were", async () => {
-    const plain = { message: "Plain", path: ["members", 0, "seats"] };
+    const plain = { message: "Plain" };
     const form = await rejected({ members: { message: "Too many" }, "members.1.seats": full, title: taken });
     const members = form.field("members");
     members.setErrors([...members.get().errors, plain]);
     members.setValue([c, a, b], { edited: false });
-    expect(members.get().errors).toEqual([{ message: "Too many" }, at(1, { message: "Plain" }), at(2)]);
+    expect(members.get().errors).toEqual([{ message: "Too many" }, at(2), plain]);
     moveRow(form, 2, 0);
     expect(members.get().errors).toEqual([at(0)]);
     members.setErrors([plain]);
@@ -578,15 +592,15 @@ describe("nested errors after a rejection", () => {
 
   it("stay beside the issues that timed checks replace, until the next rejection", async () => {
     let errors: Parameters<Context["reject"]>[0] = { "members.1.seats": full };
-    const { definition } = setup((_values, { reject }) => { reject(errors); });
-    const { form } = mountFields({ definition, engine, rows: fieldRows(), timing: fieldTiming() }, { title: "Team", action: "draft" });
+    const { config } = setup((_values, { reject }) => { reject(errors); });
+    const { form } = mountDefinition(defineTimed(config), teamProps);
     await form.submit();
     const members = form.field("members");
     members.setValue([b, { ...a, seats: "x" }, c]);
     const issue = at(1, { message: "Not a number" });
     expect(form.get().issues.members).toEqual([issue]);
     expect(members.get().errors).toEqual([issue, at(0)]);
-    form.rows("members").replace([{ ...a, seats: "x" }, b]);
+    form.field("members").setValue([{ ...a, seats: "x" }, b]);
     expect(members.get().errors).toEqual([at(0, { message: "Not a number" }), at(1)]);
     members.setValue([a, b]);
     expect(members.get().errors).toEqual([at(1)]);

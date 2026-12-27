@@ -125,7 +125,7 @@ export function createArrayRows<V extends object, E, K extends ArrayKey<V>>(
   return {
     get: () => read(state.get()),
     "~tracking": { listOf: read, known: (items) => (disposed ? undefined : listOf(items)), keep, replace, ...(keyOf && { keyOf }) },
-    replace: unlessDisposed(write.replace),
+    replace: unlessDisposed((items: readonly T[]) => { state.setValue(key, items); }),
     insert: unlessDisposed(write.insert),
     set: unlessDisposed(write.set),
     remove: unlessDisposed(write.remove),

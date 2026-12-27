@@ -61,6 +61,8 @@ export interface ValidateContext<V> {
   readonly input: V;
   /** Aborts when a reset, disposing the form or the engine cancels the submission. `onSubmit` gets the same signal. */
   readonly signal: PlatformAbortSignal;
+  /** Internal. Called before returning false when edits made every issue stale, so that the submission settles as `cancelled`. */
+  readonly "~discard"?: (this: void) => void;
 }
 
 /**
@@ -372,6 +374,7 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
         const publish = (next: Status) => { status.set(next.status === "cancelled" ? idle : next); };
         const connected = connect?.(resolved, wrapped, status, publish);
         const state = connected?.state ?? wrapped;
+        let stale = false;
         let depth = 0;
         const refuseInRun = (name: string) => {
           if (depth > 0) throw new Error(`Call ${name}() after run(), not inside it.`);
@@ -396,11 +399,13 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
               // oxlint-disable-next-line typescript/no-unsafe-type-assertion
               const input = values as V;
               connected?.reading(baseline);
-              const checked = check ? check(state, run, { input, signal }) : true;
+              stale = false;
+              const checked = check ? check(state, run, { input, signal, "~discard": () => { stale = true; } }) : true;
               // The overloads allow true, or no `validate`, only when the output's type is the input's.
               // oxlint-disable-next-line typescript/no-unsafe-type-assertion
               return checked === true ? { input, output: input as unknown as Output } : checked;
             },
+            stale: () => stale,
             publish,
             ...connected?.hooks,
           },

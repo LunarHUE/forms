@@ -27,6 +27,11 @@ export interface SubmissionHooks<V, O, I, E, R, P> {
   place?(input: V, errors: E): P;
   refused?(): boolean;
   /**
+   * Whether `prepare` returned nothing because edits made all it found stale, so
+   * that the form has no error to show. The attempt then settles as `cancelled`.
+   */
+  stale?(): boolean;
+  /**
    * Called when an attempt starts and again after it has settled. If the
    * `submitting` call throws, the attempt fails with that error before `prepare`
    * runs, unless the call had already cancelled it. A throw from a later call
@@ -66,7 +71,7 @@ export function createSubmissionEngine<V, O, I, E, R, P = void>(hooks: Submissio
       const snapshot = await hooks.prepare(signal, intent);
       if (active !== run) return;
       if (!snapshot) {
-        finish(run, { status: "invalid", reason: "validation", intent });
+        finish(run, hooks.stale?.() ? { status: "cancelled", intent } : { status: "invalid", reason: "validation", intent });
         return;
       }
       let rejected = false;

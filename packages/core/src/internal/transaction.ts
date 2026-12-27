@@ -1,3 +1,6 @@
+/** Cleanup for side effects of writes that never commit. */
+export type Rollback = (() => void)[];
+
 interface Subscription<S> {
   readonly listener: (state: S, previous: S) => void;
   /** The committed state this listener last saw. */
@@ -35,9 +38,9 @@ export interface TransactionState<S, A = undefined> {
    *
    * It is for state kept next to this one. A rollback calls no hook, but it
    * puts back the same state object, so what is kept in a `WeakMap` by state
-   * is right again by itself. A hook must not write.
+   * is right again by itself. A hook must not write. It may append cleanup functions to `undo` for a refused write or rollback.
    */
-  beforeWrite(this: void, hook: (next: S, current: S) => void): () => void;
+  beforeWrite(this: void, hook: (next: S, current: S, undo: Rollback) => void): () => void;
   /**
    * One value that rolls back with the state but isn't part of it. Setting
    * `current` commits nothing and tells nobody. When a `run` throws, it goes
@@ -56,7 +59,11 @@ export function createTransactionState<S, A = undefined>(initial: S, batch?: (no
   let committed = initial;
   let depth = 0;
   const subscriptions = new Set<Subscription<S>>();
-  const hooks = new Set<(next: S, current: S) => void>();
+  const hooks = new Set<(next: S, current: S, undo: Rollback) => void>();
+  const undo: Rollback = [];
+  const rollback = (mark: number) => {
+    while (undo.length > mark) undo.pop()?.();
+  };
   const aside: TransactionState<S, A>["aside"] = {};
 
   const notify = () => {
@@ -78,7 +85,9 @@ export function createTransactionState<S, A = undefined>(initial: S, batch?: (no
   };
 
   const commit = () => {
-    if (depth > 0 || Object.is(state, committed)) return;
+    if (depth) return;
+    undo.length = 0;
+    if (Object.is(state, committed)) return;
     committed = state;
     if (batch) batch(notify);
     else notify();
@@ -88,18 +97,26 @@ export function createTransactionState<S, A = undefined>(initial: S, batch?: (no
     aside,
     get: () => state,
     set(next) {
-      if (!Object.is(next, state)) for (const hook of hooks) hook(next, state);
+      const mark = undo.length;
+      try {
+        if (!Object.is(next, state)) for (const hook of hooks) hook(next, state, undo);
+      } catch (error) {
+        rollback(mark);
+        throw error;
+      }
       state = next;
       commit();
     },
     run(fn) {
       const savepoint = state;
+      const mark = undo.length;
       const { current } = aside;
       depth++;
       try {
         return fn();
       } catch (error) {
         state = savepoint;
+        rollback(mark);
         aside.current = current;
         throw error;
       } finally {

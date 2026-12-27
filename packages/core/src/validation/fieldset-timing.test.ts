@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineForm } from "../define/definition.js";
+import { define } from "../define/define.js";
 import { pipe } from "../define/pipe.js";
 import { withFields } from "../define/with-fields.js";
-import { mountFields, withOutput } from "../define/with-output.js";
+import { withValidation } from "../define/with-validation.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
 import type { FieldsetInput } from "../fields/fieldset.js";
 import { schemaField } from "../fields/schema.js";
+import { mountDefinition } from "../fixtures/mount.js";
 import { equalValues } from "../internal/equality.js";
 import { createFormState } from "../internal/form-state.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
-import { createSubmissionEngine } from "../submission/engine.js";
 import { submitWhen, validateWhen } from "./conditions.js";
 import { debounceAsync } from "./debounce-async.js";
 import { validateWith } from "./dependencies.js";
@@ -80,15 +80,11 @@ const cases: readonly (readonly [string, Values])[] = [
   ["everything at once", { ...on, note: "", amount: "x", group: { ...on, count: "" }, rows: [{ ...on, count: "", inner: [on] }] }],
 ];
 
-const define = pipe(defineForm, withFields, withOutput);
 
 /** What a submit of `values` puts on the form and gives `onSubmit`. */
 async function submitted(fields: Fields, values: Values) {
   const outputs: unknown[] = [];
-  const { form } = mountFields({
-    definition: define({ fields, defaultValues: values, onSubmit: (output) => { outputs.push(output); } }),
-    engine: createSubmissionEngine,
-  });
+  const { form } = mountDefinition(pipe(define, withFields, withValidation)({ fields, defaultValues: values, onSubmit: (output) => { outputs.push(output); } }));
   await form.submit();
   return { errors: form.get().errors, outputs };
 }
@@ -540,10 +536,7 @@ describe("a check that throws", () => {
     });
     expect(form.get().issues).toBe(issues);
 
-    const { form: whole } = mountFields({
-      definition: define({ fields: throwing, defaultValues: { name: "bad", other: "" } }),
-      engine: createSubmissionEngine,
-    });
+    const { form: whole } = mountDefinition(pipe(define, withFields, withValidation)({ fields: throwing, defaultValues: { name: "bad", other: "" } }));
     expect(await whole.submit()).toMatchObject({ status: "failed", error: boom });
     expect(whole.get().issues).toEqual({});
   });

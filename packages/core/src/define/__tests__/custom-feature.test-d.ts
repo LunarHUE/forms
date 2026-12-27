@@ -1,5 +1,22 @@
 import { expectTypeOf, it } from "vitest";
-import { define, withFeature } from "../../index.js";
+import {
+  type CheckFeature,
+  define,
+  field,
+  fieldTiming,
+  type HeadlessForm,
+  type History,
+  type InputOf,
+  type MountableDefinition,
+  pipe,
+  withFeature,
+  withFeatures,
+  withFields,
+  withHistory,
+  withPersist,
+  withRebase,
+  withTimedValidation,
+} from "../../index.js";
 
 it("infers the feature API and rejects collisions", () => {
   const note = define({ defaultValues: { title: "Draft" } });
@@ -13,4 +30,48 @@ it("infers the feature API and rejects collisions", () => {
   withFeature(note, "then", () => 0);
   // @ts-expect-error lifecycle resource
   withFeature(note, "connection", () => 0);
+});
+
+const withClear = withFeature("clear", (form: Pick<HeadlessForm<{ title: string }, unknown>, "field" | "get">) => () => form.field("title").setValue(""));
+const withUndoAll = withFeature("undoAll", ({ history }: { readonly history: History }) => () => { while (history.undo()); });
+const withValues = <D extends MountableDefinition>(definition: D & CheckFeature<"values", D>) =>
+  withFeature<D, "values", () => InputOf<D>>(definition, "values", (form) => () => form.get().values);
+const note = define({ defaultValues: { title: "", stars: 0 }, onSubmit: async (values) => values.stars });
+
+it("adds a reusable step to any definition whose form fits", () => {
+  const timed = pipe(define, withFields, withTimedValidation(fieldTiming()))({ fields: { title: field("") } });
+  expectTypeOf(withClear(note)["~mount"]().form.clear).toEqualTypeOf<() => void>();
+  expectTypeOf(withClear(timed)["~mount"]().form.field("title").pending.get()).toEqualTypeOf<boolean>();
+  // @ts-expect-error the form has no title
+  withClear(define({ defaultValues: { name: "" } }));
+  // @ts-expect-error the title is a number
+  withClear(define({ defaultValues: { title: 1 } }));
+  // @ts-expect-error history is missing
+  withUndoAll(note);
+  // @ts-expect-error history comes later
+  withFeatures(note, withUndoAll, withHistory());
+  // @ts-expect-error already installed
+  withFeatures(note, withClear, withClear);
+  // @ts-expect-error form member
+  withFeature("submit", () => 0)(note);
+  // @ts-expect-error thenable
+  withFeature("then", () => 0);
+  // @ts-expect-error lifecycle resource
+  withFeature("journal", () => 0);
+});
+
+it("types a generic feature from each form", () => {
+  expectTypeOf(withValues(note)["~mount"]().form.values()).toEqualTypeOf<{ title: string; stars: number }>();
+  expectTypeOf(withValues(define({ defaultValues: { age: 1 } }))["~mount"]().form.values()).toEqualTypeOf<{ age: number }>();
+  // @ts-expect-error already installed
+  withValues(withValues(note));
+});
+
+it("takes ten steps, and more in another call", () => {
+  const ten = withFeatures(note, withHistory(), withRebase(), withPersist("note"), withClear, withUndoAll, withValues, withFeature("a", () => 1), withFeature("b", () => "b"), withFeature("c", () => true), withFeature("d", () => "d" as const));
+  const { form } = withFeatures(ten, withFeature("e", (given: { readonly a: number }) => given.a))["~mount"]();
+  expectTypeOf(form.values().stars).toEqualTypeOf<number>();
+  expectTypeOf(form.history).toEqualTypeOf<History>();
+  expectTypeOf([form.a, form.e]).toEqualTypeOf<number[]>();
+  expectTypeOf(form.d).toEqualTypeOf<"d">();
 });

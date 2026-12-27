@@ -10,11 +10,9 @@ import type { TrackedRows } from "../fields/keyed-rows.js";
 import { own } from "../internal/equality.js";
 import type { DeepReadonly } from "../value.js";
 import type { InputOf, PropsOf } from "./definition.js";
+import { pipe } from "./pipe.js";
 import { connected, journaled, type Plan } from "./plan-steps.js";
 import { type CheckFeature, type FeaturedDefinition, type FeatureForm, type InstallFeature, type MountableDefinition, type SetUpFeature, withFeature } from "./with-feature.js";
-
-/** Adds one feature to a definition, given what the step before it returned. */
-type Step<A, B> = (definition: A) => B;
 
 /**
  * Returns a definition whose forms also have the features that `steps` add.
@@ -36,20 +34,9 @@ type Step<A, B> = (definition: A) => B;
  * It takes a definition of any define function, also one with fields, rows and
  * checks. A step can also be called with the definition itself:
  * `withHistory()(definition)`. A bundle has only the features whose steps it uses.
+ * It is `pipe` by another name, so it takes at most ten steps.
  */
-export function withFeatures<D extends MountableDefinition, A>(definition: D, a: Step<D, A>): A;
-export function withFeatures<D extends MountableDefinition, A, B>(definition: D, a: Step<D, A>, b: Step<A, B>): B;
-export function withFeatures<D extends MountableDefinition, A, B, C>(definition: D, a: Step<D, A>, b: Step<A, B>, c: Step<B, C>): C;
-export function withFeatures<D extends MountableDefinition, A, B, C, E>(
-  definition: D,
-  a: Step<D, A>,
-  b: Step<A, B>,
-  c: Step<B, C>,
-  e: Step<C, E>,
-): E;
-export function withFeatures(definition: unknown, ...steps: Step<unknown, unknown>[]): unknown {
-  return steps.reduce((given, step) => step(given), definition);
-}
+export const withFeatures = pipe;
 
 /** An option of a step, or a function that makes it from the props of each new form. */
 export type PerForm<Option, Props> = Option | ((props: Props) => Option);
@@ -211,7 +198,7 @@ export function withPersist<Props = unknown>(options: PerForm<string | PersistOp
   return (definition) =>
     withFeature(definition, (props) => {
       const chosen = optionFor(options, props);
-      return { install: (plan, form) => persist(form, chosen)(connected(plan)) };
+      return { install: (plan, form, _update, fields) => persist(form, chosen, fields)(connected(plan)) };
     });
 }
 

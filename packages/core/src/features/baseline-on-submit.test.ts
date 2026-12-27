@@ -1,19 +1,24 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { defineForm, type Definition } from "../define/definition.js";
+import { define } from "../define/define.js";
+import { type Definition, defineForm } from "../define/definition.js";
 import { fieldRows } from "../define/field-rows.js";
 import { fieldTiming } from "../define/field-timing.js";
 import { mountForm } from "../define/headless.js";
 import { pipe } from "../define/pipe.js";
+import { withEngine } from "../define/with-engine.js";
 import { withFields } from "../define/with-fields.js";
 import { mountFields, withOutput } from "../define/with-output.js";
 import { type SubmissionContext, withReject, withSubmission } from "../define/with-submission.js";
+import { withTimedValidation, withValidation } from "../define/with-validation.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
 import type { Row } from "../fields/rows.js";
+import { mountDefinition, withPlan } from "../fixtures/mount.js";
 import { saveHooks } from "../internal/save-hooks.js";
 import { createSubmissionEngine, type SubmissionEngine } from "../submission/engine.js";
 import { latestWins } from "../submission/latest-wins.js";
 import { quietSaves } from "../submission/quiet-saves.js";
+import { validateAsync } from "../validation/validate-async.js";
 import { autosave } from "./autosave.js";
 import { baselineOnSubmit } from "./baseline-on-submit.js";
 import { type Connection, connection } from "./connection.js";
@@ -36,6 +41,8 @@ interface Save<T> {
   readonly fail: (error: unknown) => void;
 }
 
+const required = (value: string) => (value ? undefined : { message: "Required" });
+
 /** An `onSubmit` that waits for the test, and the calls it got. */
 function slow<T>() {
   const saves: Save<T>[] = [];
@@ -54,11 +61,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(
 
 function setup(engine: SubmissionEngine = createSubmissionEngine) {
   const { onSubmit, save } = slow<Values>();
-  const { form, dispose } = mountForm({
-    definition: defineForm({ defaultValues: ada, onSubmit }),
-    engine,
-    features: (plan, made, update) => pipe(plan, baselineOnSubmit(made, update)),
-  });
+  const { form, dispose } = mountDefinition(withPlan(withEngine(engine)({ defaultValues: ada, onSubmit }), (plan, made, update) => pipe(plan, baselineOnSubmit(made, update))));
   return { form, dispose, save, name: form.field("name"), email: form.field("email") };
 }
 
@@ -154,15 +157,12 @@ describe("the sent values", () => {
   it("don't have an edit made while an asynchronous check ran", async () => {
     const seen: Values[] = [];
     let pass: (() => void) | undefined;
-    const { form } = mountForm({
-      definition: defineForm({ defaultValues: ada, onSubmit: (values: Values) => { seen.push(values); } }),
-      engine: createSubmissionEngine,
-      validate: async (_, { input }) => {
-        await new Promise<void>((resolve) => { pass = resolve; });
-        return { input, output: input };
-      },
-      features: (plan, made, update) => pipe(plan, baselineOnSubmit(made, update)),
-    });
+    const slowly = validateAsync(() => new Promise<undefined>((resolve) => { pass = () => { resolve(undefined); }; }));
+    const { form } = mountDefinition(withPlan(pipe(define, withFields, withValidation)({
+      fields: { name: field("", slowly), email: field("") },
+      defaultValues: ada,
+      onSubmit: (values) => { seen.push(values); },
+    }), (plan, made, update) => pipe(plan, baselineOnSubmit(made, update))));
     form.field("name").setValue("grace");
     const done = form.submit();
     form.field("name").setValue("newer");
@@ -198,15 +198,15 @@ describe("any other outcome", () => {
     ["rejected", (_, { reject }) => { reject({ email: { message: "Taken" } }); }, "new"],
     ["failed", () => Promise.reject(new Error("down")), "new"],
   ])("leaves the baseline alone when %s", async (status, onSubmit, email) => {
-    const { form } = mountForm({
-      definition: pipe(defineForm, withReject)({ defaultValues: ada, onSubmit }),
-      engine: createSubmissionEngine,
-      validate: (made) => made.get().values.email !== "",
-      features: (plan, made, update) => pipe(plan, baselineOnSubmit(made, update)),
-    });
+    const { form } = mountDefinition(withPlan(
+      pipe(define, withFields, withValidation, withReject)({ fields: { name: field(""), email: field("", validate(required)) }, defaultValues: ada, onSubmit }),
+      (plan, made, update) => pipe(plan, baselineOnSubmit(made, update)),
+    ));
+    const { baseline } = form.get();
     form.field("email").setValue(email);
     expect((await form.submit()).status).toBe(status);
-    expect(form.get().baseline).toBe(ada);
+    expect(form.get().baseline).toBe(baseline);
+    expect(baseline).toEqual(ada);
     expect(form.get().dirty).toEqual({ email: true });
   });
 
@@ -312,20 +312,20 @@ interface SaveArguments {
   auto: boolean;
 }
 const wait = 100;
+const isAuto = (intent: unknown) => typeof intent === "object" && intent !== null && "auto" in intent && intent.auto === true;
+/** A definition whose automatic saves are quiet. */
+const quietly = (onSubmit: (values: Values) => Promise<void>, engine: SubmissionEngine = createSubmissionEngine) =>
+  pipe(withEngine(quietSaves(engine, isAuto)), withSubmission<SaveArguments>())({ defaultValues: ada, onSubmit });
 
 /** A form that saves itself. `order` is which of the two features comes first. */
 function setupAutosave(order: "autosave first" | "baseline first", engine: SubmissionEngine = createSubmissionEngine) {
   vi.useFakeTimers();
   const { onSubmit, save } = slow<Values>();
-  const { form, dispose } = mountForm({
-    definition: pipe(defineForm, withSubmission<SaveArguments>())({ defaultValues: ada, onSubmit }),
-    engine: quietSaves(engine, ({ auto }: SaveArguments) => auto),
-    features: (plan, made, update) => {
-      const base = pipe(plan, journal(), connection(), history(made));
-      const saving = autosave(made, () => made.submit({ auto: true }), wait);
-      return order === "autosave first" ? pipe(base, saving, baselineOnSubmit(made, update)) : pipe(base, baselineOnSubmit(made, update), saving);
-    },
-  });
+  const { form, dispose } = mountDefinition(withPlan(quietly(onSubmit, engine), (plan, made, update) => {
+    const base = pipe(plan, journal(), connection(), history(made));
+    const saving = autosave(made, () => made.submit({ auto: true }), wait);
+    return order === "autosave first" ? pipe(base, saving, baselineOnSubmit(made, update)) : pipe(base, baselineOnSubmit(made, update), saving);
+  }));
   form.connection.connect();
   return { form, dispose, save, name: form.field("name") };
 }
@@ -434,11 +434,7 @@ describe.each(["autosave first", "baseline first"] as const)("with quiet saves, 
 
 it("moves the baseline of a quiet save that listeners answer with a submission", async () => {
   const { onSubmit, save } = slow<Values>();
-  const { form } = mountForm({
-    definition: pipe(defineForm, withSubmission<SaveArguments>())({ defaultValues: ada, onSubmit }),
-    engine: quietSaves(createSubmissionEngine, ({ auto }: SaveArguments) => auto),
-    features: (plan, made, update) => pipe(plan, baselineOnSubmit(made, update)),
-  });
+  const { form } = mountDefinition(withPlan(quietly(onSubmit), (plan, made, update) => pipe(plan, baselineOnSubmit(made, update))));
   form.field("name").setValue("one");
   void form.submit({ auto: true });
   await settle();
@@ -460,7 +456,6 @@ interface Member {
   email: string;
 }
 const member = (id: number, email = `m${id}`): Member => ({ id, email });
-const required = (value: string) => (value ? undefined : { message: "Required" });
 
 describe.each([["with keys", true], ["without keys", false]])("rows %s", (_, keyed) => {
   function setupRows() {
@@ -557,11 +552,7 @@ describe.each([["with keys", true], ["without keys", false]])("rows %s", (_, key
 
 function setupHistory() {
   const { onSubmit, save } = slow<Values>();
-  const { form } = mountForm({
-    definition: defineForm({ defaultValues: ada, onSubmit }),
-    engine: createSubmissionEngine,
-    features: (plan, made, update) => pipe(plan, journal(), history(made), rebase(made, update), baselineOnSubmit(made, update)),
-  });
+  const { form } = mountDefinition(withPlan(define({ defaultValues: ada, onSubmit }), (plan, made, update) => pipe(plan, journal(), history(made), rebase(made, update), baselineOnSubmit(made, update))));
   return { form, save, name: form.field("name"), ...form.history };
 }
 
@@ -605,12 +596,8 @@ it("makes a restored draft clean once it is submitted, and leaves the draft stor
   let draft: string | null = JSON.stringify({ ...ada, name: "draft" });
   const setItem = vi.fn<(key: string, value: string) => void>((_key, value) => { draft = value; });
   const storage = { getItem: () => draft, setItem, removeItem: () => { draft = null; } };
-  const { form } = mountForm({
-    definition: defineForm({ defaultValues: ada, onSubmit: () => {} }),
-    engine: createSubmissionEngine,
-    features: (plan, made, update) =>
-      pipe(plan, journal(), connection(), history(made), persist(made, { key: "form", storage }), baselineOnSubmit(made, update)),
-  });
+  const { form } = mountDefinition(withPlan(define({ defaultValues: ada, onSubmit: () => {} }), (plan, made, update) =>
+    pipe(plan, journal(), connection(), history(made), persist(made, { key: "form", storage }), baselineOnSubmit(made, update))));
   form.connection.connect();
   expect(form.get().dirty).toEqual({ name: true });
   form.field("email").setValue("new");
@@ -626,11 +613,7 @@ it("makes a restored draft clean once it is submitted, and leaves the draft stor
 });
 
 it("lets a rebase bring in what the server made of the values", async () => {
-  const { form } = mountForm({
-    definition: defineForm({ defaultValues: ada, onSubmit: (values: Values) => ({ ...values, email: values.email.toLowerCase() }) }),
-    engine: createSubmissionEngine,
-    features: (plan, made, update) => pipe(plan, rebase(made, update), baselineOnSubmit(made, update)),
-  });
+  const { form } = mountDefinition(withPlan(define({ defaultValues: ada, onSubmit: (values: Values) => ({ ...values, email: values.email.toLowerCase() }) }), (plan, made, update) => pipe(plan, rebase(made, update), baselineOnSubmit(made, update))));
   form.field("email").setValue("GRACE@example.com");
   const saved = await form.submit();
   if (saved.status !== "succeeded") throw new Error("not saved");
@@ -641,12 +624,7 @@ it("lets a rebase bring in what the server made of the values", async () => {
 it("checks no field when the baseline moves, and leaves issues of newer edits", async () => {
   const check = vi.fn<typeof required>(required);
   const { onSubmit, save } = slow<{ name: string }>();
-  const { form } = mountFields({
-    definition: pipe(defineForm, withFields, withOutput)({ fields: { name: field("ada", validate(check)) }, onSubmit: (values) => onSubmit(values) }),
-    engine: createSubmissionEngine,
-    timing: fieldTiming(),
-    features: (plan, made, update) => pipe(plan, baselineOnSubmit(made, update)),
-  });
+  const { form } = mountDefinition(withPlan(pipe(define, withFields, withTimedValidation(fieldTiming()))({ fields: { name: field("ada", validate(check)) }, onSubmit: (values) => onSubmit(values) }), (plan, made, update) => pipe(plan, baselineOnSubmit(made, update))));
   form.field("name").setValue("grace");
   const done = form.submit();
   await settle();
@@ -663,14 +641,10 @@ it("checks no field when the baseline moves, and leaves issues of newer edits", 
 
 it("clears a rejection's errors together with the next success", async () => {
   let taken = true;
-  const { form } = mountForm({
-    definition: pipe(defineForm, withReject)({
-      defaultValues: ada,
-      onSubmit: (_: Values, { reject }: SubmissionContext<Values, undefined, undefined>) => { if (taken) reject({ email: { message: "Taken" } }); },
-    }),
-    engine: createSubmissionEngine,
-    features: (plan, made, update) => pipe(plan, baselineOnSubmit(made, update)),
-  });
+  const { form } = mountDefinition(withPlan(pipe(define, withReject)({
+    defaultValues: ada,
+    onSubmit: (_: Values, { reject }: SubmissionContext<Values, undefined, undefined>) => { if (taken) reject({ email: { message: "Taken" } }); },
+  }), (plan, made, update) => pipe(plan, baselineOnSubmit(made, update))));
   form.field("name").setValue("grace");
   await form.submit();
   expect(form.get().errors).toEqual({ email: [{ message: "Taken" }] });
@@ -683,26 +657,22 @@ describe("the features around it", () => {
   it("can be others with the names of journal and connection", async () => {
     vi.useFakeTimers();
     const { onSubmit, save } = slow<Values>();
-    const { form } = mountForm({
-      definition: pipe(defineForm, withSubmission<SaveArguments>())({ defaultValues: ada, onSubmit }),
-      engine: quietSaves(createSubmissionEngine, ({ auto }: SaveArguments) => auto),
-      features: (plan, made, update) => {
-        const ownJournal = feature({
-          name: "journal",
-          setup: (): OriginJournal => ({
-            subscribe: (listener) =>
-              made.subscribe((after, before) => {
-                const values = (["name", "email"] as const).flatMap((key): AnyPatch[] =>
-                  after.values[key] === before.values[key] ? [] : [{ member: "values", key, before: before.values[key], after: after.values[key] }]);
-                listener({ before, after, patches: values });
-              }),
-            runAs: (_origin, fn) => made.run(fn),
-          }),
-        });
-        const ownConnection = feature({ name: "connection", setup: (): Pick<Connection, "add"> => ({ add: (start) => start() }) });
-        return pipe(plan, ownJournal(), ownConnection(), history(made), baselineOnSubmit(made, update), autosave(made, () => made.submit({ auto: true }), wait));
-      },
-    });
+    const { form } = mountDefinition(withPlan(quietly(onSubmit), (plan, made, update) => {
+      const ownJournal = feature({
+        name: "journal",
+        setup: (): OriginJournal => ({
+          subscribe: (listener) =>
+            made.subscribe((after, before) => {
+              const values = (["name", "email"] as const).flatMap((key): AnyPatch[] =>
+                after.values[key] === before.values[key] ? [] : [{ member: "values", key, before: before.values[key], after: after.values[key] }]);
+              listener({ before, after, patches: values });
+            }),
+          runAs: (_origin, fn) => made.run(fn),
+        }),
+      });
+      const ownConnection = feature({ name: "connection", setup: (): Pick<Connection, "add"> => ({ add: (start) => start() }) });
+      return pipe(plan, ownJournal(), ownConnection(), history(made), baselineOnSubmit(made, update), autosave(made, () => made.submit({ auto: true }), wait));
+    }));
     form.field("name").setValue("one");
     await vi.advanceTimersByTimeAsync(wait);
     save(0).resolve();
@@ -720,11 +690,7 @@ describe("the features around it", () => {
       requires: ["baselineOnSubmit"],
       setup: ({ form: needed }: FeatureContext<{ baselineOnSubmit: () => void }>) => needed.baselineOnSubmit,
     });
-    const { form } = mountForm({
-      definition: defineForm({ defaultValues: ada, onSubmit: () => {} }),
-      engine: createSubmissionEngine,
-      features: (plan) => pipe(plan, own(), after()),
-    });
+    const { form } = mountDefinition(withPlan(define({ defaultValues: ada, onSubmit: () => {} }), (plan) => pipe(plan, own(), after())));
     form.field("name").setValue("one");
     await form.submit();
     expect([form.baselineOnSubmit, form.after]).toEqual([saved, saved]);
@@ -750,14 +716,10 @@ describe("teardown", () => {
     let get: object = {};
     const broken = feature({ name: "broken", setup: () => { throw new Error("setup"); } });
     expect(() =>
-      mountForm({
-        definition: defineForm({ defaultValues: ada, onSubmit: () => {} }),
-        engine: createSubmissionEngine,
-        features: (plan, made, update) => {
-          ({ get } = made);
-          return pipe(plan, baselineOnSubmit(made, update), broken());
-        },
-      }),
+      mountDefinition(withPlan(define({ defaultValues: ada, onSubmit: () => {} }), (plan, made, update) => {
+        ({ get } = made);
+        return pipe(plan, baselineOnSubmit(made, update), broken());
+      })),
     ).toThrow("setup");
     expect(saveHooks.has(get)).toBe(false);
 

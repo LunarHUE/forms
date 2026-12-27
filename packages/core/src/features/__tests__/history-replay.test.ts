@@ -1,26 +1,23 @@
-import { describe, expect, it, vi } from "vitest";
-import { defineForm } from "../../define/definition.js";
-import { fieldRows } from "../../define/field-rows.js";
+import { describe, expect, it } from "vitest";
+import { define } from "../../define/define.js";
 import { fieldTiming } from "../../define/field-timing.js";
 import { pipe } from "../../define/pipe.js";
 import { withFields } from "../../define/with-fields.js";
-import { mountFields, withOutput } from "../../define/with-output.js";
+import { withRows } from "../../define/with-rows.js";
+import { withValidation, withTimedValidation } from "../../define/with-validation.js";
 import { each } from "../../fields/each.js";
 import { field, validate } from "../../fields/field.js";
 import type { Row } from "../../fields/rows.js";
-import { createSubmissionEngine } from "../../submission/engine.js";
-import { createAsyncChecks } from "../../validation/async.js";
+import { errorPath, mountDefinition, withPlan } from "../../fixtures/mount.js";
 import { feature } from "../feature.js";
 import { history } from "../history.js";
 import { journal, type AnySnapshot, type JournalTransaction, type OriginJournal } from "../journal.js";
-import { rebase } from "../rebase.js";
 
 interface Member {
   readonly id: number;
   readonly email: string;
 }
 
-const define = pipe(defineForm, withFields, withOutput);
 const required = (value: string) => (value ? undefined : { message: "Required" });
 const row = { id: field(0), email: field("", validate(required)) };
 const plain = each(row);
@@ -38,26 +35,25 @@ interface Options {
   readonly declared?: typeof keyed;
   readonly timed?: boolean;
   readonly limit?: number;
-  readonly onStale?: (stale: Row) => void;
   /** A listener that is on the form before the journal. */
   readonly early?: () => void;
 }
 
-function setup({ members = [a, b, c], declared = plain, timed = false, limit, onStale, early }: Options = {}) {
-  const { form, dispose } = mountFields({
-    definition: define({
+function setup({ members = [a, b, c], declared = plain, timed = false, limit, early }: Options = {}) {
+  // Both give a form of the same type.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const checks = timed ? (withTimedValidation(fieldTiming({ on: "input" })) as unknown as typeof withValidation) : withValidation;
+  const { form, dispose } = mountDefinition(withPlan(
+    pipe(define, withFields, withRows, checks)({
       fields: { title: field(""), members: declared },
       defaultValues: { members: [...members] },
       onSubmit: () => {},
     }),
-    engine: createSubmissionEngine,
-    rows: fieldRows({ onStale }),
-    ...(timed && { timing: fieldTiming({ on: "input" }) }),
-    features: (plan, made, update) => {
+    (plan, made) => {
       if (early) made.subscribe(early);
-      return pipe(plan, journal(), history(made, limit), rebase(made, update));
+      return pipe(plan, journal(), history(made, limit));
     },
-  });
+  ));
   const rows = form.rows("members");
   const at = (index: number): Row => {
     const found = rows.get().rows[index];
@@ -71,11 +67,9 @@ function setup({ members = [a, b, c], declared = plain, timed = false, limit, on
     ids: () => rows.get().items.map(({ id }) => id),
     title: form.field("title"),
     members: form.field("members"),
-    shown: () => form.field("members").get().errors.map(({ message, path = [] }) => `${path.join(".")} ${message}`),
+    shown: () => form.field("members").get().errors.map((error) => `${errorPath(error).join(".")} ${error.message}`),
   };
 }
-
-type Made = ReturnType<typeof setup>;
 
 const kinds: [string, typeof keyed][] = [["without keyOf", plain], ["with keyOf", keyed]];
 
@@ -288,35 +282,6 @@ describe.each(kinds)("rows %s", (_kind, declared) => {
     expect(shown()).toEqual(["members.0.email Required"]);
   });
 
-  it.each<[string, (made: Made) => void, (made: Made) => readonly Row[]]>([
-    ["nothing after a move", ({ rows, at }) => { rows.move(at(0), 2); }, () => []],
-    ["the inserted row", ({ rows }) => { rows.insert(1, added); }, ({ at }) => [at(1)]],
-    ["nothing after a removal", ({ rows, at }) => { rows.remove(at(0)); }, () => []],
-    ["the edited row", ({ rows, at }) => { rows.set(at(2), { id: 7, email: "x" }); }, ({ at }) => [at(2)]],
-  ])("report %s as stale", (_name, change, expected) => {
-    const stale: Row[] = [];
-    const made = setup({ declared, onStale: (one) => { stale.push(one); } });
-    change(made);
-    const rows = expected(made);
-    stale.length = 0;
-    made.undo();
-    expect(stale).toHaveLength(rows.length);
-    for (const [index, one] of rows.entries()) expect(stale[index]).toBe(one);
-  });
-
-  it("keep their pending checks when a move is undone", async () => {
-    const checks = createAsyncChecks<Row>();
-    const { rows, at, undo, redo } = setup({ declared, onStale: checks.cancel });
-    const [first, second] = [at(0), at(1)];
-    rows.move(first, 2);
-    const apply = vi.fn<(result: unknown) => void>();
-    const outcomes = [first, second].map((key) => checks.run(key, () => Promise.resolve(key.id), apply));
-    undo();
-    redo();
-    expect(await Promise.all(outcomes)).toEqual([first, second].map(({ id }) => ({ status: "fulfilled", value: id })));
-    expect(apply).toHaveBeenCalledTimes(2);
-  });
-
   it("go back when a run around a replay throws, and the step still works", () => {
     const { form, rows, at, undo, redo } = setup({ declared });
     const [first, second, third] = [at(0), at(1), at(2)];
@@ -446,52 +411,38 @@ describe.each(kinds)("rows %s", (_kind, declared) => {
     expect(at(1)).toBe(third);
     expect(at(2)).toBe(first);
   });
-
-  it("can be merged one by one again once a move is undone", () => {
-    const { form, rows, at, undo } = setup({ declared });
-    rows.move(at(0), 2);
-    undo();
-    rows.set(at(0), { id: 1, email: "mine" });
-    form.rebase({ title: "", members: [a, { id: 2, email: "theirs" }, c] }, ({ dirty }) => (dirty ? "keep" : "take"));
-    expect(rows.get().items).toEqual([{ id: 1, email: "mine" }, { id: 2, email: "theirs" }, c]);
-  });
 });
 
 describe("another journal", () => {
   it("gives the same rows, since history reads them from the form", () => {
-    const { form } = mountFields({
-      definition: define({ fields: { members: plain }, defaultValues: { members: [a, b, c] }, onSubmit: () => {} }),
-      engine: createSubmissionEngine,
-      rows: fieldRows(),
-      features: (plan, made) => {
-        const other = feature({
-          name: "journal",
-          setup({ onCleanup }): OriginJournal {
-            let origin: object | undefined;
-            const listeners = new Set<(transaction: JournalTransaction) => void>();
-            onCleanup(made.subscribe((after: AnySnapshot, before: AnySnapshot) => {
-              const patches = [{ member: "values" as const, key: "members", before: Reflect.get(before.values, "members"), after: Reflect.get(after.values, "members") }];
-              for (const listener of listeners) listener({ before, after, patches, origin });
-            }));
-            return {
-              subscribe(listener) {
-                listeners.add(listener);
-                return () => { listeners.delete(listener); };
-              },
-              runAs(own, fn) {
-                origin = own;
-                try {
-                  return made.run(fn);
-                } finally {
-                  origin = undefined;
-                }
-              },
-            };
-          },
-        });
-        return pipe(plan, other(), history(made));
-      },
-    });
+    const { form } = mountDefinition(withPlan(pipe(define, withFields, withRows, withValidation)({ fields: { members: plain }, defaultValues: { members: [a, b, c] }, onSubmit: () => {} }), (plan, made) => {
+      const other = feature({
+        name: "journal",
+        setup({ onCleanup }): OriginJournal {
+          let origin: object | undefined;
+          const listeners = new Set<(transaction: JournalTransaction) => void>();
+          onCleanup(made.subscribe((after: AnySnapshot, before: AnySnapshot) => {
+            const patches = [{ member: "values" as const, key: "members", before: Reflect.get(before.values, "members"), after: Reflect.get(after.values, "members") }];
+            for (const listener of listeners) listener({ before, after, patches, origin });
+          }));
+          return {
+            subscribe(listener) {
+              listeners.add(listener);
+              return () => { listeners.delete(listener); };
+            },
+            runAs(own, fn) {
+              origin = own;
+              try {
+                return made.run(fn);
+              } finally {
+                origin = undefined;
+              }
+            },
+          };
+        },
+      });
+      return pipe(plan, other(), history(made));
+    }));
     const rows = form.rows("members");
     const list = rows.get().rows;
     const [first] = list;

@@ -51,7 +51,7 @@ export function prepareMount<D extends PreparedDefinition>(definition: D, change
 
 /** Mounts a resolved config with `engine`, which `disconnect` turns off and `connect` turns on again. */
 function mountInstance<V extends object>(
-  resolved: ResolvedDefinition<V, V, undefined, unknown> & Partial<ValidationHooks<V>>,
+  resolved: ResolvedDefinition<V, V, undefined, unknown> & Partial<ValidationHooks<V>> & { readonly fields?: object },
   engine: SubmissionEngine,
   prepare: PrepareMount,
 ): DefinitionInstance {
@@ -70,6 +70,7 @@ function mountInstance<V extends object>(
   const mounted = mountHeadless(prepare({ definition: { resolve: () => resolved }, engine: gated, finish: (form) => form, ...resolved["~validation"] }));
   return {
     ...mounted,
+    "~fields": resolved.fields,
     connect() {
       connected = true;
     },

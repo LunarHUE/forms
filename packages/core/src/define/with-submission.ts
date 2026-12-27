@@ -91,13 +91,19 @@ export type SubmissionForm<Input, Result, Intent, Call extends readonly unknown[
   : HeadlessForm<Input, Awaited<Result>, ErrorType, Intent, Call>) &
   Members;
 
+/** One instance's config, with what its submission step adds. */
+export interface ResolvedSubmission<Input extends object, Output, Props, Result, Intent, Call extends readonly unknown[], Nested extends boolean = false>
+  extends ResolvedDefinition<Input, Output, Props, Result, ContextFor<Nested, Input, Props, Intent>> {
+  /** Internal: what the step gives the mounted form. */
+  readonly "~submission": SubmissionWiring<Input, Intent, Call>;
+}
+
 /** What both kinds of definition below have. */
 interface SubmissionBase<Options extends ConfigOption, Input extends object, Output, Props, Result, Intent, Call extends readonly unknown[], Nested extends boolean>
   extends Pick<Definition<Input, Output, Props, Result>, "~types"> {
   /** Returns the config for one new instance, as `Definition` does. */
-  readonly resolve: (...args: ResolveArgs<Props>) => ResolvedDefinition<Input, Output, Props, Result, ContextFor<Nested, Input, Props, Intent>> & {
-    readonly "~submission": SubmissionWiring<Input, Intent, Call>;
-  } & OptionsFor<Options, Input, Output, Props, Result>;
+  readonly resolve: (...args: ResolveArgs<Props>) => ResolvedSubmission<Input, Output, Props, Result, Intent, Call, Nested> &
+    OptionsFor<Options, Input, Output, Props, Result>;
   /** Internal. The adapters tell by it that `~mount` has the type of the whole form. */
   readonly "~features": object;
 }

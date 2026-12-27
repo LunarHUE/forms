@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { field, validate, type Field } from "../fields/field.js";
-import { createSubmissionEngine } from "../submission/engine.js";
+import { mountDefinition } from "../fixtures/mount.js";
+import { define } from "./define.js";
 import { defineForm } from "./definition.js";
 import { configOption, type ConfigOption } from "./extension.js";
-import { mountForm } from "./headless.js";
 import { pipe } from "./pipe.js";
 import { withFields } from "./with-fields.js";
 
@@ -16,24 +16,24 @@ const limit = (max: number) => <F extends Field<string>>(target: F) => ({ ...tar
 
 const address = { street: field("", validate(required)), city: field("Oslo", limit(40)) };
 const contact = { role: field(validate(required)), address };
-const define = pipe(defineForm, withFields);
+const defineFields = pipe(define, withFields);
 
 describe("starting values", () => {
   it("come from the fields, with the given ones on top", () => {
     const fields = { name: field(""), address };
-    expect(define({ fields }).resolve().defaultValues).toStrictEqual({ name: "", address: { street: "", city: "Oslo" } });
-    expect(define({ fields, defaultValues: { address: { city: "Bergen" } } }).resolve().defaultValues).toStrictEqual({
+    expect(defineFields({ fields }).resolve().defaultValues).toStrictEqual({ name: "", address: { street: "", city: "Oslo" } });
+    expect(defineFields({ fields, defaultValues: { address: { city: "Bergen" } } }).resolve().defaultValues).toStrictEqual({
       name: "",
       address: { street: "", city: "Bergen" },
     });
-    expect(define({ fields: contact, defaultValues: { role: "admin" } }).resolve().defaultValues).toStrictEqual({
+    expect(defineFields({ fields: contact, defaultValues: { role: "admin" } }).resolve().defaultValues).toStrictEqual({
       role: "admin",
       address: { street: "", city: "Oslo" },
     });
   });
 
   it("have their own objects in every instance and every use of a fieldset", () => {
-    const form = define({ fields: { billing: address, shipping: address }, defaultValues: { billing: { city: "Bergen" } } });
+    const form = defineFields({ fields: { billing: address, shipping: address }, defaultValues: { billing: { city: "Bergen" } } });
     const first = form.resolve().defaultValues;
     const second = form.resolve().defaultValues;
     first.billing.city = "Paris";
@@ -45,7 +45,7 @@ describe("starting values", () => {
 
   it("take each instance's props", () => {
     const config = vi.fn<(role: string) => void>();
-    const form = define((props: { role: string; city?: string }) => {
+    const form = defineFields((props: { role: string; city?: string }) => {
       config(props.role);
       return {
         fields: contact,
@@ -63,13 +63,13 @@ describe("starting values", () => {
 
   it("name the field that has no default", () => {
     // @ts-expect-error The role has no default.
-    const form = define({ fields: contact });
+    const form = defineFields({ fields: contact });
     expect(() => form.resolve()).toThrow('"role" has no default.');
   });
 });
 
 it("keeps the declarations as they were given", () => {
-  const { fields } = define(() => ({ fields: contact, defaultValues: { role: "" } })).resolve();
+  const { fields } = defineFields(() => ({ fields: contact, defaultValues: { role: "" } })).resolve();
   expect(fields).toBe(contact);
   expect(fields.address.city.maxLength).toBe(40);
   expect(fields.role.checks).toEqual([required]);
@@ -78,9 +78,9 @@ it("keeps the declarations as they were given", () => {
 describe("a config without fields", () => {
   it("resolves as it does with defineForm", () => {
     const config = { defaultValues: { name: "Ada", tags: ["a"] }, onSubmit: () => 1 };
-    expect(define(config).resolve()).toStrictEqual(defineForm(config).resolve());
-    expect(define(config).resolve().defaultValues).toBe(config.defaultValues);
-    const form = define((props: { name: string }) => ({ defaultValues: { name: props.name } }));
+    expect(defineFields(config).resolve()).toStrictEqual(defineForm(config).resolve());
+    expect(defineFields(config).resolve().defaultValues).toBe(config.defaultValues);
+    const form = defineFields((props: { name: string }) => ({ defaultValues: { name: props.name } }));
     expect(form.resolve({ name: "Ada" })).toStrictEqual({ defaultValues: { name: "Ada" }, props: { name: "Ada" } });
   });
 });
@@ -95,7 +95,7 @@ describe("composition", () => {
     }
     expect(pipe(defineForm, summary, withFields).optionNames).toEqual(["summary", "fields"]);
     expect(pipe(defineForm, withFields, summary).optionNames).toEqual(["fields", "summary"]);
-    expect(define.optionNames).toEqual(["fields"]);
+    expect(defineFields.optionNames).toEqual(["fields"]);
     expect(defineForm).not.toHaveProperty("optionNames");
   });
 
@@ -124,13 +124,13 @@ describe("composition", () => {
 });
 
 it("mounts independent forms that submit their own values", async () => {
-  const definition = define(({ role }: { role: string }) => ({
+  const definition = defineFields(({ role }: { role: string }) => ({
     fields: contact,
     defaultValues: { role },
     onSubmit: (values, { props }) => `${props.role}: ${values.role}, ${values.address.city}`,
   }));
-  const a = mountForm({ definition, engine: createSubmissionEngine }, { role: "admin" });
-  const b = mountForm({ definition, engine: createSubmissionEngine }, { role: "user" });
+  const a = mountDefinition(definition, { role: "admin" });
+  const b = mountDefinition(definition, { role: "user" });
   a.form.field("address").setValue({ street: "", city: "Paris" });
   expect(await a.form.submit()).toMatchObject({ status: "succeeded", result: "admin: admin, Paris" });
   expect(await b.form.submit()).toMatchObject({ status: "succeeded", result: "user: user, Oslo" });

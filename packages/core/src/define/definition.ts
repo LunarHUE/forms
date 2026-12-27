@@ -65,6 +65,8 @@ export interface DefinitionTypes<Input, Output, Props, Result> {
 
 /** One instance as an adapter mounts it. The adapter's own types describe `form`. */
 export interface DefinitionInstance {
+  /** Internal. Declarations resolved for this mount, shared by rows and persistence. */
+  readonly "~fields"?: object | undefined;
   readonly form: object;
   /** Takes submissions again after `disconnect`. A new instance already does. */
   connect(this: void): void;

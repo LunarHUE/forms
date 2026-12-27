@@ -1,19 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineForm } from "../../define/definition.js";
-import { fieldRows } from "../../define/field-rows.js";
-import { mountForm } from "../../define/headless.js";
+import { define } from "../../define/define.js";
 import { pipe } from "../../define/pipe.js";
 import { withFields } from "../../define/with-fields.js";
-import { mountFields, withOutput } from "../../define/with-output.js";
+import { withRows } from "../../define/with-rows.js";
+import { withValidation } from "../../define/with-validation.js";
 import { each } from "../../fields/each.js";
 import { field } from "../../fields/field.js";
-import { createSubmissionEngine } from "../../submission/engine.js";
+import { mountDefinition, withPlan } from "../../fixtures/mount.js";
 import { connection } from "../connection.js";
 import { history } from "../history.js";
 import { journal } from "../journal.js";
 import { persist } from "../persist.js";
 
-const engine = createSubmissionEngine;
 
 /** Storage that holds `values` as the draft. */
 function draftOf(values: object) {
@@ -34,15 +32,11 @@ function draftOf(values: object) {
 
 function setup({ first = "history" }: { first?: "history" | "persist" } = {}) {
   const { storage, saved } = draftOf({ phone: "1", code: "9" });
-  const { form } = mountForm({
-    definition: defineForm({ defaultValues: { phone: "", code: "", note: "" }, onSubmit: () => {} }),
-    engine,
-    features: (plan, made) => {
-      const base = pipe(plan, journal(), connection());
-      const options = { key: "draft", storage };
-      return first === "history" ? pipe(base, history(made), persist(made, options)) : pipe(base, persist(made, options), history(made));
-    },
-  });
+  const { form } = mountDefinition(withPlan(define({ defaultValues: { phone: "", code: "", note: "" }, onSubmit: () => {} }), (plan, made) => {
+    const base = pipe(plan, journal(), connection());
+    const options = { key: "draft", storage };
+    return first === "history" ? pipe(base, history(made), persist(made, options)) : pipe(base, persist(made, options), history(made));
+  }));
   const { undo, redo, status } = form.history;
   return { form, saved, undo, redo, status, values: () => form.get().values };
 }
@@ -179,16 +173,11 @@ describe("history of a form with a restored draft", () => {
 
   it("replays rows across the restore with the right items", () => {
     const { storage, saved } = draftOf({ members: [{ id: 7 }, { id: 8 }] });
-    const { form } = mountFields({
-      definition: pipe(defineForm, withFields, withOutput)({
-        fields: { members: each({ id: field(0) }) },
-        defaultValues: { members: [{ id: 1 }, { id: 2 }] },
-        onSubmit: () => {},
-      }),
-      engine,
-      rows: fieldRows(),
-      features: (plan, made) => pipe(plan, journal(), connection(), history(made), persist(made, { key: "draft", storage })),
-    });
+    const { form } = mountDefinition(withPlan(pipe(define, withFields, withRows, withValidation)({
+      fields: { members: each({ id: field(0) }) },
+      defaultValues: { members: [{ id: 1 }, { id: 2 }] },
+      onSubmit: () => {},
+    }), (plan, made) => pipe(plan, journal(), connection(), history(made), persist(made, { key: "draft", storage }))));
     const rows = form.rows("members");
     const ids = () => form.get().values.members.map(({ id }) => id);
     const [first] = rows.get().rows;

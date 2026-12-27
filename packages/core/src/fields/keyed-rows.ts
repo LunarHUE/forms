@@ -1,9 +1,9 @@
 import type { FormError, Many } from "../errors.js";
 import type { WriteOptions } from "../handle.js";
-import { equalValues, own, sameEntries } from "../internal/equality.js";
-import { type Cell, cellsOf, type FormStateSnapshot, listAt, sameFieldIn, sameState } from "../internal/form-state.js";
+import { equalValues, own, sameAt, sameEntries } from "../internal/equality.js";
+import { type Cell, cellsOf, emptyList, type ErrorWriter, type FormStateSnapshot, listAt, sameState } from "../internal/form-state.js";
 import { memo } from "../internal/memo.js";
-import type { TransactionState } from "../internal/transaction.js";
+import type { Rollback, TransactionState } from "../internal/transaction.js";
 import { errorList } from "../internal/write.js";
 import type { DeepReadonly } from "../value.js";
 import type { EachField } from "./each.js";
@@ -114,7 +114,7 @@ export type Place = (this: void) => { readonly item: Item; readonly value: unkno
 /** A form's field, which takes what the internal handle does. */
 interface FormField extends Omit<ArrayHandle, "~path"> {
   readonly key: string;
-  readonly setErrors: (this: void, errors: readonly FormError[], relocating?: boolean) => void;
+  readonly setErrors: (this: void, errors: readonly FormError[], writer?: ErrorWriter) => void;
   readonly get: (this: void) => { readonly touched: boolean };
   readonly setTouched: (this: void, touched: boolean, cells: readonly Cell[]) => void;
 }
@@ -131,7 +131,7 @@ export interface FormAround extends Pick<TransactionState<Snapshot>, "get" | "ru
 export interface TrackedRows extends KeyedRows<Item> {
   readonly rows: (this: void, row: Row, key: string) => TrackedRows | undefined;
   /** As in `ItemRows`, for the array. */
-  readonly "~track": (this: void, items: readonly Item[]) => void;
+  readonly "~track": (this: void, items: readonly Item[], undo?: Rollback) => void;
 }
 
 /** The rows of each array in one item, which is a form's values or a row's. */
@@ -142,7 +142,7 @@ interface ItemRows {
    * Takes an item that is about to be written, and first the current one, and
    * matches the rows in it at any depth. Throws when two in one array have the same key.
    */
-  readonly track: (this: void, item: Item) => void;
+  readonly track: (this: void, item: Item, undo?: Rollback) => void;
 }
 
 /** The handle of a row's field, as the form's own code sees it. */
@@ -164,6 +164,17 @@ const placed = (error: FormError, place: Place, path = place()?.path): FormError
 // The record holds only lists of errors.
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion
 const errorsAt = (state: Snapshot, key: string) => listAt(state.errors, key) as readonly PlacedError[];
+
+// Every subscribed cell reads the same immutable list. Group it once per snapshot.
+export const byCell = /* @__PURE__ */ memo(new WeakMap<readonly FormError[], Map<Place, FormError[]>>(), (errors: readonly FormError[]) => {
+  const groups = new Map<Place, FormError[]>();
+  const group = memo(groups, (): FormError[] => []);
+  for (const error of errors) {
+    const cell = places.get(error);
+    if (cell) group(cell).push(error);
+  }
+  return groups;
+});
 
 /** Those that `setErrors` put there. The validation moves its own issues, which come first. */
 const userErrorsAt = (form: FormAround, key: string) => errorsAt(form.get(), key).slice(listAt(form.get().issues, key).length);
@@ -230,10 +241,10 @@ export function createItemRows(
   }
   return {
     rows: (key) => made.get(key),
-    track(item) {
+    track(item, undo) {
       // An `each` field's value is an array.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      for (const [key, rows] of made) rows["~track"](item[key] as readonly Item[]);
+      for (const [key, rows] of made) rows["~track"](item[key] as readonly Item[], undo);
     },
   };
 }
@@ -260,12 +271,12 @@ function createKeyedRows(
     each.keyOf as never,
     () => parent("values")?.[key],
     array.setValue,
-    (list, before) => {
+    (list, before, undo) => {
       if (!holdsRows) return;
       for (const [index, row] of list.rows.entries()) {
         const item = list.items[index];
         // The arrays in an item that was there before are tracked.
-        if (item && item !== itemOf(before, row)) partsOf(row).track(item);
+        if (item && item !== itemOf(before, row)) partsOf(row).track(item, undo);
       }
     },
   );
@@ -286,17 +297,18 @@ function createKeyedRows(
       };
       const path = () => [...array["~path"](), indexOfRow(get().rows, row), name];
       const isTouched = (state = form.get()) => cellsOf(state).includes(cell);
-      const errorsIn = (state: Snapshot) => errorsAt(state, root.key).filter((error) => places.get(error) === cell);
+      const errorsIn = (state: Snapshot) => byCell(errorsAt(state, root.key)).get(cell) ?? emptyList;
+      const isOwn = (error: object) => places.get(error) === cell;
       /** Whether this field differs between two states. It runs for every listener on every commit, so it makes no state. */
       const differs = (now: Snapshot, previous: Snapshot): boolean => {
         if (isTouched(now) !== isTouched(previous)) return true;
-        if (sameFieldIn(now, previous, root.key, ["values", "baseline"])) return false;
+        const sameErrors = sameAt(now.errors, previous.errors, root.key);
         const [is, was] = [item("values", now), item("values", previous)];
         if (!is) return false;
         if (!was || !Object.is(is[name], was[name])) return true;
         const [base, old] = [item("baseline", now)?.[name], item("baseline", previous)?.[name]];
         if (!Object.is(base, old) && equalValues(is[name], base) !== equalValues(is[name], old)) return true;
-        return !sameEntries(errorsIn(now), errorsIn(previous));
+        return !sameErrors && !sameEntries(errorsIn(now), errorsIn(previous));
       };
       const initial: RowFieldState<unknown> = { value: started?.[name], dirty: false, touched: false, errors: [] };
       // The last state read. A row can be gone before a late component hydrates with it, so its first one counts.
@@ -335,7 +347,7 @@ function createKeyedRows(
           if (cell() && isTouched() !== on) root.setTouched(root.get().touched, on ? [...cells, cell] : cells.filter((other) => other !== cell));
         },
         setErrors(errors) {
-          if (cell()) root.setErrors([...userErrorsAt(form, root.key).filter((error) => places.get(error) !== cell), ...errorList(errors).map((error) => placed(error, cell))]);
+          if (cell()) root.setErrors([...userErrorsAt(form, root.key).filter((error) => !isOwn(error)), ...errorList(errors).map((error) => placed(error, cell))], isOwn);
         },
       };
     });
@@ -349,10 +361,7 @@ function createKeyedRows(
     subscribe: array.subscribe,
     field: (row, name) => partsOf(row).field(name),
     rows: (row, name) => partsOf(row).rows(name),
-    insert: write.insert,
-    set: write.set,
-    remove: write.remove,
-    move: write.move,
+    ...write,
   };
 }
 

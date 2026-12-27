@@ -1,6 +1,8 @@
 import { expectTypeOf, it } from "vitest";
 import { createRows, type Row, type RowList, type Rows } from "../rows.js";
 
+const empty: RowList<never> = { items: [], rows: [] };
+
 interface Member {
   readonly id: number;
   readonly name: string;
@@ -14,12 +16,12 @@ const members = createRows((item: Member) => item.id);
 
 it("infers the item from the key function", () => {
   expectTypeOf(members).toEqualTypeOf<Rows<Member>>();
-  expectTypeOf(members.create([member])).toEqualTypeOf<RowList<Member>>();
+  expectTypeOf(members.replace(empty, [member])).toEqualTypeOf<RowList<Member>>();
   expectTypeOf(createRows<string>()).toEqualTypeOf<Rows<string>>();
 });
 
 it("takes only its own items and lists", () => {
-  const list = members.create([member]);
+  const list = members.replace(empty, [member]);
   expectTypeOf(members.set).parameters.toEqualTypeOf<[list: RowList<Member>, row: Row, item: Member]>();
   // @ts-expect-error The name is missing.
   void (() => members.insert(list, 0, { id: 1 }));
@@ -38,7 +40,7 @@ it("needs a string or number key for every item", () => {
 });
 
 it("hands out lists that can't be written to", () => {
-  const list = members.create([member]);
+  const list = members.replace(empty, [member]);
   expectTypeOf(list.items).toEqualTypeOf<readonly Member[]>();
   // @ts-expect-error The items are readonly.
   void (() => list.items.push(member));

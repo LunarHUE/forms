@@ -95,9 +95,32 @@ export const useStored = () => ${hook}(storedOrder, { store: saved });
 export const useStoredHistory = () => useStored().history;
 export const useStoredRebase = () => useStored().rebase;
 export const rebasedOrder = ownStoreStep(saving);
+export const withClearSku = withFeature("clearSku", (form: Pick<HeadlessForm<{ sku: string }, unknown>, "field" | "get">) => () => form.field("sku").setValue(""));
+export const withValues = <D extends MountableDefinition>(definition: D & CheckFeature<"values", D>) =>
+  withFeature<D, "values", () => InputOf<D>>(definition, "values", (form) => () => form.get().values);
+export const customOrder = withFeatures(saving, storeStep, withHistory(), withPersist("draft"), withRebase(), withClearSku, withValues);
+export const useCustom = () => ${hook}(customOrder, { store: saved });
+export const useCustomSku = () => useCustom().values().sku;
 export const undoableOrder = withFeatures(timedOrder, withHistory(10));
 export const useUndoable = () => ${hook}(undoableOrder, { total: "1" });
 export const useUndoableLines = () => useUndoable().rows("lines");
+`;
+
+// What `resolve` returns after each kind of step.
+const resolved = `
+export const resolvedProfile = profile.resolve();
+export const resolveInvite = (email: string) => invite.resolve({ email });
+export const resolvedContact = contact.resolve();
+export const resolvedTeam = team.resolve();
+export const resolvedChecked = checkedOrder.resolve();
+export const resolvedWhole = whole.resolve();
+export const resolvedPost = post.resolve();
+export const resolvedRowErrors = teamSubmission.resolve();
+export const resolvedEditor = savedEditor.resolve();
+export const saveProfile = resolvedProfile.onSubmit;
+export const savePost = resolvedPost.onSubmit;
+export const saveLength = (values: { name: string }, { signal }: SubmitContext<{ name: string }, undefined>) => (signal.aborted ? 0 : values.name.length);
+export const handled = define({ defaultValues: { name: "" }, onSubmit: saveLength });
 `;
 
 /** What an adapter calls its part of the API. */
@@ -152,11 +175,16 @@ import {
   withStoreRebase,
   withTimedValidation,
   withValidation,
+  type CheckFeature,
   type ConfigOption,
+  type HeadlessForm,
+  type InputOf,
+  type MountableDefinition,
   type StandardSchemaV1,
   type StoreBinding,
   type SubmissionEngine,
   type SubmissionHooks,
+  type SubmitContext,
 } from "${entry}";
 
 export interface Summary extends ConfigOption {
@@ -252,7 +280,7 @@ export const useEditor = () => ${hook}(editor);
 export const useEditorButtons = () => ${webSubmit}(useEditor(), { fallback: { action: "draft" } });
 export const useClearTitle = () => useEditor().clearTitle;
 export const useSavePost = () => useEditor().submit({ action: "publish" });
-${validated(hook, fieldHook, pendingHook)}${featured(hook)}`;
+${validated(hook, fieldHook, pendingHook)}${featured(hook)}${resolved}`;
 
 // `./v1` has the main entry's types, so a definition or form of one entry fits the other.
 const sameTypes = `

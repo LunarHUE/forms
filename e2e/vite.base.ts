@@ -3,7 +3,7 @@ import { defaultClientConditions, defaultServerConditions, type Plugin, type Plu
 
 // Workspace packages export their source under this condition, so the apps
 // build the library from source and need no package build first.
-const sourceCondition = "@lunarhue/source";
+const sourceConditions = process.env["E2E_DIST"] === "true" ? [] : ["@lunarhue/source"];
 
 /** Imports of the module itself or any subpath of it, such as `react` and `react-dom/server`. */
 const importsOf = (name: string) => (source: string) => source === name || source.startsWith(`${name}/`);
@@ -55,8 +55,8 @@ export const notSolid = [/\/node_modules\//];
 export function appConfig(plugins: PluginOption[], ssrBuild: boolean): UserConfig {
   return {
     plugins,
-    resolve: { conditions: [sourceCondition, ...defaultClientConditions] },
-    ssr: { resolve: { conditions: [sourceCondition, ...defaultServerConditions] } },
+    resolve: { conditions: [...sourceConditions, ...defaultClientConditions] },
+    ssr: { resolve: { conditions: [...sourceConditions, ...defaultServerConditions] } },
     build: ssrBuild
       ? { outDir: "dist/server", emptyOutDir: true }
       : {

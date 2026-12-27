@@ -1,28 +1,29 @@
 import { describe, expect, it, vi } from "vitest";
+import { define } from "../define/define.js";
 import { defineForm } from "../define/definition.js";
 import { fieldRows } from "../define/field-rows.js";
 import { fieldTiming } from "../define/field-timing.js";
-import { mountForm } from "../define/headless.js";
 import { withRowErrors } from "../define/output-submission.js";
 import { pipe } from "../define/pipe.js";
 import { withFields } from "../define/with-fields.js";
 import { mountFields, withOutput } from "../define/with-output.js";
 import { withReject } from "../define/with-submission.js";
+import { withTimedValidation } from "../define/with-validation.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
 import type { Row } from "../fields/rows.js";
+import { mountDefinition, withPlan } from "../fixtures/mount.js";
 import { createSubmissionEngine } from "../submission/engine.js";
 import { validateWith } from "../validation/dependencies.js";
 import { validateAsync } from "../validation/validate-async.js";
 import { feature } from "./feature.js";
 import { history } from "./history.js";
 import { journal, type JournalTransaction, type OriginJournal } from "./journal.js";
-import type { RebaseConflict, RebaseDecision } from "./rebase-plan.js";
 import { rebase } from "./rebase.js";
+import type { RebaseConflict, RebaseDecision } from "./rebase-plan.js";
 
 type Resolve = (conflict: RebaseConflict) => RebaseDecision;
 
-const engine = createSubmissionEngine;
 const keepDirty: Resolve = ({ dirty }) => (dirty ? "keep" : "take");
 const take: Resolve = () => "take";
 const keep: Resolve = () => "keep";
@@ -42,11 +43,7 @@ interface Server {
 const server: Server = { name: "a", port: 1, address: { street: "s", city: "c" } };
 
 function plain(defaultValues: Server = server) {
-  const { form, dispose } = mountForm({
-    definition: defineForm({ defaultValues, onSubmit: () => {} }),
-    engine,
-    features: (plan, made, update) => pipe(plan, journal(), history(made), rebase(made, update)),
-  });
+  const { form, dispose } = mountDefinition(withPlan(define({ defaultValues, onSubmit: () => {} }), (plan, made, update) => pipe(plan, journal(), history(made), rebase(made, update))));
   const log: JournalTransaction[] = [];
   form.journal.subscribe((transaction) => log.push(transaction));
   return { form, dispose, log };
@@ -57,17 +54,18 @@ const member = (id: number, email = `m${id}`): Member => ({ id, email });
 const [a, b, c, d] = [member(1), member(2), member(3), member(4)];
 const start = [a, b, c];
 
-const define = pipe(defineForm, withFields, withOutput, withReject, withRowErrors);
+/** Public rows are one conflict. Only `mountFields` with `fieldRows` merges them one by one. */
+const defineRows = pipe(defineForm, withFields, withOutput, withReject, withRowErrors);
 
 function team({ keyed = true, members = start }: { keyed?: boolean; members?: Member[] } = {}) {
   const row = { id: field(0), email: field("", validate(required)) };
   const { form, dispose } = mountFields({
-    definition: define({
+    definition: defineRows({
       fields: { title: field("", validate(required)), members: keyed ? each(row, { keyOf: ({ id }) => id }) : each(row) },
       defaultValues: { title: "Team", members },
       onSubmit: (_, { reject }) => { reject({ "members.0.email": { message: "Taken" }, "members.1.email": { message: "Taken" } }); },
     }),
-    engine,
+    engine: createSubmissionEngine,
     rows: fieldRows(),
     features: (plan, made, update) => pipe(plan, journal(), rebase(made, update)),
   });
@@ -128,11 +126,7 @@ describe("a mounted form", () => {
 
   it("shares a taken object instead of merging it", () => {
     const defaultValues: { owner: { id: number } | null } = { owner: null };
-    const { form } = mountForm({
-      definition: defineForm({ defaultValues, onSubmit: () => {} }),
-      engine,
-      features: (plan, made, update) => pipe(plan, rebase(made, update)),
-    });
+    const { form } = mountDefinition(withPlan(define({ defaultValues, onSubmit: () => {} }), (plan, made, update) => pipe(plan, rebase(made, update))));
     const owner = { id: 1 };
     form.rebase({ owner }, take);
     expect(form.get().values.owner).toBe(owner);
@@ -166,11 +160,7 @@ describe("a mounted form", () => {
 
   it("doesn't touch a pending submission", async () => {
     const onSubmit = vi.fn<(values: Server) => Promise<string>>(() => Promise.resolve("done"));
-    const { form } = mountForm({
-      definition: defineForm({ defaultValues: server, onSubmit: (values) => onSubmit(values) }),
-      engine,
-      features: (plan, made, update) => pipe(plan, rebase(made, update)),
-    });
+    const { form } = mountDefinition(withPlan(define({ defaultValues: server, onSubmit: (values) => onSubmit(values) }), (plan, made, update) => pipe(plan, rebase(made, update))));
     const attempt = form.submit();
     form.rebase({ ...server, name: "server" }, take);
     expect(await attempt).toMatchObject({ status: "succeeded", result: "done" });
@@ -265,11 +255,7 @@ describe("arrays", () => {
   });
 
   it("are one conflict without rows", () => {
-    const { form } = mountForm({
-      definition: defineForm({ defaultValues: { members: start }, onSubmit: () => {} }),
-      engine,
-      features: (plan, made, update) => pipe(plan, rebase(made, update)),
-    });
+    const { form } = mountDefinition(withPlan(define({ defaultValues: { members: start }, onSubmit: () => {} }), (plan, made, update) => pipe(plan, rebase(made, update))));
     expect(form.rebase({ members: [member(1, "new"), b, c] }, take).taken).toEqual([["members"]]);
   });
 });
@@ -316,12 +302,12 @@ describe("errors in rows", () => {
 it("leaves a kept rejection to the next successful submit", async () => {
   let refuse = true;
   const { form } = mountFields({
-    definition: define({
+    definition: defineRows({
       fields: { members: each({ id: field(0), email: field("") }, { keyOf: ({ id }) => id }) },
       defaultValues: { members: start },
       onSubmit: (_, { reject }) => { if (refuse) reject({ "members.0.email": { message: "Taken" }, "members.1.email": { message: "Taken" } }); },
     }),
-    engine,
+    engine: createSubmissionEngine,
     rows: fieldRows(),
     features: (plan, made, update) => pipe(plan, rebase(made, update)),
   });
@@ -334,19 +320,14 @@ it("leaves a kept rejection to the next successful submit", async () => {
 });
 
 function timed(on: "blur" | "input" = "blur") {
-  const { form } = mountFields({
-    definition: define({
-      fields: {
-        name: field("", validate(required)),
-        other: field("", validate(required)),
-        code: field("", validateAsync(async (value: string) => (value === "bad" ? { message: "Bad" } : undefined))),
-      },
-      defaultValues: { name: "a", other: "o", code: "ok" },
-    }),
-    engine,
-    timing: fieldTiming({ on }),
-    features: (plan, made, update) => pipe(plan, rebase(made, update)),
-  });
+  const { form } = mountDefinition(withPlan(pipe(define, withFields, withTimedValidation(fieldTiming({ on })))({
+    fields: {
+      name: field("", validate(required)),
+      other: field("", validate(required)),
+      code: field("", validateAsync(async (value: string) => (value === "bad" ? { message: "Bad" } : undefined))),
+    },
+    defaultValues: { name: "a", other: "o", code: "ok" },
+  }), (plan, made, update) => pipe(plan, rebase(made, update))));
   return form;
 }
 
@@ -374,15 +355,10 @@ describe("timed checks", () => {
       if (left + right !== sum) throw new Error("mixed");
       return sum > 9 ? { message: "Too much" } : undefined;
     };
-    const { form } = mountFields({
-      definition: define({
-        fields: { left: field(1), sum: field(3, validateWith(["left", "right"], total)), right: field(2), first: field("", validate(required)) },
-        defaultValues: { first: "f" },
-      }),
-      engine,
-      timing: fieldTiming({ onFailure }),
-      features: (plan, made, update) => pipe(plan, journal(), rebase(made, update)),
-    });
+    const { form } = mountDefinition(withPlan(pipe(define, withFields, withTimedValidation(fieldTiming({ onFailure })))({
+      fields: { left: field(1), sum: field(3, validateWith(["left", "right"], total)), right: field(2), first: field("", validate(required)) },
+      defaultValues: { first: "f" },
+    }), (plan, made, update) => pipe(plan, journal(), rebase(made, update))));
     const log = vi.fn<(transaction: JournalTransaction) => void>();
     form.journal.subscribe(log);
     // Without its first check, it doesn't run at all.
@@ -415,11 +391,11 @@ describe("timed checks", () => {
 
   it("follow taken rows, and keep the errors of the others in place", () => {
     const { form } = mountFields({
-      definition: define({
+      definition: defineRows({
         fields: { members: each({ id: field(0), email: field("", validate(required)) }, { keyOf: ({ id }) => id }), title: field("") },
         defaultValues: { members: [member(1, ""), b, member(3, "")] },
       }),
-      engine,
+      engine: createSubmissionEngine,
       rows: fieldRows(),
       timing: fieldTiming(),
       features: (plan, made, update) => pipe(plan, rebase(made, update)),
@@ -502,11 +478,7 @@ describe("the journal", () => {
         runAs: (_origin, fn) => fn(),
       }),
     });
-    const { form, dispose } = mountForm({
-      definition: defineForm({ defaultValues: server, onSubmit: () => {} }),
-      engine,
-      features: (plan, made, update) => pipe(plan, custom(), history(made), rebase(made, update)),
-    });
+    const { form, dispose } = mountDefinition(withPlan(define({ defaultValues: server, onSubmit: () => {} }), (plan, made, update) => pipe(plan, custom(), history(made), rebase(made, update))));
     const { before, after } = { before: form.get(), after: { ...form.get(), values: { ...server, name: "mine" } } };
     const patches = [{ member: "values", key: "name", before: "a", after: "mine" }] as const;
     for (const listener of listeners) listener({ before, after, patches });
@@ -535,8 +507,8 @@ describe("teardown", () => {
     const mount = (fails: boolean) => {
       const broken = feature({ name: "broken", setup: () => { if (fails) throw new Error("setup"); } });
       return mountFields({
-        definition: define({ fields: { members: each({ id: field(0) }, { keyOf: ({ id }) => id }) }, defaultValues: { members: [{ id: 1 }] } }),
-        engine,
+        definition: defineRows({ fields: { members: each({ id: field(0) }, { keyOf: ({ id }) => id }) }, defaultValues: { members: [{ id: 1 }] } }),
+        engine: createSubmissionEngine,
         rows: fieldRows(),
         features: (plan, made, update) => {
           const counted: typeof made = {

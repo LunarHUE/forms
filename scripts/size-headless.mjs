@@ -274,6 +274,7 @@ const fixtures = [
       "features/rebase.js",
       "fields/array-rows.js",
       "fields/baseline-rows.js",
+      "fields/keyed-rows.js", // Cell issue indexing shared with timed validation.
       "fields/rows.js",
       "internal/restore-origin.js",
       "submission/arguments.js",
