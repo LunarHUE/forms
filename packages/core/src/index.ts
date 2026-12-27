@@ -12,6 +12,7 @@ export type { AutosaveOptions, AutosaveStep } from "./define/with-autosave.js";
 export type { BaselineStep } from "./define/with-baseline-on-submit.js";
 export type { Autosave, AutosaveStatus } from "./features/autosave.js";
 export type {
+  ResolvedSubmission,
   SubmissionContext,
   SubmissionDefine,
   SubmissionDefinition,
@@ -56,11 +57,14 @@ export type { Define } from "./define/define.js";
 export type {
   Definition as DefinedForm,
   DefinitionInstance,
+  DefinitionTypes,
   InputOf,
   OutputOf,
   PropsOf,
   ResolveArgs,
+  ResolvedDefinition,
   ResultOf,
+  SubmitContext,
 } from "./define/definition.js";
 export type { ConfigOption, ExtendedDefine, ExtendedDefinition, OptionStep } from "./define/extension.js";
 export type { HistoryStep, PerForm, PersistStep, StoreRebaseStep, StoreStep } from "./define/feature-steps.js";
