@@ -109,6 +109,9 @@ export const useForm: {
   useBrowserLayoutEffect(() => instance.connect(), [instance]);
   // Not the layout effect's cleanup, which also runs when a Suspense fallback replaces the component.
   useEffect(() => instance.disconnect, [instance]);
+  // Fast Refresh runs that cleanup after the layout effect has connected, so connect again. Otherwise this does
+  // nothing. An effect of its own, since React keeps no cleanup from one that throws, as a feature's start may.
+  useEffect(() => instance.connect(), [instance]);
   // The runtime form is the one the definition's types describe.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   return instance.form as never;

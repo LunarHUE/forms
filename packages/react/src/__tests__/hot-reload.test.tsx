@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useEffect, useMemo } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { define, field, type HeadlessForm, pipe, useFieldState, useForm, validate, withFields, withValidation } from "../index.js";
+import { define, field, type HeadlessForm, pipe, useFieldState, useForm, validate, withFeature, withFields, withValidation } from "../index.js";
 import { type Commits, settle, useCommits } from "./helpers.js";
+import { refresh } from "./refresh.js";
 
 // Fast Refresh runs an edited module again and keeps the state of its mounted
 // components. These tests do the same: `load` stands for the module body, and
@@ -138,5 +139,50 @@ describe("a definition made in a render", () => {
       rerender(<Memoized name={name} />);
       expect(container.textContent).toBe(name);
     }
+  });
+});
+
+describe.each([true, false])("a Fast Refresh of the component, StrictMode %s", (reactStrictMode) => {
+  it("leaves the form connected, with its edits and its features running", async () => {
+    const log: string[] = [];
+    const saved = vi.fn<(values: { name: string }) => void>();
+    const note = withFeature(define({ defaultValues: { name: "" }, onSubmit: (values) => saved(values) }), "live", (_form, onConnect) => {
+      onConnect(() => {
+        log.push("start");
+        return () => void log.push("stop");
+      });
+      return true;
+    });
+    const useNote = () => useForm(note);
+    const made: { form?: ReturnType<typeof useNote> } = {};
+    // Two versions of one component, as the module before and after an edit has.
+    function Before() {
+      const form = useNote();
+      useEffect(() => { made.form = form; }, [form]);
+      return <p>before {useFieldState(form.field("name")).value}</p>;
+    }
+    function After() {
+      const form = useNote();
+      useEffect(() => { made.form = form; }, [form]);
+      return <p>after {useFieldState(form.field("name")).value}</p>;
+    }
+    const { container, unmount } = render(<Before />, { reactStrictMode });
+    const { form } = made;
+    act(() => form?.field("name").setValue("Ada"));
+    log.length = 0;
+
+    act(() => refresh(Before, After));
+    expect(container.textContent).toBe("after Ada");
+    expect(made.form).toBe(form);
+    // React renders twice under StrictMode, and the second render doesn't ask for the effects again.
+    expect(log).toEqual(reactStrictMode ? [] : ["stop", "start"]);
+    await act(async () => {
+      expect(await form?.submit()).toMatchObject({ status: "succeeded" });
+    });
+    expect(saved.mock.calls).toEqual([[{ name: "Ada" }]]);
+
+    unmount();
+    expect(log.slice(-1)).toEqual(["stop"]);
+    expect(await form?.submit()).toMatchObject({ status: "cancelled" });
   });
 });
