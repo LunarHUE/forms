@@ -400,8 +400,8 @@ for (const [root, factory] of [["core", "createFormsCore"], ["react", "createFor
 
 /** @type {Record<string, [string, string[]][]>} */
 const fieldHelpers = {
-  react: [["useFieldState", ["field-state"]], ["useFieldPending", ["field-pending"]], ["useTextRef", ["text-ref"]], ["useRows", ["rows"]]],
-  solid: [["createFieldState", ["field-state", "reader"]], ["createFieldPending", ["field-pending", "reader"]], ["createTextRef", ["text-ref"]], ["createRows", ["items", "reader", "rows"]]],
+  react: [["useFieldState", ["field-state"]], ["useFieldPending", ["field-pending"]], ["useTextRef", ["text-ref"]], ["useRows", ["rows"]], ["useWebSubmit", ["core/submission/web", "web-submit"]]],
+  solid: [["createFieldState", ["field-state", "reader"]], ["createFieldPending", ["field-pending", "reader"]], ["createTextRef", ["text-ref"]], ["createRows", ["items", "reader", "rows"]], ["createWebSubmit", ["core/submission/web", "web-submit"]]],
 };
 
 // The adapters' hooks take both kinds of definition, and a bundle has the form of only the kind it makes.
@@ -421,11 +421,12 @@ for (const [root, hook] of [["react", "useForm"], ["solid", "createForm"]]) {
   }
 
   // Reading a field brings its own module, plus the reader that Solid's fields share, and no core. The text ref is apart from both.
+  // Web submission brings only its shared module of core, and no form.
   for (const [helper, expected] of fieldHelpers[root]) {
     const { modules } = await bundle("field-helper", `export { ${helper} } from "../packages/${root}/dist/esm/index.js";`);
     const kept = modules.flatMap((id) => /\/packages\/(.+)\/dist\/esm\/(.+)\.js$/.exec(id)?.slice(1).join("/") ?? [])
       .filter((id) => !/\/(problem|react18|solid2)$/.test(id)).toSorted();
-    assert.deepEqual(kept, expected.map((name) => `${root}/${name}`), `${root} ${helper} build, modules`);
+    assert.deepEqual(kept, expected.map((name) => (name.startsWith("core/") ? name : `${root}/${name}`)), `${root} ${helper} build, modules`);
   }
 }
 
@@ -489,6 +490,33 @@ for (const [root, entry] of [["core", "plugins/index"], ["react", "plugins"], ["
     assert.deepEqual(core.filter((id) => added.includes(id)).toSorted(), schema ? added : [], `${root}, withSchema`);
     assert.deepEqual(core.filter((id) => /with-rows|array-rows|field-timing|fieldset-timing/.test(id)), [], `${root}, rows and timings`);
     assert.deepEqual(modules.filter((id) => /packages\/schema|node_modules\/(zod|valibot)/.test(id)), [], `${root}, schema libraries`);
+  }
+}
+
+// All of these are imported every time. A definition brings the features of only the steps it uses, and a
+// journal or a connection only if one of those needs it. Nothing of the 0.2 plugins with similar names comes along.
+/** @type {[string, string[]][]} */
+const featureSteps = [
+  ["", []],
+  ["withHistory()", ["history", "journal"]],
+  ["withPersist('draft')", ["connection", "journal", "persist"]],
+  ["withRebase()", ["rebase", "rebase-plan"]],
+  ["withStore(store)", ["bind", "connection", "journal"]],
+  ["withStore(store), withHistory()", ["bind", "connection", "history", "journal"]],
+];
+for (const [root, entry] of [["core", "plugins/index"], ["react", "plugins"], ["solid", "plugins"]]) {
+  for (const [steps, features] of featureSteps) {
+    const { modules } = await bundle("feature-steps", `
+      import { withFeatures, withHistory, withPersist, withRebase, withStore } from "../packages/${root}/dist/esm/${entry}.js";
+      import { define } from "../packages/${root}/dist/esm/index.js";
+      const plain = config => define(config);
+      export const make = (config, store) => ${steps ? `withFeatures(plain(config), ${steps})` : "plain(config)"};
+    `);
+    const core = modules.flatMap((id) => /\/packages\/core\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []);
+    const kept = core.filter((id) => id.startsWith("features/")).toSorted();
+    const expected = features.length > 0 ? [...features, "feature", "plan"].map((id) => `features/${id}`).toSorted() : [];
+    assert.deepEqual(kept, expected, `${root} build with "${steps}", features`);
+    assert.deepEqual(core.filter((id) => /^(plugins|store)(\/|$)/.test(id)), [], `${root} build with "${steps}", 0.2 modules`);
   }
 }
 

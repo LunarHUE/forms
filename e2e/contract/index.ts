@@ -29,6 +29,7 @@ export { arraysScenario } from "./scenarios/arrays.js";
 export { asyncScenario } from "./scenarios/async.js";
 export { basicScenario } from "./scenarios/basic.js";
 export { bindScenario, type Profile } from "./scenarios/bind.js";
+export { type ButtonAction, buttonsScenario } from "./scenarios/buttons.js";
 export { dirtyScenario } from "./scenarios/dirty.js";
 export { historyScenario } from "./scenarios/history.js";
 export { inspectScenario } from "./scenarios/inspect.js";

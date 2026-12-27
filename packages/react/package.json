@@ -15,6 +15,7 @@
   },
   "files": [
     "dist",
+    "react-runtime.cjs",
     "plugins",
     "text",
     "legacy",

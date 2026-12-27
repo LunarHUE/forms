@@ -554,12 +554,27 @@ export interface SolidHeadlessForm<V, Result> extends Omit<HeadlessForm<V, Resul
   readonly status: Accessor<SubmitStatus<Result>>;
 }
 
+/** The part of a definition with features that `createForm` reads its types from. Its `~mount` has the type of the whole form. */
+interface FeaturedMount<Props, Form extends object> {
+  readonly "~types"?: { readonly props: Props };
+  readonly "~features": object;
+  readonly "~mount": (...props: readonly unknown[]) => { readonly form: Form };
+}
+
 /**
  * Makes the form. Call it in a component body: the form's subscriptions end
  * with that owner. `options` is required when the definition was made with
  * the function form of `define`, and absent otherwise.
  */
 export const createForm: {
+  /**
+   * Takes a definition with features, such as `withStore` or `withHistory` from `./plugins` add. The form has
+   * what the next signatures give it and each feature under its name. Its features stop when the owner is disposed.
+   */
+  <Props, Form extends { readonly status: { get(this: void): unknown } }>(
+    definition: FeaturedMount<Props, Form>,
+    ...props: ResolveArgs<NoInfer<Props>>
+  ): Omit<Form, "status"> & { readonly status: Accessor<ReturnType<Form["status"]["get"]>> };
   /**
    * Takes a definition whose fields are also checked on edits and blurs, as the next signature does. The form
    * also has `validate`, and its handles have `handleBlur` and `pending`. To track
