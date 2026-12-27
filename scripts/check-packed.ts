@@ -1,0 +1,240 @@
+// Checks that Node can load the packages as npm would install them. Each consumer is a project
+// outside the repo with our tarballs unpacked into its node_modules, so nothing resolves
+// through the workspace, its source condition or a bundler. Every entry in a tarball's `exports`
+// is loaded with `import` and with `require`, both have to export the same names, and the
+// adapters then render a form on the server.
+//
+// Peers are linked from the workspace's own install, so this needs no network. Build first:
+//
+//   bun run build && bun run check:packed            every consumer
+//   bun run check:packed "react 17" "solid 2"        only these
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { buildTarball, packageDirs, root, run } from "./tarball.js";
+
+const legacy = "@lunarhue/react-legacy";
+const reactPackage = "@lunarhue/forms-react";
+const solidPackage = "@lunarhue/forms-solid";
+
+type Format = "import" | "require";
+
+interface Consumer {
+  readonly name: string;
+  /** Our packages it installs besides core. */
+  readonly packages: readonly string[];
+  /** Its peers: package name to folder under the repo root. */
+  readonly peers: Readonly<Record<string, string>>;
+  /** Entries that don't support these peers, as a consumer writes them. */
+  readonly skip?: readonly string[];
+  /** A custom condition to run Node with. */
+  readonly condition?: string | undefined;
+  readonly formats?: readonly Format[] | undefined;
+  /** Statements to run after the entries loaded. `load` imports or requires. */
+  readonly exercise?: string;
+}
+
+// The hooks that come from `#lunarhue/react`: `useForm` takes an id from it, and the readers
+// subscribe through it. react-dom is CommonJS in every version, so both formats require it.
+const renderReact = (major: number, condition?: string): string => `
+  const { createElement, version } = await load("react");
+  assert.equal(version.split(".")[0], "${major}");
+  const { renderToString } = require("react-dom/server");
+  const full = await load("${reactPackage}");
+  const mini = await load("${reactPackage}/mini");
+
+  const Contact = full.define({ defaultValues: { name: "Ada" }, onSubmit: () => {} });
+  function Headless() {
+    return createElement("p", null, full.useFieldState(full.useForm(Contact).field("name")).value);
+  }
+  assert.match(renderToString(createElement(Headless)), /<p[^>]*>Ada<\\/p>/);
+
+  for (const { createForms, inputProps, useForm } of [full, mini]) {
+    const TextField = ({ field }) => createElement("input", inputProps(field));
+    const definition = createForms({ fields: { TextField } }).define({ defaultValues: { name: "Ada" } });
+    function App() {
+      const form = useForm(definition);
+      return createElement(form.TextField, { name: "name" });
+    }
+    assert.match(renderToString(createElement(App)), /value="Ada"/);
+  }
+
+  if (format === "require") {
+    // Rendering can't tell the two modules apart on React 18 and later.
+    const inside = createRequire(require.resolve("${reactPackage}"));
+    assert.equal(basename(inside.resolve("#lunarhue/react")), "${condition === legacy ? "legacy.js" : "react18.js"}");
+  }
+`;
+
+const renderSolid = (entry: string, web: string): string => `
+  const { renderToString } = await load("${web}");
+  const { createFieldState, createForm, define } = await load("${entry}");
+  const Contact = define({ defaultValues: { name: "Ada" }, onSubmit: () => {} });
+  assert.match(renderToString(() => createFieldState(createForm(Contact).field("name"))().value), /Ada/);
+`;
+
+function react(major: 16 | 17 | 18 | 19, condition?: string): Consumer {
+  const modules = major === 19 ? "packages/react/node_modules" : `packages/react/compat/react-${major}/node_modules`;
+  return {
+    name: `react ${major}${condition !== undefined && major > 17 ? " legacy" : ""}`,
+    packages: [reactPackage],
+    peers: { react: `${modules}/react`, "react-dom": `${modules}/react-dom` },
+    condition,
+    // Node can't find named exports in React 16.8's CommonJS, so `import { useState } from
+    // "react"` fails there whoever writes it. Apps on it bundle or use `require`.
+    formats: major === 16 ? ["require"] : undefined,
+    exercise: renderReact(major, condition),
+  };
+}
+
+function solid1(version: "1.8" | "1.9"): Consumer {
+  return {
+    name: `solid ${version}`,
+    packages: [solidPackage],
+    peers: { "solid-js": `packages/solid/compat/solid-${version}/node_modules/solid-js` },
+    // The main entry is for Solid 2.
+    skip: [solidPackage],
+    exercise: renderSolid(`${solidPackage}/v1`, "solid-js/web"),
+  };
+}
+
+const consumers: readonly Consumer[] = [
+  react(16, legacy),
+  react(17, legacy),
+  react(18),
+  react(19),
+  react(19, legacy),
+  solid1("1.8"),
+  solid1("1.9"),
+  {
+    name: "solid 2",
+    packages: [solidPackage],
+    peers: { "solid-js": "packages/solid/node_modules/solid-js", "@solidjs/web": "packages/solid/node_modules/@solidjs/web" },
+    skip: [`${solidPackage}/v1`],
+    exercise: renderSolid(solidPackage, "@solidjs/web"),
+  },
+  {
+    name: "schema",
+    packages: ["@lunarhue/forms-schema"],
+    peers: { valibot: "packages/schema/node_modules/valibot", zod: "packages/schema/node_modules/zod" },
+  },
+  {
+    name: "bind",
+    packages: ["@lunarhue/forms-bind"],
+    peers: { "solid-js": "packages/bind/node_modules/solid-js", zustand: "packages/bind/node_modules/zustand" },
+  },
+  { name: "devtools", packages: ["@lunarhue/forms-devtools"], peers: {} },
+];
+
+/** The packed entries of `name`, as the specifiers a consumer writes. */
+function entries(modules: string, name: string, skip: readonly string[]): string[] {
+  // Our own package.json, whose `exports` is always a map of subpaths.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const manifest = JSON.parse(readFileSync(join(modules, name, "package.json"), "utf8")) as { readonly exports: Readonly<Record<string, unknown>> };
+  return Object.keys(manifest.exports)
+    .filter((subpath) => subpath !== "./package.json")
+    .map((subpath) => name + subpath.slice(1))
+    .filter((specifier) => !skip.includes(specifier));
+}
+
+/** The program a consumer runs. It prints the names each entry exports. */
+function program(format: Format, specifiers: readonly string[], exercise: string): string {
+  const [imports, load] =
+    format === "import"
+      ? [
+          `import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);`,
+          "(specifier) => import(specifier)",
+        ]
+      : [
+          `const assert = require("node:assert/strict");
+const { createRequire } = require("node:module");
+const { basename } = require("node:path");`,
+          "async (specifier) => require(specifier)",
+        ];
+  return `${imports}
+const format = "${format}";
+const load = ${load};
+async function main() {
+  const names = {};
+  for (const specifier of ${JSON.stringify(specifiers)}) {
+    names[specifier] = Object.keys(await load(specifier)).filter((name) => name !== "__esModule").sort();
+    assert.notEqual(names[specifier].length, 0, specifier + " exports nothing");
+  }
+  ${exercise}
+  console.log(JSON.stringify(names));
+}
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
+`;
+}
+
+// A condition or a module path from the caller's shell would hide what a consumer sees.
+const env = { ...process.env };
+delete env.NODE_OPTIONS;
+delete env.NODE_PATH;
+
+/** Runs `consumer` in `dir` and returns what went wrong, if anything. */
+function check(consumer: Consumer, dir: string, tarballs: ReadonlyMap<string, string>): string | undefined {
+  const modules = join(dir, "node_modules");
+  const installed = ["@lunarhue/forms-core", ...consumer.packages];
+  for (const name of installed) {
+    const tarball = tarballs.get(name);
+    if (tarball === undefined) throw new Error(`No tarball for ${name}.`);
+    const target = join(modules, name);
+    mkdirSync(target, { recursive: true });
+    run("tar", ["-xzf", tarball, "--strip-components=1", "-C", target], dir);
+  }
+  for (const [name, path] of Object.entries(consumer.peers)) {
+    mkdirSync(dirname(join(modules, name)), { recursive: true });
+    // realpathSync throws on a missing peer. A dead link would let Node look further up.
+    symlinkSync(realpathSync(join(root, path)), join(modules, name), "dir");
+  }
+
+  const specifiers = installed.flatMap((name) => entries(modules, name, consumer.skip ?? []));
+  const outputs = new Set<string>();
+  for (const format of consumer.formats ?? (["import", "require"] as const)) {
+    const file = format === "import" ? "main.mjs" : "main.cjs";
+    writeFileSync(join(dir, file), program(format, specifiers, consumer.exercise ?? ""));
+    const flags = consumer.condition === undefined ? [] : [`--conditions=${consumer.condition}`];
+    const result = spawnSync("node", [...flags, file], { cwd: dir, encoding: "utf8", env });
+    if (result.status !== 0) return `${format} failed\n${result.error?.message ?? result.stderr}`;
+    outputs.add(result.stdout);
+  }
+  return outputs.size > 1 ? `import and require export different names\n${[...outputs].join("")}` : undefined;
+}
+
+const wanted = process.argv.slice(2);
+const unknown = wanted.filter((name) => !consumers.some((consumer) => consumer.name === name));
+if (unknown.length > 0) throw new Error(`No consumer named ${unknown.join(", ")}.`);
+const selected = consumers.filter(({ name }) => wanted.length === 0 || wanted.includes(name));
+
+const temp = mkdtempSync(join(tmpdir(), "forms-packed-"));
+let failed = false;
+try {
+  const dirs = packageDirs();
+  const tarballs = new Map<string, string>();
+  for (const name of new Set(["@lunarhue/forms-core", ...selected.flatMap(({ packages }) => packages)])) {
+    const dir = dirs.get(name);
+    if (dir === undefined) throw new Error(`No directory under packages/ holds ${name}.`);
+    tarballs.set(name, buildTarball(dir, temp));
+  }
+  for (const [index, consumer] of selected.entries()) {
+    const dir = join(temp, `consumer-${index}`);
+    mkdirSync(dir);
+    const problem = check(consumer, dir, tarballs);
+    if (problem === undefined) console.log(`${consumer.name}: ok`);
+    else {
+      failed = true;
+      console.error(`${consumer.name}: ${problem}`);
+    }
+  }
+} finally {
+  rmSync(temp, { recursive: true, force: true });
+}
+
+if (failed) process.exit(1);
