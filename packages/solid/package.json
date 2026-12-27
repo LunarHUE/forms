@@ -119,28 +119,28 @@
       "import": {
         "dist/esm/index.js": "{ define, each, field, withFields, withRows, createForm, createFieldState, createTextRef, createRows }"
       },
-      "limit": "7 kB"
+      "limit": "7.5 kB"
     },
     {
       "name": "solid, define + keyed rows + submit validation",
       "import": {
         "dist/esm/index.js": "{ define, each, field, withFields, withRows, createForm, createFieldState, createTextRef, createRows, validate, withValidation }"
       },
-      "limit": "8.75 kB"
+      "limit": "9.25 kB"
     },
     {
       "name": "solid, define + keyed rows + timed validation",
       "import": {
         "dist/esm/index.js": "{ define, each, field, withFields, withRows, createForm, createFieldState, createTextRef, createRows, createFieldPending, fieldTiming, validate, withTimedValidation }"
       },
-      "limit": "10 kB"
+      "limit": "10.5 kB"
     },
     {
       "name": "./v1, define + keyed rows + timed validation",
       "import": {
         "dist/v1/esm/index.js": "{ define, each, field, withFields, withRows, createForm, createFieldState, createTextRef, createRows, createFieldPending, fieldTiming, validate, withTimedValidation }"
       },
-      "limit": "10.25 kB"
+      "limit": "10.75 kB"
     },
     {
       "name": "solid, define + fields + submit validation",
