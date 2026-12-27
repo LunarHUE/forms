@@ -457,21 +457,23 @@ for (const [root, hook] of [["core", undefined], ["react", "useForm"], ["solid",
 
 // All of these are imported every time. Without `withValidation`, a form with rows has no validation,
 // not even what follows issues. Without `withTimedValidation`, it has only what a submit needs.
-for (const [checked, timed] of [[false, false], [true, false], [true, true]]) {
-  const { code, modules } = await bundle("row-validation", `
-    import { fieldTiming } from "../packages/core/dist/esm/define/field-timing.js";
-    import { withTimedValidation, withValidation } from "../packages/core/dist/esm/define/with-validation.js";
-    import { define, withFields, withRows } from "../packages/core/dist/esm/index.js";
-    export const defineRows = ${checked ? `${timed ? "withTimedValidation(fieldTiming())" : "withValidation"}(withRows(withFields(define)))` : "withRows(withFields(define))"};
-  `);
-  const core = modules.flatMap((id) => /\/packages\/core\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []).toSorted();
-  const plain = [...new Set([...mounting, ...fields, "define/with-rows", ...rowModules])];
-  const checks = ["define/with-output", "define/with-validation", "fields/schema", "internal/find-row", "internal/issues", "validation/check", "validation/fieldset", "validation/fieldset-issues"];
-  const timings = ["define/field-timing", "validation/dependencies", "validation/fieldset-timing", "validation/timing"];
-  const name = timed ? "withTimedValidation" : `${checked ? "with" : "without"} withValidation`;
-  assert.deepEqual(core, [...plain, ...(checked ? checks : []), ...(timed ? timings : [])].toSorted(), `${name}, core modules`);
-  // None can have features, so none collects their cleanups.
-  assert.ok(!code.includes("register a cleanup"), `${name}, cleanups`);
+// The adapters give the same modules, so their `./plugins` brings no second copy and nothing of 0.2.
+for (const [root, entry] of [["core", "plugins/index"], ["react", "plugins"], ["solid", "plugins"]]) {
+  for (const [checked, timed] of [[false, false], [true, false], [true, true]]) {
+    const { code, modules } = await bundle("row-validation", `
+      import { fieldTiming, withTimedValidation, withValidation } from "../packages/${root}/dist/esm/${entry}.js";
+      import { define, withFields, withRows } from "../packages/${root}/dist/esm/index.js";
+      export const defineRows = ${checked ? `${timed ? "withTimedValidation(fieldTiming())" : "withValidation"}(withRows(withFields(define)))` : "withRows(withFields(define))"};
+    `);
+    const core = modules.flatMap((id) => /\/packages\/core\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []).toSorted();
+    const plain = [...new Set([...mounting, ...fields, "define/with-rows", ...rowModules])];
+    const checks = ["define/with-output", "define/with-validation", "fields/schema", "internal/find-row", "internal/issues", "validation/check", "validation/fieldset", "validation/fieldset-issues"];
+    const timings = ["define/field-timing", "validation/dependencies", "validation/fieldset-timing", "validation/timing"];
+    const name = `${root}, ${timed ? "withTimedValidation" : `${checked ? "with" : "without"} withValidation`}`;
+    assert.deepEqual(core, [...plain, ...(checked ? checks : []), ...(timed ? timings : [])].toSorted(), `${name}, core modules`);
+    // None can have features, so none collects their cleanups.
+    assert.ok(!code.includes("register a cleanup"), `${name}, cleanups`);
+  }
 }
 
 // The size limits of 0.2 import these lists, so an export that isn't in one would have no limit.

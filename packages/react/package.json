@@ -159,6 +159,22 @@
       "limit": "5.5 kB"
     },
     {
+      "name": "react, standalone define + keyed rows + submit validation",
+      "import": {
+        "dist/esm/index.js": "{ define, each, field, withFields, withRows, useForm, useFieldState, useTextRef, useRows }",
+        "dist/esm/plugins.js": "{ validate, withValidation }"
+      },
+      "limit": "8 kB"
+    },
+    {
+      "name": "react, standalone define + keyed rows + timed validation",
+      "import": {
+        "dist/esm/index.js": "{ define, each, field, withFields, withRows, useForm, useFieldState, useTextRef, useRows, useFieldPending }",
+        "dist/esm/plugins.js": "{ fieldTiming, validate, withTimedValidation }"
+      },
+      "limit": "9.5 kB"
+    },
+    {
       "name": "0.2 and 0.3 together",
       "path": "dist/esm/index.js",
       "import": "*",

@@ -28,6 +28,44 @@ interface Consumer {
   readonly links: Readonly<Record<string, string>>;
 }
 
+// Every step from ./plugins that checks the forms of the main entry's `define`.
+const validated = (hook: string, fieldHook: string, pendingHook: string) => `
+declare const count: StandardSchemaV1<string, number>;
+export const required = validate((value: string) => (value ? undefined : { message: "Required" }));
+export const free = validateAsync(async (value: string) => (value === "taken" ? { message: "Taken" } : undefined));
+export const custom = (_value: string, { source }: { source: string }) => source === "custom";
+export const unique = validateRows<{ sku: string }>((rows) => (rows.length > 1 ? { message: "Twice", path: [1, "sku"] } : undefined));
+export const username = field("", free, debounceAsync(300));
+export const token = field("", submitWhen(["source"], custom), validateWhen(["source"], custom), required);
+export const again = field("", validateWith(["username"], (value: string, { username }: { username: string }) => (value === username ? undefined : { message: "Different" })));
+export const total = schemaField(count);
+export const lines = field(each({ sku: field("", required), count: schemaField(count, "1") }), unique);
+export const checkedFields = { source: field(""), username, again, token, total, lines };
+export const defineChecked = pipe(define, summary, withFields, withRows, withValidation);
+export const timing = fieldTiming({ on: "input" });
+export const defineTimed = pipe(define, withFields, withRows, withTimedValidation(timing));
+export const checkedOrder = defineChecked({
+  fields: checkedFields,
+  defaultValues: { total: "1" },
+  onSubmit: async (values) => values.lines.reduce((sum, line) => sum + line.count, values.total),
+  summary: (values) => values.total,
+});
+export const timedOrder = defineTimed((props: { readonly total: string }) => ({
+  fields: checkedFields,
+  defaultValues: { total: props.total },
+  onSubmit: async (values) => values,
+}));
+export const useChecked = () => ${hook}(checkedOrder);
+export const submitChecked = () => useChecked().submit();
+export const useTimed = () => ${hook}(timedOrder, { total: "1" });
+export const useTimedName = () => useTimed().field("username");
+export const useTimedState = () => ${fieldHook}(useTimedName());
+export const useTimedPending = () => ${pendingHook}(useTimedName());
+export const useTimedLines = () => useTimed().rows("lines");
+export const useValidate = () => useTimed().validate;
+export const validateStep = () => useTimed().validate(["total", "lines"]);
+`;
+
 const plugins = (adapter: string, hook: string, fieldHook: string, pendingHook: string, textRef: string, rowsHook: string) => `
 import {
   configOption,
@@ -50,8 +88,25 @@ import {
   type SubmissionEngine,
   type SubmissionHooks,
   type refuse as fromMain,
+  type StandardSchemaV1,
 } from "@lunarhue/forms-${adapter}";
-import { history, refuse, ruled, rules } from "@lunarhue/forms-${adapter}/plugins";
+import {
+  debounceAsync,
+  fieldTiming,
+  history,
+  refuse,
+  ruled,
+  rules,
+  schemaField,
+  submitWhen,
+  validate,
+  validateAsync,
+  validateRows,
+  validateWhen,
+  validateWith,
+  withTimedValidation,
+  withValidation,
+} from "@lunarhue/forms-${adapter}/plugins";
 import { digits, masked } from "@lunarhue/forms-${adapter}/text";
 
 // refuse is a unique symbol, so a second copy of core's types would be a second type.
@@ -133,7 +188,7 @@ export const useGroupMembers = () => {
   return row && useGroups().rows(row, "members");
 };
 export const submitProfile = () => ${hook}(profile).submit();
-`;
+${validated(hook, fieldHook, pendingHook)}`;
 
 // Valibot, zustand and devtools with React, zod and a signal with Solid, so
 // each of the five plugin entries shows up in one consumer.
@@ -211,6 +266,25 @@ export declare const signInForm: FormOf<typeof signIn>;
 export const BoundText = signInForm.TextField;
 `;
 
+// `./v1` has the main entry's types, so the definitions of ./plugins fit it too.
+const solidV1 = `
+import { createFieldPending, createForm, define, each, field, pipe, withFields, withRows, type createForm as FromV1 } from "@lunarhue/forms-solid/v1";
+import type { createForm as FromMain } from "@lunarhue/forms-solid";
+import { fieldTiming, validateAsync, withTimedValidation } from "@lunarhue/forms-solid/plugins";
+
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+export const oneCopy: Same<typeof FromMain, typeof FromV1> = true;
+
+export const defineTimed = pipe(define, withFields, withRows, withTimedValidation(fieldTiming()));
+export const signup = defineTimed({
+  fields: { name: field("", validateAsync(async (_value: string) => undefined)), tags: each({ text: field("") }) },
+  onSubmit: async (values) => values.name.length,
+});
+export const createSignup = () => createForm(signup);
+export const createChecking = () => createFieldPending(createSignup().field("name"));
+export const createTags = () => createSignup().rows("tags");
+`;
+
 const ours = (name: string) => ({ [`@lunarhue/forms-${name}`]: `packages/${name}` });
 const react = { ...ours("react"), react: "packages/react/node_modules/react", "@types/react": "packages/react/node_modules/@types/react" };
 const solid = { ...ours("solid"), "solid-js": "packages/solid/node_modules/solid-js", "@solidjs/web": "packages/solid/node_modules/@solidjs/web" };
@@ -218,6 +292,7 @@ const solid = { ...ours("solid"), "solid-js": "packages/solid/node_modules/solid
 const consumers: readonly Consumer[] = [
   { name: "react", source: plugins("react", "useForm", "useFieldState", "useFieldPending", "useTextRef", "useRows"), links: react },
   { name: "solid", source: plugins("solid", "createForm", "createFieldState", "createFieldPending", "createTextRef", "createRows"), links: solid },
+  { name: "solid/v1", source: solidV1, links: solid },
   { name: "react/mini", source: reactMini, links: react },
   {
     name: "react + schema + bind",

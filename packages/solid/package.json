@@ -148,6 +148,30 @@
       "limit": "5.5 kB"
     },
     {
+      "name": "solid, standalone define + keyed rows + submit validation",
+      "import": {
+        "dist/esm/index.js": "{ define, each, field, withFields, withRows, createForm, createFieldState, createTextRef, createRows }",
+        "dist/esm/plugins.js": "{ validate, withValidation }"
+      },
+      "limit": "8 kB"
+    },
+    {
+      "name": "solid, standalone define + keyed rows + timed validation",
+      "import": {
+        "dist/esm/index.js": "{ define, each, field, withFields, withRows, createForm, createFieldState, createTextRef, createRows, createFieldPending }",
+        "dist/esm/plugins.js": "{ fieldTiming, validate, withTimedValidation }"
+      },
+      "limit": "9.5 kB"
+    },
+    {
+      "name": "./v1, standalone define + keyed rows + timed validation",
+      "import": {
+        "dist/v1/esm/index.js": "{ define, each, field, withFields, withRows, createForm, createFieldState, createTextRef, createRows, createFieldPending }",
+        "dist/esm/plugins.js": "{ fieldTiming, validate, withTimedValidation }"
+      },
+      "limit": "9.5 kB"
+    },
+    {
       "name": "0.2 and 0.3 together",
       "path": "dist/esm/index.js",
       "import": "*",
