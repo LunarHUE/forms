@@ -1,6 +1,5 @@
 import { isAbsolute, join } from "node:path";
 import { defaultClientConditions, defaultServerConditions, type Plugin, type PluginOption, type UserConfig } from "vite";
-import { panelCss } from "../packages/devtools/panel-css.ts";
 
 // Workspace packages export their source under this condition, so the apps
 // build the library from source and need no package build first.
@@ -44,11 +43,8 @@ export function pinFramework(names: readonly string[], replace: Readonly<Record<
   };
 }
 
-/**
- * Files Solid's plugin must leave alone: the dependencies, and the devtools
- * panel, whose TSX is Preact's and names its runtime with `@jsxImportSource`.
- */
-export const notSolid = [/\/node_modules\//, /\/packages\/devtools\/src\//];
+/** Files Solid's plugin must leave alone. */
+export const notSolid = [/\/node_modules\//];
 
 /**
  * The Vite config every app shares. `vite build` makes the client bundle,
@@ -58,8 +54,7 @@ export const notSolid = [/\/node_modules\//, /\/packages\/devtools\/src\//];
  */
 export function appConfig(plugins: PluginOption[], ssrBuild: boolean): UserConfig {
   return {
-    // The devtools panel builds from source too, its stylesheet included.
-    plugins: [panelCss(), ...plugins],
+    plugins,
     resolve: { conditions: [sourceCondition, ...defaultClientConditions] },
     ssr: { resolve: { conditions: [sourceCondition, ...defaultServerConditions] } },
     build: ssrBuild

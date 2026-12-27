@@ -13,7 +13,7 @@ import {
   withFields,
   withRows,
 } from "@lunarhue/forms-react";
-import { SourceProbe } from "../parts.js";
+import { SourceProbe } from "../source-probe.js";
 
 const tags = each({ id: field(""), text: field("") }, { keyOf: scenario.tagKeyOf });
 const lines = each({ sku: field(""), name: field(""), tags }, { keyOf: scenario.keyOf });
