@@ -1,16 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { defineForm } from "../define/definition.js";
-import { mountForm } from "../define/headless.js";
-import { fieldRows } from "../define/field-rows.js";
-import { withRowErrors, type RowSubmissionContext } from "../define/output-submission.js";
 import { pipe } from "../define/pipe.js";
+import { withEngine } from "../define/with-engine.js";
 import { withFields } from "../define/with-fields.js";
-import { mountFields, withOutput } from "../define/with-output.js";
+import { withRowErrors } from "../define/with-row-errors.js";
+import { withRows } from "../define/with-rows.js";
 import { withSubmission, type SubmissionContext } from "../define/with-submission.js";
+import { withValidation } from "../define/with-validation.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
-import { validateFields } from "../validation/run.js";
-import type { PlatformAbortSignal } from "../value.js";
+import { mountDefinition } from "../fixtures/mount.js";
 import { createSubmissionEngine, type SubmissionEngine } from "./engine.js";
 import { latestWins } from "./latest-wins.js";
 import { quietSaves } from "./quiet-saves.js";
@@ -29,31 +27,23 @@ type Context = SubmissionContext<Values, undefined, SaveArguments>;
 
 const auto: SaveArguments = { auto: true };
 const manual: SaveArguments = { auto: false };
-const isAuto = (intent: SaveArguments) => intent.auto;
+const isAuto = (intent: unknown) => typeof intent === "object" && intent !== null && "auto" in intent && intent.auto === true;
 
-const required = validate((value: string) => (value ? undefined : { message: "Required" }));
+const required = (value: string) => (value ? undefined : { message: "Required" });
 
 const replacing = latestWins(createSubmissionEngine);
 
 /** A form whose saves wait for the test. An empty title is invalid. `statuses` has every published status. */
-function mountPost(engine: SubmissionEngine = createSubmissionEngine, isQuiet = isAuto) {
+function mountPost(engine: SubmissionEngine = createSubmissionEngine, isQuiet: (intent: unknown) => boolean = isAuto) {
   const saves: { title: string; context: Context; resolve: (id: string) => void; fail: (error: unknown) => void }[] = [];
-  const signals: PlatformAbortSignal[] = [];
-  const definition = pipe(defineForm, withSubmission<SaveArguments>())({
-    defaultValues: { title: "one" },
+  const definition = pipe(withEngine(quietSaves(engine, isQuiet)), withFields, withValidation, withSubmission<SaveArguments>())({
+    fields: { title: field("one", validate(required)) },
     onSubmit: ({ title }: Values, context: Context) =>
       new Promise<string>((resolve, fail) => {
         saves.push({ title, context, resolve, fail });
       }),
   });
-  const { form, dispose } = mountForm({
-    definition,
-    engine: quietSaves(engine, isQuiet),
-    validate: (checked, { signal }) => {
-      signals.push(signal);
-      return validateFields(checked, { title: field("", required) });
-    },
-  });
+  const { form, dispose } = mountDefinition(definition);
   const statuses: string[] = [];
   form.status.subscribe(({ status }) => statuses.push(status));
   const save = (index: number) => {
@@ -61,7 +51,7 @@ function mountPost(engine: SubmissionEngine = createSubmissionEngine, isQuiet = 
     if (!found) throw new Error(`Save ${index} hasn't started`);
     return found;
   };
-  return { form, dispose, saves, save, signals, statuses, title: form.field("title") };
+  return { form, dispose, saves, save, statuses, title: form.field("title") };
 }
 
 describe.each([["createSubmissionEngine", createSubmissionEngine], ["latestWins", replacing]] as const)("a quiet save with %s", (_name, engine) => {
@@ -81,7 +71,7 @@ describe.each([["createSubmissionEngine", createSubmissionEngine], ["latestWins"
     const { form, saves, statuses, title } = mountPost(engine);
     title.setValue("");
     expect(await form.submit(auto)).toEqual({ status: "invalid", reason: "validation", intent: auto });
-    expect(title.get().errors).toEqual([{ message: "Required" }]);
+    expect(title.get().errors).toEqual([{ message: "Required", path: ["title"] }]);
     expect(saves).toEqual([]);
     expect(statuses).toEqual([]);
   });
@@ -113,13 +103,13 @@ describe.each([["createSubmissionEngine", createSubmissionEngine], ["latestWins"
   });
 
   it("is cancelled by a reset, and its late reject and result are ignored", async () => {
-    const { form, save, signals, statuses, title } = mountPost(engine);
+    const { form, save, statuses, title } = mountPost(engine);
     title.setValue("two");
     const attempt = form.submit(auto);
     await nextTurn();
     form.reset();
     expect(await attempt).toEqual({ status: "cancelled", intent: auto });
-    expect(signals[0]?.aborted).toBe(true);
+    expect(save(0).context.signal.aborted).toBe(true);
     // The value it was about is back, so only the cancellation can refuse the errors.
     title.setValue("two");
     expect(save(0).context.reject({ title: { message: "Taken" } })).toBeUndefined();
@@ -137,12 +127,12 @@ describe.each([["createSubmissionEngine", createSubmissionEngine], ["latestWins"
   });
 
   it("is cancelled by dispose without a status", async () => {
-    const { form, dispose, signals, statuses } = mountPost(engine);
+    const { form, dispose, save, statuses } = mountPost(engine);
     const attempt = form.submit(auto);
     await nextTurn();
     dispose();
     expect(await attempt).toEqual({ status: "cancelled", intent: auto });
-    expect(signals[0]?.aborted).toBe(true);
+    expect(save(0).context.signal.aborted).toBe(true);
     expect(statuses).toEqual([]);
   });
 });
@@ -150,7 +140,7 @@ describe.each([["createSubmissionEngine", createSubmissionEngine], ["latestWins"
 describe("when submits join", () => {
   it("keeps the pending promise and status if the joining predicate throws", async () => {
     const { form, save, statuses } = mountPost(createSubmissionEngine, (intent) => {
-      if (!intent.auto) throw new Error("Cannot classify");
+      if (!isAuto(intent)) throw new Error("Cannot classify");
       return true;
     });
     const quiet = form.submit(auto);
@@ -269,19 +259,20 @@ describe("when submits join", () => {
 
 describe("when latestWins replaces attempts", () => {
   it("shows only the visible submit that replaces a quiet save", async () => {
-    const { form, save, signals, statuses, title } = mountPost(replacing);
+    const { form, save, statuses, title } = mountPost(replacing);
     const quiet = form.submit(auto);
     await nextTurn();
     title.setValue("two");
     const visible = form.submit(manual);
     expect(await quiet).toEqual({ status: "cancelled", intent: auto });
-    expect(signals.map(({ aborted }) => aborted)).toEqual([true, false]);
+    expect(save(0).context.signal.aborted).toBe(true);
     expect(form.status.get()).toEqual({ status: "submitting", intent: manual });
     await nextTurn();
     save(0).resolve("late");
     await nextTurn();
     expect(form.status.get().status).toBe("submitting");
     expect(save(1).title).toBe("two");
+    expect(save(1).context.signal.aborted).toBe(false);
     save(1).resolve("2");
     expect(await visible).toEqual({ status: "succeeded", intent: manual, result: "2" });
     expect(statuses).toEqual(["submitting", "succeeded"]);
@@ -349,13 +340,12 @@ it("fails visibly when the predicate throws", async () => {
 });
 
 it("keeps two forms with one engine apart", async () => {
-  const definition = pipe(defineForm, withSubmission<SaveArguments>())({
+  const definition = pipe(withEngine(quietSaves(createSubmissionEngine, isAuto)), withSubmission<SaveArguments>())({
     defaultValues: { title: "" },
     onSubmit: () => nextTurn(),
   });
-  const engine = quietSaves(createSubmissionEngine, isAuto);
-  const one = mountForm({ definition, engine }).form;
-  const other = mountForm({ definition, engine }).form;
+  const one = mountDefinition(definition).form;
+  const other = mountDefinition(definition).form;
   const quiet = one.submit(auto);
   const visible = other.submit(manual);
   expect([one.status.get().status, other.status.get().status]).toEqual(["idle", "submitting"]);
@@ -363,17 +353,16 @@ it("keeps two forms with one engine apart", async () => {
   expect([one.status.get().status, other.status.get().status]).toEqual(["idle", "succeeded"]);
 });
 
-it("keeps row issues and rejected row errors of a quiet save in mountFields", async () => {
-  const fields = { members: each({ id: field(0), email: field("", required) }, { keyOf: (row) => row.id }) };
-  type Input = { members: { id: number; email: string }[] };
-  const definition = pipe(defineForm, withFields, withOutput, withSubmission<SaveArguments>(), withRowErrors)({
+it("keeps row issues and rejected row errors of a quiet save in a form with rows", async () => {
+  const fields = { members: each({ id: field(0), email: field("", validate(required)) }, { keyOf: (row) => row.id }) };
+  const definition = pipe(withEngine(quietSaves(replacing, isAuto)), withFields, withRows, withValidation, withSubmission<SaveArguments>(), withRowErrors)({
     fields,
     defaultValues: { members: [{ id: 1, email: "" }] },
-    onSubmit: (_values, { reject }: RowSubmissionContext<Input, undefined, SaveArguments>) => {
+    onSubmit: (_values, { reject }) => {
       reject({ "members.0.email": { message: "Taken" } });
     },
   });
-  const { form, dispose } = mountFields({ definition, engine: quietSaves(replacing, isAuto), rows: fieldRows() });
+  const { form, dispose } = mountDefinition(definition);
   const members = form.field("members");
   expect((await form.submit(auto)).status).toBe("invalid");
   expect(members.get().errors).toMatchObject([{ message: "Required", path: ["members", 0, "email"] }]);

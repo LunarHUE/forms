@@ -1,12 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { defineForm } from "../define/definition.js";
-import { mountForm } from "../define/headless.js";
+import { define } from "../define/define.js";
 import { pipe } from "../define/pipe.js";
 import { withFields } from "../define/with-fields.js";
-import { mountFields, withOutput } from "../define/with-output.js";
 import { withSubmission } from "../define/with-submission.js";
+import { withValidation } from "../define/with-validation.js";
 import { field, validate } from "../fields/field.js";
-import { createSubmissionEngine as engine } from "./engine.js";
+import { mountDefinition } from "../fixtures/mount.js";
 import { webSubmit, type WebFormProps, type WebSubmitProps } from "./web.js";
 
 // Core has no DOM, so plain objects stand in for elements and events. The
@@ -20,17 +19,17 @@ interface SaveArguments {
 }
 type Save = (values: { title: string }, intent: SaveArguments) => unknown;
 
-const define = pipe(defineForm, withSubmission<SaveArguments>());
+const defineSave = pipe(define, withSubmission<SaveArguments>());
 
 /** A form whose arguments have defaults, and its `onSubmit`. */
 function setup(save: Save = () => undefined) {
   const onSubmit = vi.fn<Save>(save);
-  const definition = define({
+  const definition = defineSave({
     defaultValues: { title: "Post" },
     submitDefaults: { action: "draft" },
     onSubmit: (values, { intent }) => onSubmit(values, intent),
   });
-  const { form } = mountForm({ definition, engine });
+  const { form } = mountDefinition(definition);
   return { form, onSubmit, web: webSubmit(form) };
 }
 
@@ -115,8 +114,8 @@ describe("without a button of its own", () => {
 
   it("submits with the current fallback when the arguments are required", async () => {
     const intents: SaveArguments[] = [];
-    const definition = define({ defaultValues: { title: "" }, onSubmit: (_, { intent }) => { intents.push(intent); } });
-    const { form } = mountForm({ definition, engine });
+    const definition = defineSave({ defaultValues: { title: "" }, onSubmit: (_, { intent }) => { intents.push(intent); } });
+    const { form } = mountDefinition(definition);
     const options: { fallback: SaveArguments } = { fallback: { action: "draft" } };
     const web = webSubmit(form, options);
     await send(web.formProps);
@@ -164,15 +163,15 @@ describe("formProps", () => {
     expect(onSubmit.mock.calls).toEqual([[{ title: "Post" }, { action: "publish" }]]);
   });
 
-  it("submits a mountFields form, whose checks still run", async () => {
+  it("submits a form with fields, whose checks still run", async () => {
     const saves: unknown[] = [];
-    const team = pipe(defineForm, withFields, withOutput, withSubmission<SaveArguments>());
+    const team = pipe(define, withFields, withValidation, withSubmission<SaveArguments>());
     const definition = team({
       fields: { title: field("", validate((value: string) => (value ? undefined : { message: "Required" }))) },
       submitDefaults: { action: "draft" },
       onSubmit: (values, { intent }) => { saves.push([values, intent]); },
     });
-    const { form } = mountFields({ definition, engine });
+    const { form } = mountDefinition(definition);
     const web = webSubmit(form);
     const publish = button(web.submitProps({ action: "publish" }));
     await send(web.formProps, publish);
