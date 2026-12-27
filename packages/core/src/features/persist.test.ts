@@ -1,20 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineForm } from "../define/definition.js";
-import { fieldRows } from "../define/field-rows.js";
+import { define } from "../define/define.js";
 import { fieldTiming } from "../define/field-timing.js";
-import { mountForm } from "../define/headless.js";
 import { pipe } from "../define/pipe.js";
 import { withFields } from "../define/with-fields.js";
-import { mountFields, withOutput } from "../define/with-output.js";
+import { withRows } from "../define/with-rows.js";
+import { withTimedValidation, withValidation } from "../define/with-validation.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
-import { createSubmissionEngine } from "../submission/engine.js";
+import { mountDefinition, withPlan } from "../fixtures/mount.js";
 import { connection } from "./connection.js";
 import { feature } from "./feature.js";
 import { journal, type JournalTransaction, type OriginJournal } from "./journal.js";
 import { persist, type StorageLike } from "./persist.js";
 
-const engine = createSubmissionEngine;
 
 interface Contact {
   readonly phone: string;
@@ -22,7 +20,7 @@ interface Contact {
   readonly note?: string | undefined;
 }
 const contact: Contact = { phone: "", code: "" };
-const definition = defineForm({ defaultValues: contact, onSubmit: () => {} });
+const definition = define({ defaultValues: contact, onSubmit: () => {} });
 
 /** Storage backed by a map, which logs what is called on it. */
 function memory(draft?: string) {
@@ -51,11 +49,7 @@ const blocked = () => {
 };
 
 const mountContact = (storage?: StorageLike) =>
-  mountForm({
-    definition,
-    engine,
-    features: (plan, made) => pipe(plan, journal(), connection(), persist(made, { key: "draft", storage })),
-  });
+  mountDefinition(withPlan(definition, (plan, made) => pipe(plan, journal(), connection(), persist(made, { key: "draft", storage }))));
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -84,11 +78,7 @@ describe("restoring", () => {
   it("doesn't touch storage before that, as on a server", () => {
     const { storage, log } = memory('{"phone":"123","code":""}');
     vi.stubGlobal("localStorage", storage);
-    const { form, dispose } = mountForm({
-      definition,
-      engine,
-      features: (plan, made) => pipe(plan, journal(), connection(), persist(made, "draft")),
-    });
+    const { form, dispose } = mountDefinition(withPlan(definition, (plan, made) => pipe(plan, journal(), connection(), persist(made, "draft"))));
     form.field("code").setValue("1");
     expect(vi.getTimerCount()).toBe(0);
     dispose();
@@ -121,21 +111,13 @@ describe("restoring", () => {
   });
 
   it("restores optional fields the defaults lack, and keeps fields the saved values lack", () => {
-    const { form } = mountForm({
-      definition: defineForm({ defaultValues: { ...contact, code: "default" }, onSubmit: () => {} }),
-      engine,
-      features: (plan, made) => pipe(plan, journal(), connection(), persist(made, { key: "draft", storage: memory('{"phone":"1","note":"n"}').storage })),
-    });
+    const { form } = mountDefinition(withPlan(define({ defaultValues: { ...contact, code: "default" }, onSubmit: () => {} }), (plan, made) => pipe(plan, journal(), connection(), persist(made, { key: "draft", storage: memory('{"phone":"1","note":"n"}').storage }))));
     form.connection.connect();
     expect(form.get().values).toEqual({ phone: "1", code: "default", note: "n" });
   });
 
   it("replaces an object instead of merging into it", () => {
-    const { form } = mountForm({
-      definition: defineForm({ defaultValues: { address: { street: "s", unit: "u" } }, onSubmit: () => {} }),
-      engine,
-      features: (plan, made) => pipe(plan, journal(), connection(), persist(made, { key: "draft", storage: memory('{"address":{"street":"t"}}').storage })),
-    });
+    const { form } = mountDefinition(withPlan(define({ defaultValues: { address: { street: "s", unit: "u" } }, onSubmit: () => {} }), (plan, made) => pipe(plan, journal(), connection(), persist(made, { key: "draft", storage: memory('{"address":{"street":"t"}}').storage }))));
     form.connection.connect();
     expect(form.get().values).toEqual({ address: { street: "t" } });
   });
@@ -249,11 +231,7 @@ describe("saving", () => {
   it("uses localStorage when given only a key", () => {
     const { storage, draft } = memory('{"phone":"5","code":""}');
     vi.stubGlobal("localStorage", storage);
-    const { form } = mountForm({
-      definition,
-      engine,
-      features: (plan, made) => pipe(plan, journal(), connection(), persist(made, "draft")),
-    });
+    const { form } = mountDefinition(withPlan(definition, (plan, made) => pipe(plan, journal(), connection(), persist(made, "draft"))));
     form.connection.connect();
     expect(form.get().values.phone).toBe("5");
     form.field("phone").setValue("6");
@@ -315,11 +293,7 @@ describe("cleanup", () => {
         },
       }),
     });
-    const { form, dispose } = mountForm({
-      definition,
-      engine,
-      features: (plan, made) => pipe(plan, counted(), connection(), persist(made, { key: "draft", storage: memory().storage })),
-    });
+    const { form, dispose } = mountDefinition(withPlan(definition, (plan, made) => pipe(plan, counted(), connection(), persist(made, { key: "draft", storage: memory().storage }))));
     const counts = [listeners.size];
     form.connection.connect();
     counts.push(listeners.size);
@@ -422,6 +396,9 @@ describe("failing storage", () => {
   });
 });
 
+const mountTeam = (storage: StorageLike) =>
+  mountDefinition(withPlan(pipe(define, withFields, withRows, withValidation)({ fields: { title: field(""), members: each({ id: field(0) }, { keyOf: ({ id }) => id }) }, onSubmit: () => {} }), (plan, made) => pipe(plan, journal(), connection(), persist(made, { key: "draft", storage })))).form;
+
 describe("with other features", () => {
   it("gives a journal one transaction for the restored values", () => {
     const { form } = mountContact(memory('{"phone":"1","code":"9"}').storage);
@@ -433,14 +410,6 @@ describe("with other features", () => {
   });
 
   it("restores rows, and refuses saved rows with one key twice", () => {
-    const define = pipe(defineForm, withFields, withOutput);
-    const mountTeam = (storage: StorageLike) =>
-      mountFields({
-        definition: define({ fields: { title: field(""), members: each({ id: field(0) }, { keyOf: ({ id }) => id }) }, onSubmit: () => {} }),
-        engine,
-        rows: fieldRows(),
-        features: (plan, made) => pipe(plan, journal(), connection(), persist(made, { key: "draft", storage })),
-      }).form;
     const good = mountTeam(memory('{"title":"T","members":[{"id":1},{"id":2}]}').storage);
     good.connection.connect();
     expect(good.rows("members").get().rows).toHaveLength(2);
@@ -452,15 +421,10 @@ describe("with other features", () => {
   });
 
   it("isn't the first check of a field with timed checks", () => {
-    const { form } = mountFields({
-      definition: pipe(defineForm, withFields, withOutput)({
-        fields: { name: field("Ada", validate((value) => (value ? undefined : { message: "Required" }))) },
-        onSubmit: () => {},
-      }),
-      engine,
-      timing: fieldTiming(),
-      features: (plan, made) => pipe(plan, journal(), connection(), persist(made, { key: "draft", storage: memory('{"name":""}').storage })),
-    });
+    const { form } = mountDefinition(withPlan(pipe(define, withFields, withTimedValidation(fieldTiming()))({
+      fields: { name: field("Ada", validate((value) => (value ? undefined : { message: "Required" }))) },
+      onSubmit: () => {},
+    }), (plan, made) => pipe(plan, journal(), connection(), persist(made, { key: "draft", storage: memory('{"name":""}').storage }))));
     form.connection.connect();
     expect(form.field("name").get()).toMatchObject({ value: "", touched: false, errors: [] });
     form.field("name").setValue("A");

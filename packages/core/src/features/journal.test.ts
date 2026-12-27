@@ -1,14 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
-import { defineForm } from "../define/definition.js";
-import { type HeadlessForm, mountForm } from "../define/headless.js";
-import { fieldRows } from "../define/field-rows.js";
+import { define } from "../define/define.js";
 import { fieldTiming } from "../define/field-timing.js";
+import type { HeadlessForm } from "../define/headless.js";
 import { mount } from "../define/mount.js";
 import { pipe } from "../define/pipe.js";
 import { withFields } from "../define/with-fields.js";
-import { mountFields, withOutput } from "../define/with-output.js";
+import { withRows } from "../define/with-rows.js";
+import { withTimedValidation } from "../define/with-validation.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
+import { mountDefinition } from "../fixtures/mount.js";
 import { equalValues } from "../internal/equality.js";
 import { createFormState, type FormState } from "../internal/form-state.js";
 import { createSubmissionEngine } from "../submission/engine.js";
@@ -33,7 +34,7 @@ const base = featurePlan<Form>({
 function mountState<Features extends object>(features: FeaturePlan<Form, Features>, before?: (form: Form) => void) {
   const defaultValues: Values = { name: "", age: 1 };
   return mount({
-    definition: defineForm({ defaultValues, onSubmit: () => {} }),
+    definition: define({ defaultValues, onSubmit: () => {} }),
     features,
     engine: createSubmissionEngine,
     createStore: () => ({
@@ -757,20 +758,14 @@ describe("runAs", () => {
   });
 
   it("covers the issues that timed validation writes with the values", () => {
-    const define = pipe(defineForm, withFields, withOutput);
-    const { form: made, dispose } = mountFields({
-      definition: define({
-        fields: {
-          name: field("", validate(required)),
-          members: each({ id: field(0), email: field("", validate(required)) }, { keyOf: ({ id }) => id }),
-        },
-        defaultValues: { name: "Ada", members: [{ id: 1, email: "a" }] },
-        onSubmit: () => {},
-      }),
-      engine: createSubmissionEngine,
-      timing: fieldTiming({ on: "input" }),
-      rows: fieldRows(),
-    });
+    const { form: made, dispose } = mountDefinition(pipe(define, withFields, withRows, withTimedValidation(fieldTiming({ on: "input" })))({
+      fields: {
+        name: field("", validate(required)),
+        members: each({ id: field(0), email: field("", validate(required)) }, { keyOf: ({ id }) => id }),
+      },
+      defaultValues: { name: "Ada", members: [{ id: 1, email: "a" }] },
+      onSubmit: () => {},
+    }));
     const source = { beforeWrite: made.beforeWrite, get: made.get, run: made.run, subscribe: made.subscribe };
     const { journal: api } = installFeatures(pipe(featurePlan<typeof source>({ beforeWrite: true, get: true, run: true, subscribe: true }), journal()), source, () => {});
     const seen: JournalTransaction[] = [];
@@ -789,10 +784,7 @@ describe("runAs", () => {
 
   it("works through the handles and run of a form made by mountForm", () => {
     type Headless = HeadlessForm<{ name: string; age: number }, undefined>;
-    const { form: made, dispose } = mountForm({
-      definition: defineForm({ defaultValues: { name: "", age: 1 }, onSubmit: () => undefined }),
-      engine: createSubmissionEngine,
-    });
+    const { form: made, dispose } = mountDefinition(define({ defaultValues: { name: "", age: 1 }, onSubmit: () => undefined }));
     const plan = pipe(
       featurePlan<Headless>({ beforeWrite: true, field: true, get: true, subscribe: true, run: true, status: true, submit: true, reset: true }),
       journal(),
@@ -945,10 +937,7 @@ describe("as a feature", () => {
 
   it("reads a form made by mountForm, through its handles, run and reset", () => {
     type Headless = HeadlessForm<{ name: string; age: number }, undefined>;
-    const { form: made, dispose } = mountForm({
-      definition: defineForm({ defaultValues: { name: "", age: 1 }, onSubmit: () => undefined }),
-      engine: createSubmissionEngine,
-    });
+    const { form: made, dispose } = mountDefinition(define({ defaultValues: { name: "", age: 1 }, onSubmit: () => undefined }));
     const plan = pipe(
       featurePlan<Headless>({ beforeWrite: true, field: true, get: true, subscribe: true, run: true, status: true, submit: true, reset: true }),
       journal(),

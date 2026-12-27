@@ -1,21 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
-import { defineForm } from "../define/definition.js";
-import { fieldRows } from "../define/field-rows.js";
+import { define } from "../define/define.js";
 import { fieldTiming } from "../define/field-timing.js";
-import { mountForm } from "../define/headless.js";
 import { pipe } from "../define/pipe.js";
 import { withFields } from "../define/with-fields.js";
-import { mountFields, withOutput } from "../define/with-output.js";
+import { withRows } from "../define/with-rows.js";
+import { withTimedValidation } from "../define/with-validation.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
-import { createSubmissionEngine } from "../submission/engine.js";
+import { mountDefinition, withPlan } from "../fixtures/mount.js";
 import { bind, type BindOptions, type BindPatch, bindRebase } from "./bind.js";
 import { connection } from "./connection.js";
 import { feature, type FeatureContext } from "./feature.js";
 import { history } from "./history.js";
 import { journal, type JournalTransaction, type OriginJournal } from "./journal.js";
-import type { RebaseConflict, RebaseDecision } from "./rebase-plan.js";
 import { rebase } from "./rebase.js";
+import type { RebaseConflict, RebaseDecision } from "./rebase-plan.js";
 
 interface Profile {
   name: string;
@@ -23,9 +22,8 @@ interface Profile {
   tags: string[];
 }
 
-const engine = createSubmissionEngine;
 const defaults: Profile = { name: "form", email: "form@x", tags: [] };
-const profile = defineForm({ defaultValues: defaults, onSubmit: () => {} });
+const profile = define({ defaultValues: defaults, onSubmit: () => {} });
 
 /** A store the app owns. `store` makes its next state from what `set` gets. */
 function outside<T extends object>(start: T, store: (values: T, state: T) => T = (values) => values) {
@@ -64,23 +62,15 @@ interface Setup {
 }
 
 function bound(box: Box, { options, connect = true, early }: Setup = {}) {
-  const { form, dispose } = mountForm({
-    definition: profile,
-    engine,
-    features: (plan, made) =>
-      pipe(plan, journal(), connection(), listenFirst(early), bind(made, { ...box.options, ...options }), history(made)),
-  });
+  const { form, dispose } = mountDefinition(withPlan(profile, (plan, made) =>
+    pipe(plan, journal(), connection(), listenFirst(early), bind(made, { ...box.options, ...options }), history(made))));
   if (connect) form.connection.connect();
   return { ...watch(form), form, dispose };
 }
 
 function rebased(box: Box, resolve?: (conflict: RebaseConflict) => RebaseDecision, { options, early }: Setup = {}) {
-  const { form, dispose } = mountForm({
-    definition: profile,
-    engine,
-    features: (plan, made, update) =>
-      pipe(plan, journal(), connection(), rebase(made, update), listenFirst(early), bindRebase(made, { ...box.options, ...options }, resolve)),
-  });
+  const { form, dispose } = mountDefinition(withPlan(profile, (plan, made, update) =>
+    pipe(plan, journal(), connection(), rebase(made, update), listenFirst(early), bindRebase(made, { ...box.options, ...options }, resolve))));
   form.connection.connect();
   return { ...watch(form), form, dispose };
 }
@@ -167,11 +157,7 @@ describe("the start", () => {
 
   it("goes back to the outside value with `to: initial` when the definition reads it", () => {
     const box = outside<Profile>({ ...defaults, name: "outside" });
-    const { form } = mountForm({
-      definition: defineForm(() => ({ defaultValues: box.state, onSubmit: () => {} })),
-      engine,
-      features: (plan, made) => pipe(plan, journal(), connection(), bind(made, box.options)),
-    });
+    const { form } = mountDefinition(withPlan(define(() => ({ defaultValues: box.state, onSubmit: () => {} })), (plan, made) => pipe(plan, journal(), connection(), bind(made, box.options))));
     form.reset({ values: { ...defaults, name: "moved" } });
     form.reset({ to: "initial" });
     expect(form.get().values.name).toBe("outside");
@@ -270,11 +256,7 @@ describe("store to form", () => {
     interface Loose { format?: (() => string) | undefined; note?: string | undefined }
     const box = outside<Loose>({ note: "n" });
     const defaultValues: Loose = { note: "" };
-    const { form } = mountForm({
-      definition: defineForm({ defaultValues, onSubmit: () => {} }),
-      engine,
-      features: (plan, made) => pipe(plan, journal(), connection(), bind(made, box.options)),
-    });
+    const { form } = mountDefinition(withPlan(define({ defaultValues, onSubmit: () => {} }), (plan, made) => pipe(plan, journal(), connection(), bind(made, box.options))));
     form.connection.connect();
     box.change({ format });
     expect(form.get().values).toEqual({ format, note: undefined });
@@ -285,16 +267,10 @@ describe("store to form", () => {
   it("keeps rows with their items, and checks what it wrote", () => {
     const required = validate((value: string) => (value ? undefined : { message: "Required" }));
     const box = outside({ members: [{ id: 1, email: "a" }, { id: 2, email: "b" }] });
-    const { form } = mountFields({
-      definition: pipe(defineForm, withFields, withOutput)({
-        fields: { members: each({ id: field(0), email: field("", required) }, { keyOf: ({ id }) => id }) },
-        onSubmit: () => {},
-      }),
-      engine,
-      rows: fieldRows(),
-      timing: fieldTiming({ on: "input" }),
-      features: (plan, made) => pipe(plan, journal(), connection(), bind(made, box.options)),
-    });
+    const { form } = mountDefinition(withPlan(pipe(define, withFields, withRows, withTimedValidation(fieldTiming({ on: "input" })))({
+      fields: { members: each({ id: field(0), email: field("", required) }, { keyOf: ({ id }) => id }) },
+      onSubmit: () => {},
+    }), (plan, made) => pipe(plan, journal(), connection(), bind(made, box.options))));
     form.connection.connect();
     const rows = form.rows("members");
     const [first, second] = rows.get().rows;
@@ -627,12 +603,8 @@ describe("the connection", () => {
     const [unsubscribe, remove, release] = [vi.fn<() => void>(), vi.fn<() => void>(), vi.fn<() => void>()];
     const ownJournal = feature({ name: "journal", setup: (): OriginJournal => ({ subscribe: () => unsubscribe, runAs: (_, fn) => fn() }) });
     const ownConnection = feature({ name: "connection", setup: () => ({ add: () => remove }) });
-    const { dispose } = mountForm({
-      definition: profile,
-      engine,
-      features: (plan, made) =>
-        pipe(plan, ownJournal(), ownConnection(), bind({ ...made, beforeWrite: () => release }, outside<Profile>({ ...defaults }).options)),
-    });
+    const { dispose } = mountDefinition(withPlan(profile, (plan, made) =>
+      pipe(plan, ownJournal(), ownConnection(), bind({ ...made, beforeWrite: () => release }, outside<Profile>({ ...defaults }).options))));
     dispose();
     for (const cleanup of [unsubscribe, remove, release]) expect(cleanup).toHaveBeenCalledTimes(1);
   });

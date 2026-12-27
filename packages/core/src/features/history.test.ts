@@ -1,13 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
-import { defineForm } from "../define/definition.js";
-import { mountForm } from "../define/headless.js";
-import { fieldRows } from "../define/field-rows.js";
+import { define } from "../define/define.js";
+import { withHistory } from "../define/feature-steps.js";
 import { fieldTiming } from "../define/field-timing.js";
 import { pipe } from "../define/pipe.js";
+import { withEngine } from "../define/with-engine.js";
 import { withFields } from "../define/with-fields.js";
-import { mountFields, withOutput } from "../define/with-output.js";
+import { withRows } from "../define/with-rows.js";
+import { withTimedValidation } from "../define/with-validation.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
+import { mountDefinition, withPlan } from "../fixtures/mount.js";
 import { resetHooks } from "../internal/reset-hooks.js";
 import { createSubmissionEngine } from "../submission/engine.js";
 import { feature } from "./feature.js";
@@ -23,15 +25,13 @@ interface Values {
   readonly format?: (() => string) | undefined;
 }
 const defaultValues: Values = { name: "", age: 1, tags: [] };
-const definition = defineForm({ defaultValues, onSubmit: () => {} });
-const engine = createSubmissionEngine;
+const definition = define({ defaultValues, onSubmit: () => {} });
+/** `definition` with an engine whose `cancel` a reset calls. */
+const cancelling = (cancel: () => void) =>
+  withEngine((hooks) => ({ ...createSubmissionEngine(hooks), cancel }))({ defaultValues, onSubmit: () => {} });
 
 function setup(limit?: number) {
-  const { form, dispose } = mountForm({
-    definition,
-    engine,
-    features: (plan, made) => pipe(plan, journal(), history(made, limit)),
-  });
+  const { form, dispose } = mountDefinition(withPlan(definition, (plan, made) => pipe(plan, journal(), history(made, limit))));
   const { undo, redo, clear, status } = form.history;
   const name = form.field("name");
   const age = form.field("age");
@@ -435,20 +435,16 @@ describe("in a run", () => {
 describe("a throw", () => {
   it("from a write of the replay rolls it back and keeps the step", () => {
     let refuse = false;
-    const { form } = mountForm({
-      definition,
-      engine,
-      features: (plan, made) => {
-        const guarded: HistoryForm = {
-          ...made,
-          field: (key) => {
-            if (refuse && key === "age") throw new Error("Refused");
-            return made.field(key);
-          },
-        };
-        return pipe(plan, journal(), history(guarded));
-      },
-    });
+    const { form } = mountDefinition(withPlan(definition, (plan, made) => {
+      const guarded: HistoryForm = {
+        ...made,
+        field: (key) => {
+          if (refuse && key === "age") throw new Error("Refused");
+          return made.field(key);
+        },
+      };
+      return pipe(plan, journal(), history(guarded));
+    }));
     form.run(() => {
       form.field("name").setValue("Ada");
       form.field("age").setValue(2);
@@ -554,16 +550,12 @@ describe("listeners", () => {
   });
 
   it("that put the values back before the journal sees them don't confuse the steps", () => {
-    const { form } = mountForm({
-      definition,
-      engine,
-      features: (plan, made) => {
-        made.subscribe(({ values }) => {
-          if (values.name === "bad") made.field("name").setValue("Ada");
-        });
-        return pipe(plan, journal(), history(made));
-      },
-    });
+    const { form } = mountDefinition(withPlan(definition, (plan, made) => {
+      made.subscribe(({ values }) => {
+        if (values.name === "bad") made.field("name").setValue("Ada");
+      });
+      return pipe(plan, journal(), history(made));
+    }));
     form.field("name").setValue("Ada");
     form.field("name").setValue("bad");
     expect(form.history.undo()).toBe(true);
@@ -619,20 +611,14 @@ describe("the form", () => {
 
 describe("a form with rows and timed validation", () => {
   it("validates what a replay writes and keeps the rows it matches", () => {
-    const { form, dispose } = mountFields({
-      definition: pipe(defineForm, withFields, withOutput)({
-        fields: {
-          name: field("", validate(required)),
-          members: each({ id: field(0), email: field("", validate(required)) }, { keyOf: ({ id }) => id }),
-        },
-        defaultValues: { members: [{ id: 1, email: "a" }, { id: 2, email: "b" }] },
-        onSubmit: () => {},
-      }),
-      engine,
-      timing: fieldTiming({ on: "input" }),
-      rows: fieldRows(),
-      features: (plan, made) => pipe(plan, journal(), history(made)),
-    });
+    const { form, dispose } = mountDefinition(withPlan(pipe(define, withFields, withRows, withTimedValidation(fieldTiming({ on: "input" })))({
+      fields: {
+        name: field("", validate(required)),
+        members: each({ id: field(0), email: field("", validate(required)) }, { keyOf: ({ id }) => id }),
+      },
+      defaultValues: { members: [{ id: 1, email: "a" }, { id: 2, email: "b" }] },
+      onSubmit: () => {},
+    }), (plan, made) => pipe(plan, journal(), history(made))));
     const ids = () => form.rows("members").get().rows.map(({ id }) => id);
     const [first, second] = ids();
     form.field("name").setValue("Ada");
@@ -670,14 +656,10 @@ function setupEqual(limit?: number) {
 function setupHooks() {
   const cancel = vi.fn<() => void>();
   const early = vi.fn<() => void>();
-  const { form } = mountForm({
-    definition,
-    engine: (hooks) => ({ ...createSubmissionEngine(hooks), cancel }),
-    features: (plan, made) => {
-      made.subscribe(early);
-      return pipe(plan, journal(), history(made));
-    },
-  });
+  const { form } = mountDefinition(withPlan(cancelling(cancel), (plan, made) => {
+    made.subscribe(early);
+    return pipe(plan, journal(), history(made));
+  }));
   return { form, cancel, early, ...form.history, name: form.field("name"), age: form.field("age") };
 }
 
@@ -748,11 +730,7 @@ describe("a reset", () => {
     "that %s and rolls back keeps the steps, also when a reset inside it succeeded",
     (_what, options) => {
       const cancel = vi.fn<() => void>();
-      const { form } = mountForm({
-        definition,
-        engine: (hooks) => ({ ...createSubmissionEngine(hooks), cancel }),
-        features: (plan, made) => pipe(plan, journal(), history(made)),
-      });
+      const { form } = mountDefinition(withHistory()(cancelling(cancel)));
       const { undo, redo, status } = form.history;
       form.field("name").setValue("Ada");
       form.field("name").setValue("");
@@ -805,18 +783,14 @@ describe("a reset", () => {
 
   it("keeps what a listener ahead of the journal writes, as a step from the reset values", () => {
     let answer = false;
-    const { form } = mountForm({
-      definition,
-      engine,
-      features: (plan, made) => {
-        made.subscribe(() => {
-          if (!answer) return;
-          answer = false;
-          made.field("age").setValue(7);
-        });
-        return pipe(plan, journal(), history(made));
-      },
-    });
+    const { form } = mountDefinition(withPlan(definition, (plan, made) => {
+      made.subscribe(() => {
+        if (!answer) return;
+        answer = false;
+        made.field("age").setValue(7);
+      });
+      return pipe(plan, journal(), history(made));
+    }));
     const { undo, redo } = form.history;
     form.field("name").setValue("Ada");
     answer = true;
@@ -833,18 +807,14 @@ describe("a reset", () => {
     "that %s keeps what an abort listener writes, and undoes to the reset values",
     async (_what, last) => {
       let onAbort: (() => void) | undefined;
-      const { form } = mountForm({
-        definition: defineForm({
-          defaultValues,
-          onSubmit: async (_values, { signal }) => {
-            if (!isTarget(signal)) throw new Error("expected an event target");
-            signal.addEventListener("abort", () => { onAbort?.(); });
-            await new Promise<void>(() => {});
-          },
-        }),
-        engine,
-        features: (plan, made) => pipe(plan, journal(), history(made)),
-      });
+      const { form } = mountDefinition(withPlan(define({
+        defaultValues,
+        onSubmit: async (_values, { signal }) => {
+          if (!isTarget(signal)) throw new Error("expected an event target");
+          signal.addEventListener("abort", () => { onAbort?.(); });
+          await new Promise<void>(() => {});
+        },
+      }), (plan, made) => pipe(plan, journal(), history(made))));
       const { undo, status } = form.history;
       form.field("name").setValue("Ada");
       form.field("name").setValue(last);
@@ -871,27 +841,23 @@ describe("a reset", () => {
     (_what, last) => {
       let resetNow = false;
       let thenEdit = false;
-      const { form } = mountForm({
-        definition,
-        engine,
-        features: (plan, made) => {
-          const early = feature({
-            name: "early",
-            requires: ["journal"],
-            setup({ form: { journal: shared } }: { form: { journal: OriginJournal } }) {
-              shared.subscribe(({ after }) => {
-                if (after.values === made.get().values && resetNow) {
-                  resetNow = false;
-                  made.reset();
-                  if (thenEdit) made.field("age").setValue(3);
-                }
-              });
-              return {};
-            },
-          });
-          return pipe(plan, journal(), early(), history(made));
-        },
-      });
+      const { form } = mountDefinition(withPlan(definition, (plan, made) => {
+        const early = feature({
+          name: "early",
+          requires: ["journal"],
+          setup({ form: { journal: shared } }: { form: { journal: OriginJournal } }) {
+            shared.subscribe(({ after }) => {
+              if (after.values === made.get().values && resetNow) {
+                resetNow = false;
+                made.reset();
+                if (thenEdit) made.field("age").setValue(3);
+              }
+            });
+            return {};
+          },
+        });
+        return pipe(plan, journal(), early(), history(made));
+      }));
       const { undo, redo, status } = form.history;
       form.field("name").setValue("A");
       const seen: unknown[] = [];
@@ -1042,23 +1008,19 @@ describe("a reset", () => {
 
   it("no longer reaches the history of a disposed form", () => {
     const released = vi.fn<() => void>();
-    const { form, dispose } = mountForm({
-      definition,
-      engine,
-      features: (plan, made) => {
-        const watched: HistoryForm = {
-          ...made,
-          beforeWrite: (hook) => {
-            const release = made.beforeWrite(hook);
-            return () => {
-              released();
-              release();
-            };
-          },
-        };
-        return pipe(plan, journal(), history(watched));
-      },
-    });
+    const { form, dispose } = mountDefinition(withPlan(definition, (plan, made) => {
+      const watched: HistoryForm = {
+        ...made,
+        beforeWrite: (hook) => {
+          const release = made.beforeWrite(hook);
+          return () => {
+            released();
+            release();
+          };
+        },
+      };
+      return pipe(plan, journal(), history(watched));
+    }));
     form.field("name").setValue("Ada");
     expect(resetHooks.has(form.get)).toBe(true);
     expect(released).not.toHaveBeenCalled();
@@ -1071,20 +1033,14 @@ describe("a reset", () => {
   });
 
   it("works through mountFields, where a duplicate row key refuses it", () => {
-    const { form, dispose } = mountFields({
-      definition: pipe(defineForm, withFields, withOutput)({
-        fields: {
-          name: field("", validate(required)),
-          members: each({ id: field(0) }, { keyOf: ({ id }) => id }),
-        },
-        defaultValues: { members: [{ id: 1 }] },
-        onSubmit: () => {},
-      }),
-      engine,
-      timing: fieldTiming({ on: "input" }),
-      rows: fieldRows(),
-      features: (plan, made) => pipe(plan, journal(), history(made)),
-    });
+    const { form, dispose } = mountDefinition(withPlan(pipe(define, withFields, withRows, withTimedValidation(fieldTiming({ on: "input" })))({
+      fields: {
+        name: field("", validate(required)),
+        members: each({ id: field(0) }, { keyOf: ({ id }) => id }),
+      },
+      defaultValues: { members: [{ id: 1 }] },
+      onSubmit: () => {},
+    }), (plan, made) => pipe(plan, journal(), history(made))));
     const { undo, redo } = form.history;
     const name = form.field("name");
     name.setValue("Ada");
@@ -1108,18 +1064,11 @@ describe("a new baseline without a reset", () => {
   function setupRebase() {
     const early = vi.fn<() => void>();
     let rebase: ((baseline: Values, values?: Values) => void) | undefined;
-    const { form } = mountForm({
-      definition,
-      engine,
-      wrapState: (state) => {
-        rebase = (baseline, values = baseline) => { state.update({ baseline, values }); };
-        return state;
-      },
-      features: (plan, made) => {
-        made.subscribe(early);
-        return pipe(plan, journal(), history(made));
-      },
-    });
+    const { form } = mountDefinition(withPlan(definition, (plan, made, update) => {
+      rebase = (baseline, values = baseline) => { update({ baseline, values }); };
+      made.subscribe(early);
+      return pipe(plan, journal(), history(made));
+    }));
     if (!rebase) throw new Error("no state");
     return { form, early, rebase, ...form.history, name: form.field("name"), age: form.field("age") };
   }
@@ -1181,7 +1130,7 @@ describe("a wide form", () => {
     readonly f3: number;
   }
   const wideValues: Wide = { ...Object.fromEntries(Array.from({ length: width }, (_, index) => [`f${index}`, 0])), f0: 0, f3: 0 };
-  const wide = defineForm({ defaultValues: wideValues, onSubmit: () => {} });
+  const wide = define({ defaultValues: wideValues, onSubmit: () => {} });
 
   /** How often `act` lists the keys of an object as wide as the form, which every comparison of its values does. */
   function scans(act: () => void): number {
@@ -1196,12 +1145,12 @@ describe("a wide form", () => {
 
   /** The same form with a journal that somebody listens to, but without history. */
   function mountPlain() {
-    const { form } = mountForm({ definition: wide, engine, features: (plan) => pipe(plan, journal()) });
+    const { form } = mountDefinition(withPlan(wide, (plan) => pipe(plan, journal())));
     form.journal.subscribe(() => {});
     return form;
   }
 
-  const mountWide = () => mountForm({ definition: wide, engine, features: (plan, made) => pipe(plan, journal(), history(made)) }).form;
+  const mountWide = () => mountDefinition(withPlan(wide, (plan, made) => pipe(plan, journal(), history(made)))).form;
 
   it("is compared by the journal alone, on edits, replays and other changes", () => {
     const [form, plain] = [mountWide(), mountPlain()];
@@ -1276,11 +1225,7 @@ describe("another journal", () => {
 
   it("can serve history under the same name", () => {
     const log: string[] = [];
-    const { form, dispose } = mountForm({
-      definition,
-      engine,
-      features: (plan, made) => pipe(plan, other(made, log), history(made, 2)),
-    });
+    const { form, dispose } = mountDefinition(withPlan(definition, (plan, made) => pipe(plan, other(made, log), history(made, 2))));
     for (const next of ["A", "Ad", "Ada"]) form.field("name").setValue(next);
     expect([form.history.undo(), form.history.undo(), form.history.undo()]).toEqual([true, true, false]);
     expect(form.get().values.name).toBe("A");
