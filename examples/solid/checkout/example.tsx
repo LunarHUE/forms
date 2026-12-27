@@ -33,6 +33,7 @@ const address = {
 const isSeparate = (_value: string, { separate }: { separate: boolean }) => separate;
 const submitIfSeparate = submitWhen(["separate"], isSeparate);
 const validateIfSeparate = validateWhen(["separate"], isSeparate);
+const billingField = (key: keyof typeof address) => field(address[key], submitIfSeparate, validateIfSeparate);
 
 const isGift = (_message: string, { gift }: { gift: boolean }) => gift;
 
@@ -43,10 +44,10 @@ const checkout = defineForm({
     shipping: fieldset(address),
     billing: fieldset({
       separate: field(false),
-      recipient: field(address.recipient, submitIfSeparate, validateIfSeparate),
-      street: field(address.street, submitIfSeparate, validateIfSeparate),
-      city: field(address.city, submitIfSeparate, validateIfSeparate),
-      postalCode: field(address.postalCode, submitIfSeparate, validateIfSeparate),
+      recipient: billingField("recipient"),
+      street: billingField("street"),
+      city: billingField("city"),
+      postalCode: billingField("postalCode"),
     }),
     gift: field(false),
     giftMessage: field("", required, submitWhen(["gift"], isGift), validateWhen(["gift"], isGift)),
@@ -61,13 +62,21 @@ interface AddressHandle {
 }
 
 function AddressFields(props: { readonly address: AddressHandle; readonly section: "shipping" | "billing" }) {
-  const form = useFormContext(checkout);
+  const form = useFormContext();
   return (
     <>
-      <form.TextField field={props.address.field("recipient")} label="Full name" autocomplete={`${props.section} name`} />
-      <form.TextField field={props.address.field("street")} label="Street address" autocomplete={`${props.section} street-address`} />
-      <form.TextField field={props.address.field("city")} label="City" autocomplete={`${props.section} address-level2`} />
-      <form.TextField field={props.address.field("postalCode")} label="Postal code" autocomplete={`${props.section} postal-code`} />
+      <form.Field field={props.address.field("recipient")}>
+        {(control) => <TextField field={control} label="Full name" autocomplete={`${props.section} name`} />}
+      </form.Field>
+      <form.Field field={props.address.field("street")}>
+        {(control) => <TextField field={control} label="Street address" autocomplete={`${props.section} street-address`} />}
+      </form.Field>
+      <form.Field field={props.address.field("city")}>
+        {(control) => <TextField field={control} label="City" autocomplete={`${props.section} address-level2`} />}
+      </form.Field>
+      <form.Field field={props.address.field("postalCode")}>
+        {(control) => <TextField field={control} label="Postal code" autocomplete={`${props.section} postal-code`} />}
+      </form.Field>
     </>
   );
 }
@@ -75,6 +84,7 @@ function AddressFields(props: { readonly address: AddressHandle; readonly sectio
 export function Example() {
   const form = createForm(checkout);
   const separateBilling = createSelection(form, ({ values }) => values.billing.separate);
+  const hasErrors = createSelection(form, (state) => Object.keys(state.errors).length > 0);
   const gift = createSelection(form, ({ values }) => values.gift);
   const billing = form.field("billing");
   const order = () => {
@@ -108,6 +118,7 @@ export function Example() {
           Place order
         </button>
         <div role="status">
+          {form.status().status === "invalid" && hasErrors() && <p>Check the highlighted fields before placing your order.</p>}
           <Show when={order()}>
             <p>Order placed.</p>
             <pre>{order()}</pre>

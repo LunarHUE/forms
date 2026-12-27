@@ -1,3 +1,6 @@
+import type { InputOf } from "@lunarhue/forms-react";
+import type { onboarding } from "./form.js";
+
 export type Step = "profile" | "workspace" | "review";
 
 export const steps: readonly Step[] = ["profile", "workspace", "review"];
@@ -8,10 +11,22 @@ export const titles: Readonly<Record<Step, string>> = {
   review: "Review",
 };
 
-type FieldName = "name" | "email" | "teamName" | "teamSize" | "usage";
+type FieldName = keyof InputOf<typeof onboarding>;
+type EntryStep = Exclude<Step, "review">;
 
-/** The fields that have to be valid before leaving a step. */
-export const stepFields: Readonly<Record<Exclude<Step, "review">, readonly FieldName[]>> = {
-  profile: ["name", "email"],
-  workspace: ["usage", "teamName", "teamSize"],
+// Adding a field requires choosing the step that owns it.
+const owner: Record<FieldName, EntryStep> = {
+  name: "profile",
+  email: "profile",
+  usage: "workspace",
+  teamName: "workspace",
+  teamSize: "workspace",
 };
+
+export function stepFields(step: EntryStep) {
+  return Object.keys(owner).filter((name): name is FieldName => isField(name) && owner[name] === step);
+}
+
+function isField(name: string): name is FieldName {
+  return Object.hasOwn(owner, name);
+}

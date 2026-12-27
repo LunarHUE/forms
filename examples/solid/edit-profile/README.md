@@ -10,6 +10,10 @@ A settings form that starts from a saved profile. You can save it more than once
 - `form.reset()` returns to the baseline and clears the errors.
 - `withBaselineOnSubmit` makes the values you saved the new baseline, so a later reset returns to them and not to the first profile.
 
+## Loading another profile
+
+Mount the editor once the profile is available. The form reads its initial props once. When switching users, remount the editor for the new profile ID. For a fresh copy of the same profile, `form.reset({ values: profile })` discards local edits. To keep edits during a refresh, see [the machine editor](../machine-editor/).
+
 ## Files
 
 - [example.tsx](example.tsx) has the form definition, a simulated save and the page.

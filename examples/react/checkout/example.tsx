@@ -33,6 +33,7 @@ const address = {
 const isSeparate = (_value: string, { separate }: { separate: boolean }) => separate;
 const submitIfSeparate = submitWhen(["separate"], isSeparate);
 const validateIfSeparate = validateWhen(["separate"], isSeparate);
+const billingField = (key: keyof typeof address) => field(address[key], submitIfSeparate, validateIfSeparate);
 
 const isGift = (_message: string, { gift }: { gift: boolean }) => gift;
 
@@ -43,10 +44,10 @@ const checkout = defineForm({
     shipping: fieldset(address),
     billing: fieldset({
       separate: field(false),
-      recipient: field(address.recipient, submitIfSeparate, validateIfSeparate),
-      street: field(address.street, submitIfSeparate, validateIfSeparate),
-      city: field(address.city, submitIfSeparate, validateIfSeparate),
-      postalCode: field(address.postalCode, submitIfSeparate, validateIfSeparate),
+      recipient: billingField("recipient"),
+      street: billingField("street"),
+      city: billingField("city"),
+      postalCode: billingField("postalCode"),
     }),
     gift: field(false),
     giftMessage: field("", required, submitWhen(["gift"], isGift), validateWhen(["gift"], isGift)),
@@ -61,13 +62,21 @@ interface AddressHandle {
 }
 
 function AddressFields({ address: group, section }: { readonly address: AddressHandle; readonly section: "shipping" | "billing" }) {
-  const form = useFormContext(checkout);
+  const form = useFormContext();
   return (
     <>
-      <form.TextField field={group.field("recipient")} label="Full name" autoComplete={`${section} name`} />
-      <form.TextField field={group.field("street")} label="Street address" autoComplete={`${section} street-address`} />
-      <form.TextField field={group.field("city")} label="City" autoComplete={`${section} address-level2`} />
-      <form.TextField field={group.field("postalCode")} label="Postal code" autoComplete={`${section} postal-code`} />
+      <form.Field field={group.field("recipient")}>
+        {(control) => <TextField field={control} label="Full name" autoComplete={`${section} name`} />}
+      </form.Field>
+      <form.Field field={group.field("street")}>
+        {(control) => <TextField field={control} label="Street address" autoComplete={`${section} street-address`} />}
+      </form.Field>
+      <form.Field field={group.field("city")}>
+        {(control) => <TextField field={control} label="City" autoComplete={`${section} address-level2`} />}
+      </form.Field>
+      <form.Field field={group.field("postalCode")}>
+        {(control) => <TextField field={control} label="Postal code" autoComplete={`${section} postal-code`} />}
+      </form.Field>
     </>
   );
 }
@@ -76,6 +85,7 @@ export function Example() {
   const form = useForm(checkout);
   const submission = useSubmitStatus(form);
   const separateBilling = useSelector(form, ({ values }) => values.billing.separate);
+  const hasErrors = useSelector(form, (state) => Object.keys(state.errors).length > 0);
   const gift = useSelector(form, ({ values }) => values.gift);
   const billing = form.field("billing");
 
@@ -101,6 +111,7 @@ export function Example() {
           Place order
         </button>
         <div role="status">
+          {submission.status === "invalid" && hasErrors && <p>Check the highlighted fields before placing your order.</p>}
           {submission.status === "succeeded" && (
             <>
               <p>Order placed.</p>

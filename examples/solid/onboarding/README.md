@@ -6,6 +6,7 @@ A three-step sign-up with team fields that depend on an earlier answer. One form
 
 - `form.validate(keys)` checks only the current step's fields before moving on.
 - `validateWhen` skips the team checks for personal use, and `submitWhen` leaves those keys out of the output. `teamName` and `teamSize` are optional in `onSubmit`.
+- If the final submit finds an error, the form returns to the first step that needs a correction. Each field must have a step in `steps.ts`.
 - The step itself is plain Solid state.
 - Enter works on every step, and the heading takes focus when the step changes.
 

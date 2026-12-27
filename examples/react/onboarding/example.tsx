@@ -1,4 +1,4 @@
-import { Subscribe, useForm, useSubmitStatus } from "@lunarhue/forms-react";
+import { Subscribe, useForm, useSelector, useSubmitStatus } from "@lunarhue/forms-react";
 import { useEffect, useRef, useState } from "react";
 import { TextField, UsageField } from "./fields.js";
 import { onboarding } from "./form.js";
@@ -6,6 +6,7 @@ import { type Step, stepFields, steps, titles } from "./steps.js";
 
 export function Example() {
   const form = useForm(onboarding);
+  const hasErrors = useSelector(form, (state) => Object.keys(state.errors).length > 0);
   const submission = useSubmitStatus(form);
   const [step, setStep] = useState<Step>("profile");
   const heading = useRef<HTMLHeadingElement>(null);
@@ -23,10 +24,15 @@ export function Example() {
 
   const advance = async () => {
     if (step === "review") {
-      await form.submit();
+      const result = await form.submit();
+      if (result.status === "invalid" || result.status === "rejected") {
+        const { errors } = form.get();
+        const first = steps.find((name) => name !== "review" && stepFields(name).some((key) => errors[key]?.length));
+        if (first) goTo(first);
+      }
       return;
     }
-    const result = await form.validate(stepFields[step]);
+    const result = await form.validate(stepFields(step));
     if (result.status === "valid") goTo(step === "profile" ? "workspace" : "review");
   };
 
@@ -83,8 +89,11 @@ export function Example() {
       {step !== "profile" && (
         <button type="button" disabled={submitting} onClick={() => goTo(step === "review" ? "workspace" : "profile")}>Back</button>
       )}
-      <button type="submit">{step === "review" ? "Create workspace" : "Continue"}</button>
-      <p role="status">{submitting && "Creating your workspace…"}</p>
+      <button type="submit" disabled={submitting}>{step === "review" ? "Create workspace" : "Continue"}</button>
+      <p role="status">
+        {submitting && "Creating your workspace…"}
+        {hasErrors && (submission.status === "invalid" || submission.status === "rejected") && "Check your answers before continuing."}
+      </p>
       {submission.status === "failed" && <p role="alert">Couldn't create your workspace. Try again.</p>}
     </form>
   );

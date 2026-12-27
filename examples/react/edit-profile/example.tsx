@@ -54,6 +54,7 @@ const editProfile = withFeatures(
 
 export function Example() {
   const form = useForm(editProfile, { profile: savedProfile });
+  const hasErrors = useSelector(form, (state) => Object.keys(state.errors).length > 0);
   const dirty = useSelector(form, (state) => Object.keys(state.dirty).length > 0);
   const { status } = useSubmitStatus(form);
   const locked = !dirty || status === "submitting";
@@ -70,7 +71,11 @@ export function Example() {
       <button type="button" disabled={locked} onClick={() => form.reset()}>
         Discard changes
       </button>
-      <p role="status">{dirty ? "You have unsaved changes." : status === "succeeded" ? "Profile saved." : ""}</p>
+      <p role="status">
+        {status === "invalid" && hasErrors
+          ? "Check the highlighted fields before saving."
+          : dirty ? "You have unsaved changes." : status === "succeeded" ? "Profile saved." : ""}
+      </p>
       {status === "failed" && <p role="alert">Your profile wasn't saved. Try again.</p>}
     </form>
   );
