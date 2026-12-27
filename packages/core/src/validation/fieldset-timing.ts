@@ -1,7 +1,7 @@
 import type { FieldsetError } from "../define/with-output.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
 import { own } from "../internal/equality.js";
-import type { CheckMark } from "../internal/form-state.js";
+import type { CheckMark, CheckPart } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
 import { createTransactionState } from "../internal/transaction.js";
 import type { ValidateTiming } from "../validator.js";
@@ -13,12 +13,13 @@ import {
   type CheckBatch,
   type CheckSiblings,
   type FieldsetFailure,
+  type FieldsetPath,
   type FieldsetResult,
   type ScopedOutput,
 } from "./fieldset.js";
 import { toError } from "./fieldset-issues.js";
 import type { CheckWaits } from "./validate-async.js";
-import { createTimedWrites, markChecked, type TimedForm, type TimedWrites } from "./timing.js";
+import { createTimedWrites, markChecked, partsOf, type TimedForm, type TimedWrites } from "./timing.js";
 
 declare const AbortController: new () => { readonly signal: PlatformAbortSignal; abort(): void };
 
@@ -53,7 +54,13 @@ export interface FieldPending {
 }
 
 /** The writes and checks of one form whose fields are a fieldset, timed. A nested group or an array is one field here. */
-export interface FieldsetTiming<T extends Fieldset> extends TimedWrites<FieldsetInput<T>> {
+export interface FieldsetTiming<T extends Fieldset> extends Omit<TimedWrites<FieldsetInput<T>>, "blur"> {
+  /**
+   * Marks the field touched. With `on: "blur"`, also gives it its first check. With `part`, a field inside
+   * it, only that one gets its first check, and it isn't marked touched here. Until a blur without `part`,
+   * a `validate` or a submit, the field's checks then run and show issues only for such parts.
+   */
+  blur(this: void, key: keyof T & string, part?: CheckPart): void;
   /**
    * The form's own `update`, for several values in one write. It then checks
    * each field once that `edit` with `edited: false` would check for any of
@@ -88,6 +95,25 @@ export interface FieldsetTiming<T extends Fieldset> extends TimedWrites<Fieldset
    * failure, no field is pending, and `validate` returns `cancelled`.
    */
   dispose(this: void): void;
+}
+
+/** An id for each start of `path`, from the empty one to the whole. */
+const startsOf = (path: FieldsetPath): readonly string[] => {
+  let id = "";
+  return [id, ...path.map((segment) => (id += JSON.stringify(String(segment))))];
+};
+
+/**
+ * Returns a function that tells whether a path is in one of `parts`. It returns undefined
+ * for one that is neither in a part nor around one, whose checks can't say anything about them.
+ */
+function partFinder(parts: readonly CheckPart[]): (path: FieldsetPath) => boolean | undefined {
+  const ids = new Map<string | undefined, boolean>();
+  for (const part of parts) startsOf(part.path()).forEach((id, at, { length }) => ids.set(id, ids.get(id) === true || at === length - 1));
+  return (path) => {
+    const starts = startsOf(path);
+    return starts.some((id) => ids.get(id)) || ids.get(starts[path.length]);
+  };
 }
 
 /**
@@ -143,7 +169,7 @@ export interface FieldsetTiming<T extends Fieldset> extends TimedWrites<Fieldset
 export function createFieldsetTiming<T extends Fieldset>(
   form: TimedForm<FieldsetInput<NoInfer<T>>>,
   fieldset: T & CheckSiblings<T>,
-  { on, onFailure }: FieldsetTimingOptions = {},
+  { on = "blur", onFailure }: FieldsetTimingOptions = {},
   // Internal, as in `checkOutput`.
   place: (error: FieldsetError, previous?: readonly FieldsetError[], used?: Set<FieldsetError>) => FieldsetError = (error) => error,
   validateValues = validateFieldset,
@@ -239,14 +265,24 @@ export function createFieldsetTiming<T extends Fieldset>(
       controllers.set(key, controller);
       return controller.signal;
     };
-    const result = validateValues<T, readonly Key[]>(fieldset, input, { keys, signalFor, waits, batch });
+    // Only a check of one field finds parts, since `validate` gives all of its fields their whole first check.
+    const parts = keys.flatMap((key) => partsOf(checked.current, key));
+    const find = parts.length > 0 ? partFinder(parts) : () => true;
+    const skip = (path: FieldsetPath) => find(path) === undefined;
+    const result = validateValues<T, readonly Key[]>(fieldset, input, { keys, signalFor, waits, batch, parts, skip });
     const mark: CheckMark | undefined = result instanceof Promise ? {} : undefined;
     if (mark && !disposed) running.add(mark);
     if (mark && controllers.size > 0) pending.set(mark, { controllers, waits });
     // Supersedes the earlier checks. A synchronous one only copies the record if there may be any.
     if (mark || keys.some((key) => checked.current?.get(key))) markChecked(form, keys, mark);
 
-    const finish = (settled: Result): Result => {
+    const finish = (all: Result): Result => {
+      let settled = all;
+      // A condition runs and may throw even for a field that `skip` leaves out.
+      if (all.status === "failed") {
+        const failures = all.failures.filter(({ path }) => !skip(path));
+        settled = failures.length > 0 ? { ...all, failures } : { status: "invalid", issues: all.issues };
+      }
       if (mark) pending.delete(mark);
       if (disposed || (mark && !running.delete(mark))) return { status: "cancelled" };
       return run(() => {
@@ -262,7 +298,7 @@ export function createFieldsetTiming<T extends Fieldset>(
           if (outdated) current = false;
           else if (failed) continue;
           else if (checked.current?.get(key) === mark) settledKeys.push(key);
-          const issues = outdated ? [] : found.filter(({ path }) => path[0] === key);
+          const issues = outdated ? [] : found.filter(({ path }) => path[0] === key && find(path));
           const previous = form.get().issues[key];
           const used = new Set<FieldsetError>();
           // Rechecking a sibling must not wake a cell whose issues stayed the same, so `place` may give the old one.
@@ -287,8 +323,16 @@ export function createFieldsetTiming<T extends Fieldset>(
     if (result.status === "failed") onFailure?.(result.failures);
   };
 
+  /** Forgets the first checks of `keys` and of their parts, for one of the whole fields. */
+  const forget = (keys: readonly Key[]) => {
+    const next = new Map(checked.current);
+    for (const key of keys) for (const entry of [key, ...partsOf(next, key)]) next.delete(entry);
+    checked.current = next;
+  };
+
   const validate = (keys: readonly Key[] = Object.keys(fieldset)) =>
     run(() => {
+      forget(keys);
       markChecked(form, keys);
       return check(keys);
     });
@@ -313,9 +357,16 @@ export function createFieldsetTiming<T extends Fieldset>(
         checkEach(affected(changedSince(values)).filter((key) => checked.current?.has(key) === true), true);
       });
     },
-    blur(key) {
+    blur(key, part) {
       run(() => {
-        writes.blur(key);
+        const parts = partsOf(checked.current, key);
+        if (!part) {
+          if (parts.length > 0) forget([key]);
+          writes.blur(key);
+        } else if (on === "blur" && (parts.length > 0 ? !partFinder(parts)(part.path()) : !checked.current?.has(key))) {
+          markChecked(form, [part, key]);
+          checkEach([key]);
+        }
         const names = affected([key]);
         // An edit checks its fields one by one, so all the waits of a check are of the same field.
         const ended = [...pending].filter(([, { controllers, waits }]) => waits?.ended === false && names.some((name) => controllers.has(name)));

@@ -75,7 +75,7 @@ export type {
 } from "./define/definition.js";
 export type { ConfigOption, ExtendedDefine, ExtendedDefinition, OptionStep } from "./define/extension.js";
 export type { HistoryStep, PerForm, PersistStep, StoreRebaseStep, StoreStep } from "./define/feature-steps.js";
-export type { FieldTimingSource, TimedHandle, TimedHandles, TimedMembers } from "./define/field-timing.js";
+export type { BlurOf, FieldTimingSource, NestedBlur, TimedHandle, TimedHandles, TimedMembers } from "./define/field-timing.js";
 export type { HeadlessForm, SubmitStatus } from "./define/headless.js";
 export type { CheckFeature, FeaturedDefinition, FormFrom, MountableDefinition } from "./define/with-feature.js";
 export type { FieldsDefine, FieldsDefinition, FieldsOption } from "./define/with-fields.js";

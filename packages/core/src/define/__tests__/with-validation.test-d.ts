@@ -9,7 +9,7 @@ import { validateWith } from "../../validation/dependencies.js";
 import { define } from "../define.js";
 import type { InputOf, OutputOf, PropsOf, ResultOf, SubmitContext } from "../definition.js";
 import { configOption, type ConfigOption } from "../extension.js";
-import { fieldTiming, type TimedHandle } from "../field-timing.js";
+import { fieldTiming, type NestedBlur, type TimedHandle } from "../field-timing.js";
 import { pipe } from "../pipe.js";
 import { withFields } from "../with-fields.js";
 import { withRows } from "../with-rows.js";
@@ -125,7 +125,7 @@ describe("withValidation", () => {
     const useForm = (row: Row) => {
       const { form } = plan["~mount"]();
       expectTypeOf(form.field("due")).toEqualTypeOf<TimedHandle<string>>();
-      expectTypeOf(form.rows("members").field(row, "name")).toEqualTypeOf<RowFieldHandle<string>>();
+      expectTypeOf(form.rows("members").field(row, "name")).toEqualTypeOf<RowFieldHandle<string> & NestedBlur>();
       const result = form.validate(["due"]);
       if (!(result instanceof Promise) && result.status === "valid") expectTypeOf(result.output).toEqualTypeOf<{ due: Date }>();
       // @ts-expect-error it isn't a field

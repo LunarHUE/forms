@@ -4,7 +4,13 @@ import { rowsScenario } from "./scenarios/rows.js";
 import { standaloneScenario } from "./scenarios/standalone.js";
 
 /** Every scenario, in the order the index lists them. */
-export const scenarios = [standaloneScenario, rowsScenario, scenario("submission", "Submit a post", { values: { Title: "" } }), maskedScenario] as const;
+export const scenarios = [
+  standaloneScenario,
+  rowsScenario,
+  scenario("submission", "Submit a post", { values: { Title: "" } }),
+  maskedScenario,
+  scenario("nested", "Shipping address", { values: { City: "", Street: "" } }),
+] as const;
 
 export type ScenarioId = (typeof scenarios)[number]["id"];
 

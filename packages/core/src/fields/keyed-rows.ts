@@ -2,7 +2,7 @@ import type { FormError, Many } from "../errors.js";
 import type { WriteOptions } from "../handle.js";
 import { own } from "../internal/equality.js";
 import { findRow } from "../internal/find-row.js";
-import { type Cell, emptyList, type ErrorWriter, type FormStateSnapshot } from "../internal/form-state.js";
+import { type Cell, type CheckPart, emptyList, type ErrorWriter, type FormStateSnapshot } from "../internal/form-state.js";
 import { memo } from "../internal/memo.js";
 import type { Rollback, TransactionState } from "../internal/transaction.js";
 import { followed, type FollowedRows, keepFollowed, type RowsIn } from "../validation/follow-rows.js";
@@ -55,9 +55,10 @@ export interface RowFieldHandle<T> extends MaskMembers {
 /**
  * The rows of one `each` field. Each write is one commit, or part of the
  * surrounding `run`, and counts as a user edit of the array. A write that
- * gives two rows the same key throws and changes nothing.
+ * gives two rows the same key throws and changes nothing. Each field's handle
+ * also has `Extra`, such as the `handleBlur` of a form with timed checks.
  */
-export interface KeyedRows<T> {
+export interface KeyedRows<T, Extra = unknown> {
   /** The current items and their rows. Inside `run` this includes the writes so far. */
   get(this: void): RowList<T>;
   /** Internal: the rows the form started with, which the adapters hydrate with. Inside a row added later, those it was added with. */
@@ -65,7 +66,7 @@ export interface KeyedRows<T> {
   /** Calls `listener` after each commit that changed the array, its flags or its errors. Returns the function that unsubscribes. */
   subscribe(this: void, listener: () => void): () => void;
   /** Returns the handle of one field of `row`, the same one on every call. */
-  field<K extends keyof T & string>(this: void, row: Row, key: K): RowFieldHandle<T[K]>;
+  field<K extends keyof T & string>(this: void, row: Row, key: K): RowFieldHandle<T[K]> & Extra;
   /** Adds a new row. The index is clamped to the list. */
   insert(this: void, index: number, item: T): void;
   /** Replaces the item of `row`. Does nothing when the row is gone. */
@@ -77,10 +78,10 @@ export interface KeyedRows<T> {
 }
 
 /** What a row field's handle has besides, when `N` is a declared fieldset. */
-export type RowNestedMembers<N> = N extends Field<unknown> ? unknown : { readonly field: RowFieldsetHandles<N> };
+export type RowNestedMembers<N, Extra = unknown> = N extends Field<unknown> ? unknown : { readonly field: RowFieldsetHandles<N, Extra> };
 
 /** Returns the handle of a field in a fieldset of a row, the same one on every call. It follows the row. */
-export type RowFieldsetHandles<F> = <K extends keyof FieldsetInput<F> & string>(this: void, key: K) => RowFieldHandle<FieldsetInput<F>[K]> & RowNestedMembers<F[K]>;
+export type RowFieldsetHandles<F, Extra = unknown> = <K extends keyof FieldsetInput<F> & string>(this: void, key: K) => RowFieldHandle<FieldsetInput<F>[K]> & Extra & RowNestedMembers<F[K], Extra>;
 
 /** What the rows of `F` have besides `KeyedRows`, whose type has only the values. */
 export interface AppendRow<F extends Fieldset> {
@@ -93,18 +94,18 @@ export interface AppendRow<F extends Fieldset> {
 }
 
 /** The `field` of rows with a fieldset in them. */
-export interface FieldsetRows<F extends Fieldset> {
+export interface FieldsetRows<F extends Fieldset, Extra = unknown> {
   /** Returns the handle of a fieldset of `row`, which has `field` for those in it. */
-  field<K extends GroupKey<F>>(this: void, row: Row, key: K): RowFieldHandle<FieldsetInput<F>[K]> & RowNestedMembers<F[K]>;
+  field<K extends GroupKey<F>>(this: void, row: Row, key: K): RowFieldHandle<FieldsetInput<F>[K]> & Extra & RowNestedMembers<F[K], Extra>;
 }
 
 /** The names of the `each` fields directly in `F`. */
 export type EachKey<F> = { [K in keyof F & string]: F[K] extends EachField ? K : never }[keyof F & string];
 
 /** The rows of the `each` field `T`, such as `EachRows<typeof members>`. With `each` fields of its own a row also has `rows`. */
-export type EachRows<T> = T extends EachField<infer F>
+export type EachRows<T, Extra = unknown> = T extends EachField<infer F>
   ? // First, so that its `field` is tried before the plain one.
-    ([GroupKey<F>] extends [never] ? unknown : FieldsetRows<F>) & KeyedRows<FieldsetInput<F>> & AppendRow<F> & ([EachKey<F>] extends [never] ? unknown : { readonly rows: NestedRows<F> })
+    ([GroupKey<F>] extends [never] ? unknown : FieldsetRows<F, Extra>) & KeyedRows<FieldsetInput<F>, Extra> & AppendRow<F> & ([EachKey<F>] extends [never] ? unknown : { readonly rows: NestedRows<F, Extra> })
   : never;
 
 /**
@@ -112,7 +113,7 @@ export type EachRows<T> = T extends EachField<infer F>
  * on every call. They follow `row` when it moves. Once `row` is gone, they
  * stay as last read and writing to them does nothing.
  */
-export type NestedRows<F extends Fieldset> = <K extends EachKey<F>>(this: void, row: Row, key: K) => EachRows<F[K]>;
+export type NestedRows<F extends Fieldset, Extra = unknown> = <K extends EachKey<F>>(this: void, row: Row, key: K) => EachRows<F[K], Extra>;
 
 type Item = Readonly<Record<string, unknown>>;
 
@@ -134,6 +135,7 @@ interface ArrayHandle extends Pick<RowFieldHandle<unknown>, "setValue" | "subscr
 /** A form's field, which takes what the internal handle does. */
 interface FormField extends Omit<ArrayHandle, "~path"> {
   readonly key: string;
+  readonly "~blur"?: (this: void, part: CheckPart) => void;
   readonly setErrors: (this: void, errors: readonly FormError[], writer?: ErrorWriter) => void;
   readonly get: (this: void) => { readonly touched: boolean };
   readonly setTouched: (this: void, touched: boolean, cells: readonly Cell[]) => void;

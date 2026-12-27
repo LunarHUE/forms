@@ -12,19 +12,22 @@ import { errorsAt, type FieldScope, pathOf, type RootField, scopedHandle, userEr
 // The rows need only these, which come without the nesting.
 export { errorsAt, type FieldScope, pathOf, scopedHandle, userErrorsAt, valueAt } from "./scoped-handle.js";
 
-/** What the handle of `N` has besides a plain one's members. Nothing unless `N` is a declared fieldset. */
-export type NestedMembers<N, E = FormError> = N extends Field<unknown>
+/**
+ * What the handle of `N` has besides a plain one's members. Nothing unless `N` is a declared fieldset.
+ * Every handle inside also has `Extra`, such as the `handleBlur` of a form with timed checks.
+ */
+export type NestedMembers<N, E = FormError, Extra = unknown> = N extends Field<unknown>
   ? unknown
   : {
       /** Returns the handle of a field in this fieldset, the same one on every call. */
-      readonly field: FieldsetHandles<N, E>;
+      readonly field: FieldsetHandles<N, E, Extra>;
     };
 
 /**
  * Returns the handle of the field at `key` of the fieldset `F`. A nested
  * fieldset's handle has `field` too. A field whose value is an object doesn't.
  */
-export type FieldsetHandles<F, E = FormError> = <K extends FormKey<FieldsetInput<F>>>(key: K) => StateHandle<FieldsetInput<F>[K], E> & NestedMembers<F[K], E>;
+export type FieldsetHandles<F, E = FormError, Extra = unknown> = <K extends FormKey<FieldsetInput<F>>>(key: K) => StateHandle<FieldsetInput<F>[K], E> & Extra & NestedMembers<F[K], E, Extra>;
 
 /** The names in `F` that are fieldsets. None for a fieldset without known names. */
 export type GroupKey<F> = string extends keyof F ? never : { [K in keyof F & string]: F[K] extends Field<unknown> ? never : K }[keyof F & string];

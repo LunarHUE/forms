@@ -1,10 +1,10 @@
 import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
 import type { NestedMembers } from "../fields/nested-handles.js";
 import type { StateHandle } from "../internal/field-handle.js";
-import type { FormKey, FormState } from "../internal/form-state.js";
+import type { CheckPart, FormKey, FormState } from "../internal/form-state.js";
 import type { CheckSiblings, validateFieldset } from "../validation/fieldset.js";
 import { createFieldsetTiming, type FieldPending, type FieldsetTiming, type FieldsetTimingOptions } from "../validation/fieldset-timing.js";
-import { markChecked } from "../validation/timing.js";
+import { markChecked, partsOf } from "../validation/timing.js";
 import type { HeadlessForm } from "./headless.js";
 import type { FieldsetError } from "./with-output.js";
 
@@ -16,13 +16,25 @@ export interface TimedHandle<T> extends StateHandle<T, FieldsetError> {
   readonly pending: FieldPending;
 }
 
-export type TimedHandles<F extends Fieldset> = <K extends FormKey<FieldsetInput<F>>>(key: K) => TimedHandle<FieldsetInput<F>[K]> & NestedMembers<F[K], FieldsetError>;
+/** What the handle of a field in a fieldset or a row also has in a form with timed checks. */
+export interface NestedBlur {
+  /**
+   * Marks this field touched. With `on: "blur"`, also gives it its first check, which leaves out
+   * the fields beside it that had none. Does nothing when the row is gone.
+   */
+  readonly handleBlur: (this: void) => void;
+}
+
+/** `NestedBlur` when `Timed`, and nothing otherwise. */
+export type BlurOf<Timed extends boolean> = Timed extends true ? NestedBlur : unknown;
+
+export type TimedHandles<F extends Fieldset> = <K extends FormKey<FieldsetInput<F>>>(key: K) => TimedHandle<FieldsetInput<F>[K]> & NestedMembers<F[K], FieldsetError, NestedBlur>;
 
 /** What a timing changes on a form. */
 export interface TimedMembers<F extends Fieldset> extends Pick<FieldsetTiming<F>, "validate"> {
   /**
    * Returns the handle of a top-level field, the same one on every call. Its `setValue` also checks.
-   * So does that of a handle inside a fieldset, which checks the whole fieldset. Only top-level ones have `handleBlur` and `pending`.
+   * So does that of a handle inside a fieldset. Those have `handleBlur` too, but only top-level ones have `pending`.
    */
   readonly field: TimedHandles<F>;
 }
@@ -72,6 +84,12 @@ export type FieldTimingSource = <F extends Fieldset>(
  * all fields, so correcting a refused value clears its error in the same
  * commit. When the field has an asynchronous schema, the error stays until
  * that settles.
+ *
+ * The `handleBlur` of a field in a fieldset or a row touches and first checks
+ * that field alone. The fields beside it show no issues, and their checks
+ * don't run, until they are blurred too. A blur of the top-level field, a
+ * `validate` or a submit checks all of it, and so does every edit from then
+ * on. With `on: "input"`, an edit inside a fieldset or a row checks all of it.
  *
  * `form.validate(keys)` checks some top-level fields, such as a wizard
  * step's, and returns their output. It doesn't submit.
@@ -141,6 +159,7 @@ export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource 
           const latest = state.aside.current?.get(key);
           // The mark of a submit that wrote nothing is still there, over the check that it found.
           marks.set(key, { older: latest?.older ?? latest });
+          for (const part of partsOf(marks, key)) marks.delete(part);
         }
         state.aside.current = marks;
         return () => {
@@ -157,11 +176,13 @@ export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource 
           let handle = handles.get(key);
           if (!handle) {
             const handleBlur = () => { (off ? state.setTouched : timing.blur)(key); };
-            handles.set(key, (handle = { ...form.field(key), handleBlur, pending: timing.pending(key) }));
+            // For the handles in the field, which touch themselves.
+            const blurPart = (part: CheckPart) => { if (!off) timing.blur(key, part); };
+            handles.set(key, (handle = { ...form.field(key), handleBlur, "~blur": blurPart, pending: timing.pending(key) }));
           }
           // The map has under each key the handle that was made for it.
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-          return handle as TimedHandle<Values[K]> & NestedMembers<F[K], FieldsetError>;
+          return handle as TimedHandle<Values[K]> & NestedMembers<F[K], FieldsetError, NestedBlur>;
         };
         return {
           ...form,

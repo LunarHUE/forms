@@ -4,6 +4,7 @@ import type { Field, FieldCondition, FieldError } from "../fields/field.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
 import { isSchema, issuePath, parseField, type SchemaField } from "../fields/schema.js";
 import { own } from "../internal/equality.js";
+import type { CheckPart } from "../internal/form-state.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { PlatformAbortSignal } from "../value.js";
 import { checkField, type CheckFailure, type FieldReads } from "./check.js";
@@ -54,6 +55,7 @@ export interface ValidateFieldsetOptions {
   readonly signalFor?: undefined;
   readonly waits?: undefined;
   readonly batch?: undefined;
+  readonly parts?: undefined;
   readonly skip?: undefined;
 }
 
@@ -71,7 +73,9 @@ export interface ValidateScopeOptions<Keys extends readonly string[]> extends Pi
   readonly waits?: CheckWaits | undefined;
   /** Not read here, since each field has its own checks and schema. */
   readonly batch?: CheckBatch | undefined;
-  /** Tells whether something else already refused the field at `path`, so that its schema and checks don't run. */
+  /** Not read here. The only parts of the field in `keys` whose checks `skip` lets run. */
+  readonly parts?: readonly CheckPart[] | undefined;
+  /** Tells whether something else already refused the field at `path`, or doesn't ask about it, so that its schema and checks don't run. */
   readonly skip?: ((path: FieldsetPath) => boolean) | undefined;
 }
 

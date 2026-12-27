@@ -15,7 +15,7 @@ import type {
   SubmitContext,
 } from "./definition.js";
 import { configOption, type AnyDefine, type CheckFree, type ConfigOption, type OptionError, type OptionsFor, type OptionsOf, type WithoutUI } from "./extension.js";
-import type { TimedMembers } from "./field-timing.js";
+import type { BlurOf, TimedMembers } from "./field-timing.js";
 import { connectSteps, type ConnectSteps } from "./connect-steps.js";
 import type { HeadlessForm } from "./headless.js";
 import type { ContextFor } from "./output-submission.js";
@@ -278,7 +278,7 @@ export interface SubmissionValidatedDefine<Kind extends ValidatedKind, Args, Nes
     Result,
     Args,
     SubmitCall<Args, Defaults>,
-    RowsMember<F, Kind["rows"]> & (Kind["timed"] extends true ? TimedMembers<F> : FieldsetMembers<F, ErrorOf<Nested>>),
+    RowsMember<F, Kind["rows"], BlurOf<Kind["timed"]>> & (Kind["timed"] extends true ? TimedMembers<F> : FieldsetMembers<F, ErrorOf<Nested>>),
     Nested
   >;
 }

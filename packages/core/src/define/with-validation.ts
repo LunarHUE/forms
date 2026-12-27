@@ -8,15 +8,15 @@ import { validateFieldset } from "../validation/fieldset.js";
 import type { RowReconciler, RowsOf } from "../validation/reconcile-rows.js";
 import type { DefinitionInstance } from "./definition.js";
 import type { ConfigOption, ExtendedDefinition, OptionError } from "./extension.js";
-import type { FieldTimingConnection, FieldTimingSource, TimedMembers } from "./field-timing.js";
+import type { FieldTimingConnection, FieldTimingSource, NestedBlur, TimedMembers } from "./field-timing.js";
 import { checkWith } from "./headless.js";
 import type { ValidationHooks } from "./with-engine.js";
 import type { FieldsConfig, FieldsOption } from "./with-fields.js";
 import { checkOutput, type FieldsetError, type OutputConfig } from "./with-output.js";
 import type { FormRows, RowsDefine, RowsDefinition } from "./with-rows.js";
 
-/** What `withRows` adds to a form. `Rows` tells whether that step came before the validation. */
-export type RowsMember<F extends Fieldset, Rows extends boolean> = Rows extends true ? { readonly rows: FormRows<F> } : object;
+/** What `withRows` adds to a form. `Rows` tells whether that step came before the validation. The fields' handles also have `Extra`. */
+export type RowsMember<F extends Fieldset, Rows extends boolean, Extra = unknown> = Rows extends true ? { readonly rows: FormRows<F, Extra> } : object;
 
 /** A definition whose `onSubmit` takes the output of its fields. */
 export interface ValidatedDefinition<Options extends ConfigOption, F extends Fieldset, Props, Result, Rows extends boolean = false>
@@ -45,7 +45,7 @@ export interface ValidatedDefine<Options extends ConfigOption, Rows extends bool
 export interface TimedDefinition<Options extends ConfigOption, F extends Fieldset, Props, Result, Rows extends boolean = false>
   extends ValidatedDefinition<Options, F, Props, Result, Rows> {
   /** Internal, as in `Definition`. */
-  readonly "~mount": (...props: readonly unknown[]) => DefinitionInstance & { readonly form: RowsMember<F, Rows> & TimedMembers<F> };
+  readonly "~mount": (...props: readonly unknown[]) => DefinitionInstance & { readonly form: RowsMember<F, Rows, NestedBlur> & TimedMembers<F> };
 }
 
 /** `ValidatedDefine` for forms with timed checks. */
@@ -228,15 +228,16 @@ export function withValidation<D extends object>(define: D & NeedsFields<D>): Va
 /**
  * `withValidation` that also checks fields on edits and blurs, as the timing
  * says. The form also has `validate`, and the handles of its fields have
- * `handleBlur` and `pending`. It is apart, so that a form checked only on
+ * `handleBlur` and `pending`. Those in fieldsets and rows have `handleBlur`,
+ * which checks only the field that was blurred. It is apart, so that a form checked only on
  * submit doesn't ship what connects the timing.
  *
  * ```ts
  * const defineTimed = pipe(define, withFields, withTimedValidation(fieldTiming()));
  * ```
  *
- * An array is checked as a whole. Edits through its rows count, and the
- * array's own handle has the `handleBlur`. While an adapter has the form
+ * The array's own `handleBlur` checks all of its rows. Edits through its rows
+ * count as edits of the array. While an adapter has the form
  * disconnected, nothing is checked. The first edit after that checks again.
  */
 export function withTimedValidation(

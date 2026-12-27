@@ -6,7 +6,7 @@ import type { StateHandle } from "../internal/field-handle.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { AnyDefinition, DefinitionConfig, InputOf } from "./definition.js";
 import type { ConfigOption, ExtendedDefinition, OptionError, OptionsFor } from "./extension.js";
-import type { TimedMembers } from "./field-timing.js";
+import type { BlurOf, TimedMembers } from "./field-timing.js";
 import type { FieldsConfig, FieldsDefinition, FieldsOption } from "./with-fields.js";
 import type { OutputConfig } from "./with-output.js";
 import type { FormRows, RowsDefinition } from "./with-rows.js";
@@ -138,7 +138,7 @@ export interface UISubmissionCheckedFactory<U, K extends ValidatedKind, Args, Ne
     config: Config<SubmissionValidatedConfig<K["options"], F, Props, Result, Args, Defaults, Nested>, Props, Local>,
   ): ValidatedSubmissionDefinition<
     K["options"] & FieldsOption<F>, FieldsetInput<F>, FieldsetOutput<F>, Props, Result, Args, SubmitCall<Args, Defaults>,
-    RowsMember<F, K["rows"]> & (K["timed"] extends true ? TimedMembers<F> : FieldsetMembers<F, ErrorOf<Nested>>), Nested
+    RowsMember<F, K["rows"], BlurOf<K["timed"]>> & (K["timed"] extends true ? TimedMembers<F> : FieldsetMembers<F, ErrorOf<Nested>>), Nested
   > & Meta<ExtendedUI<U, Local>>;
 }
 

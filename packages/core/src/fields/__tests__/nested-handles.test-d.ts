@@ -1,6 +1,6 @@
 import { expectTypeOf, it } from "vitest";
 import { define } from "../../define/define.js";
-import { fieldTiming } from "../../define/field-timing.js";
+import { fieldTiming, type NestedBlur } from "../../define/field-timing.js";
 import type { HeadlessForm } from "../../define/headless.js";
 import { pipe } from "../../define/pipe.js";
 import { withFields } from "../../define/with-fields.js";
@@ -50,8 +50,8 @@ it("goes through the other steps", () => {
   expectTypeOf(checked.field("address").field("city")).toEqualTypeOf<StateHandle<string>>();
   const timed = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming()))({ fields })).form;
   timed.field("address").handleBlur();
-  expectTypeOf(timed.field("address").field("city")).toEqualTypeOf<StateHandle<string, FieldsetError>>();
-  expectTypeOf(timed.field("address").field("city")).not.toHaveProperty("handleBlur");
+  expectTypeOf(timed.field("address").field("city")).toEqualTypeOf<StateHandle<string, FieldsetError> & NestedBlur>();
+  expectTypeOf(timed.field("address").field("city")).not.toHaveProperty("pending");
   const rejecting = mountDefinition(pipe(define, withFields, withRows, withReject)({ fields })).form;
   expectTypeOf(rejecting.field("address").field("city")).toEqualTypeOf<StateHandle<string>>();
   const schema = mountDefinition(pipe(define, withFields, withValidation, withSchema())({ schema: whole, fields: { address }, defaultValues: { name: "" } })).form;

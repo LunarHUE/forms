@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from "vitest";
 import { define as defineBase } from "../../define/define.js";
-import { fieldTiming } from "../../define/field-timing.js";
+import { fieldTiming, type NestedBlur } from "../../define/field-timing.js";
 import { pipe } from "../../define/pipe.js";
 import { withFields } from "../../define/with-fields.js";
 import { withRows } from "../../define/with-rows.js";
@@ -42,7 +42,7 @@ describe("dependsOn in a definition", () => {
     interface Inner { kind: string; value: string }
     interface Row extends Inner { inner: Inner[] }
     expectTypeOf(form.field("group").get().value).toEqualTypeOf<Readonly<Inner>>();
-    expectTypeOf(form.rows("rows")).toEqualTypeOf<EachRows<typeof limited>>();
+    expectTypeOf(form.rows("rows")).toEqualTypeOf<EachRows<typeof limited, NestedBlur>>();
     expectTypeOf(form.rows("rows").get().items).toEqualTypeOf<readonly Row[]>();
     expectTypeOf<DependencyName<typeof limited>>().toEqualTypeOf<"kind" | "group">();
   });

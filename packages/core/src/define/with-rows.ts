@@ -8,7 +8,7 @@ import type { ConfigOption, ExtendedDefinition } from "./extension.js";
 import type { FieldsConfig, FieldsDefine, FieldsOption } from "./with-fields.js";
 
 /** Returns the rows of the top-level `each` field at `key`, the same object on every call. */
-export type FormRows<F extends Fieldset> = <K extends EachKey<F>>(key: K) => EachRows<F[K]>;
+export type FormRows<F extends Fieldset, Extra = unknown> = <K extends EachKey<F>>(key: K) => EachRows<F[K], Extra>;
 
 /** A definition whose forms have `rows`. */
 export interface RowsDefinition<Options extends ConfigOption, F extends Fieldset, Props, Result>

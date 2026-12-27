@@ -42,6 +42,12 @@ export interface CheckMark {
   readonly older?: CheckMark | undefined;
 }
 
+/** A field in a fieldset or a row that had its first check on its own. The object is its identity, which follows the row. */
+export interface CheckPart {
+  /** Its current path. A row that is gone has the index -1. */
+  readonly path: (this: void) => readonly (string | number)[];
+}
+
 /**
  * The top-level fields that had their first check. Each has a mark of its
  * latest check when that one was asynchronous, which tells a late result
@@ -49,8 +55,10 @@ export interface CheckMark {
  *
  * A mark that is itself a key is a check whose delay a blur wants to end. It
  * is in here so that a `run` that throws takes that back too.
+ *
+ * While a field has a `CheckPart` in here, only its parts had their first check.
  */
-export type FirstChecks = ReadonlyMap<string | CheckMark, CheckMark | undefined>;
+export type FirstChecks = ReadonlyMap<string | CheckMark | CheckPart, CheckMark | undefined>;
 
 /**
  * Whose errors a `setErrors` writes, for what tells manual errors from a rejection's. True for a

@@ -1,7 +1,8 @@
 import type { Field } from "../fields/field.js";
 import type { Fieldset } from "../fields/fieldset.js";
 import { issuePath } from "../fields/schema.js";
-import { hasOwn, isPlainObject, own, sameAt } from "../internal/equality.js";
+import { hasOwn, isPlainObject, own, sameAt, sameEntries } from "../internal/equality.js";
+import type { CheckPart } from "../internal/form-state.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { PlatformAbortSignal } from "../value.js";
 import { type CheckBatch, type FieldsetIssue, type FieldsetPath, type FieldsetResult, validateFieldset } from "./fieldset.js";
@@ -21,6 +22,8 @@ interface Options {
   readonly signalFor?: ((key: string) => PlatformAbortSignal) | undefined;
   readonly waits?: CheckWaits | undefined;
   readonly batch?: CheckBatch | undefined;
+  readonly parts?: readonly CheckPart[] | undefined;
+  readonly skip?: ((path: FieldsetPath) => boolean) | undefined;
 }
 
 type Result = FieldsetResult<unknown>;
@@ -58,8 +61,8 @@ export function validateWhole(schema: StandardSchemaV1, fields: Fieldset, extras
   const names = Object.keys(fields).filter((key) => !isExtra(key));
   /** The entries of the extras, or all the others. */
   const pick = (values: unknown, extra: boolean) => Object.entries(values ?? {}).filter(([key]) => isExtra(key) === extra);
-  /** By field, what its own checks last found, and in which values. */
-  const known = new Map<string, { readonly input: object; readonly refused: string; readonly issues: readonly FieldsetIssue[] }>();
+  /** By field, what its own checks last found, in which values and for which of its parts. */
+  const known = new Map<string, { readonly input: object; readonly parts: readonly CheckPart[]; readonly refused: string; readonly issues: readonly FieldsetIssue[] }>();
 
   /** Group rejected paths by top-level field. An absent map means the schema threw. */
   const refusedBy = (issues: readonly FieldsetIssue[]): Refused => {
@@ -87,17 +90,17 @@ export function validateWhole(schema: StandardSchemaV1, fields: Fieldset, extras
     !refused && !isExtra(key) ? "all" : [...(refused?.get(key) ?? [])].join("\n");
 
   /** Tells whether nothing that the checks of the field read has changed since they last settled. */
-  const isKnown = (key: string, input: object, refused: Refused): boolean => {
+  const isKnown = (key: string, input: object, refused: Refused, parts: readonly CheckPart[]): boolean => {
     const last = known.get(key);
-    if (last?.refused !== refusedIn(key, refused)) return false;
+    if (last?.refused !== refusedIn(key, refused) || !sameEntries(last.parts, parts)) return false;
     const reads = Object.keys(own(own(fields, key) ?? {}, "~dependsOn") ?? {});
     return [key, ...reads].every((name) => sameAt(last.input, input, name));
   };
 
   const checkOwn = (checked: Fieldset, input: object, options: Options, refused: Refused): Result | Promise<Result> => {
-    const { keys = Object.keys(checked), waits } = options;
+    const { keys = Object.keys(checked), waits, parts = [] } = options;
     // Only an edit has `waits`. Anything else is there to run the checks.
-    if (waits && keys.every((key) => isKnown(key, input, refused))) {
+    if (waits && keys.every((key) => isKnown(key, input, refused, parts))) {
       const issues = keys.flatMap((key) => known.get(key)?.issues ?? []);
       return issues.length > 0 ? { status: "invalid", issues } : { status: "valid", output: {} };
     }
@@ -114,12 +117,13 @@ export function validateWhole(schema: StandardSchemaV1, fields: Fieldset, extras
         for (const key of keys) {
           // An aborted check says nothing, and neither does a delay that the abort ended.
           if (signals.get(key)?.aborted) continue;
-          known.set(key, { input, refused: refusedIn(key, refused), issues: issues.filter(({ path }) => path[0] === key) });
+          known.set(key, { input, parts, refused: refusedIn(key, refused), issues: issues.filter(({ path }) => path[0] === key) });
         }
       }
       return result;
     };
-    const skip = (path: FieldsetPath) => !isExtra(String(path[0])) && (!refused || refused.get(String(path[0]))?.has(idOf(path)) === true);
+    const isRefused = (path: FieldsetPath) => !isExtra(String(path[0])) && (!refused || refused.get(String(path[0]))?.has(idOf(path)) === true);
+    const skip = (path: FieldsetPath) => options.skip?.(path) === true || isRefused(path);
     // `withSchema` checked the types of the fields against each other.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const result = validateFieldset(checked, input as never, { ...options, signalFor, skip } as never) as Result | Promise<Result>;

@@ -9,7 +9,7 @@ import { validateWith } from "../../validation/dependencies.js";
 import type { CheckSiblings, FieldsetFailure, FieldsetResult } from "../../validation/fieldset.js";
 import { validateAsync } from "../../validation/validate-async.js";
 import { define as publicDefine } from "../define.js";
-import { fieldTiming } from "../field-timing.js";
+import { fieldTiming, type NestedBlur } from "../field-timing.js";
 import { pipe } from "../pipe.js";
 import { withFields } from "../with-fields.js";
 import { withRows } from "../with-rows.js";
@@ -35,7 +35,7 @@ describe("nested checks in a timed form with rows", () => {
   it("keep the values, rows and scoped output typed", () => {
     const definition = define({ fields: { rows, range, count } });
     const { form } = mountDefinition(definition);
-    expectTypeOf(form.rows("rows")).toEqualTypeOf<EachRows<typeof rows>>();
+    expectTypeOf(form.rows("rows")).toEqualTypeOf<EachRows<typeof rows, NestedBlur>>();
     expectTypeOf(form.rows("rows").get().items).toEqualTypeOf<readonly Row[]>();
     expectTypeOf(form.validate(["rows", "range"])).toEqualTypeOf<Validated<{ rows: Row[]; range: { min: number; max: number } }>>();
     // A group's handle merges, so this keeps "min".

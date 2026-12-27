@@ -1,6 +1,6 @@
 import type { FormResetOptions, WriteOptions } from "../handle.js";
 import { hasOwn } from "../internal/equality.js";
-import type { CheckMark, FormKey, FormState } from "../internal/form-state.js";
+import type { CheckMark, CheckPart, FirstChecks, FormKey, FormState } from "../internal/form-state.js";
 import type { ValidateTiming } from "../validator.js";
 import type { EditSelector } from "./dependencies.js";
 
@@ -28,11 +28,15 @@ export interface TimedWrites<V> {
 export type TimedForm<V> = Pick<FormState<V>, "get" | "run" | "update" | "setValue" | "setTouched" | "reset" | "aside">;
 
 /** Records the first check of `keys`, each with the mark of its latest check. Copies, so that a rollback has the old record. */
-export function markChecked({ aside }: Pick<TimedForm<never>, "aside">, keys: readonly (string | CheckMark)[], mark?: CheckMark): void {
+export function markChecked({ aside }: Pick<TimedForm<never>, "aside">, keys: readonly (string | CheckMark | CheckPart)[], mark?: CheckMark): void {
   const next = new Map(aside.current);
   for (const key of keys) next.set(key, mark);
   aside.current = next;
 }
+
+/** The parts of the field at `key` that had their first check. None once the whole field had it. */
+export const partsOf = (checks: FirstChecks | undefined, key: string): readonly CheckPart[] =>
+  [...(checks?.keys() ?? [])].filter((entry): entry is CheckPart => typeof entry === "object" && "path" in entry && entry.path()[0] === key);
 
 /** Times the writes. `check` is called inside their commit, for fields that had their first check. `edited` tells an edit from a blur. */
 export function createTimedWrites<V, Key extends string>(

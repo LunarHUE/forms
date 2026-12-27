@@ -13,7 +13,7 @@ import { formLevel, validateWhole } from "../validation/whole-schema.js";
 import type { IsUnion, LeafValue } from "../value.js";
 import type { DefinitionConfig, DefinitionInstance } from "./definition.js";
 import { type CheckFree, type ConfigOption, type ExtendedDefinition, type OptionError, type OptionsFor, refuseTaken } from "./extension.js";
-import type { TimedMembers } from "./field-timing.js";
+import type { BlurOf, TimedMembers } from "./field-timing.js";
 import type { DeclaredGroups, FieldsDefaults, FieldsOption } from "./with-fields.js";
 import type { RowsMember, ValidatedKind, WholeChecks } from "./with-validation.js";
 
@@ -214,7 +214,7 @@ export interface WholeTimedMembers<F extends Fieldset, Output> extends Pick<Time
 }
 
 /** What `withSchema` and the steps before it change on the mounted form. */
-export type SchemaFormMembers<Kind extends ValidatedKind, S extends Whole, F extends Fieldset, Output, E = FormError> = RowsMember<F, Kind["rows"]> &
+export type SchemaFormMembers<Kind extends ValidatedKind, S extends Whole, F extends Fieldset, Output, E = FormError> = RowsMember<F, Kind["rows"], BlurOf<Kind["timed"]>> &
   (Kind["timed"] extends true
     ? S extends StandardSchemaV1
       ? WholeTimedMembers<F, Output>

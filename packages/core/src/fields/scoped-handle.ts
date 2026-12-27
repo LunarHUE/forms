@@ -2,7 +2,7 @@ import type { FormError, Many } from "../errors.js";
 import type { WriteOptions } from "../handle.js";
 import { equalValues, own, sameAt, sameEntries } from "../internal/equality.js";
 import type { StateHandle } from "../internal/field-handle.js";
-import { type Cell, cellsOf, type ErrorWriter, type FormStateSnapshot, listAt, sameState } from "../internal/form-state.js";
+import { type Cell, cellsOf, type CheckPart, type ErrorWriter, type FormStateSnapshot, listAt, sameState } from "../internal/form-state.js";
 import type { TransactionState } from "../internal/transaction.js";
 import { errorList } from "../internal/write.js";
 import type { Field } from "./field.js";
@@ -22,6 +22,8 @@ export interface RootField {
   readonly setValue: (this: void, value: unknown, options?: WriteOptions & { readonly replace?: boolean }) => void;
   readonly setTouched: (this: void, touched: boolean, cells: readonly Cell[]) => void;
   readonly setErrors: (this: void, errors: readonly FormError[], writer?: ErrorWriter) => void;
+  /** Only with timed checks. Gives a field inside it that lost focus its first check. */
+  readonly "~blur"?: (this: void, part: CheckPart) => void;
 }
 
 export type FormAround = Pick<TransactionState<Snapshot>, "get" | "run" | "subscribe">;
@@ -92,6 +94,13 @@ export function scopedHandle(key: string, node: unknown, scope: FieldScope, form
     return draft;
   };
 
+  const setTouched = (touched = true) => {
+    const cells = cellsOf(form.get());
+    // The array or fieldset around it keeps its own flag.
+    if (cell() && cells.includes(cell) !== touched) root.setTouched(root.get().touched, touched ? [...cells, cell] : cells.filter((other) => other !== cell));
+  };
+  const blur = root["~blur"];
+
   const handle = {
     key,
     get,
@@ -113,11 +122,16 @@ export function scopedHandle(key: string, node: unknown, scope: FieldScope, form
     setValue(value: unknown, options?: WriteOptions & { readonly replace?: boolean }) {
       set((previous) => scope.next(previous, value, options), options, []);
     },
-    setTouched(touched = true) {
-      const cells = cellsOf(form.get());
-      // The array or fieldset around it keeps its own flag.
-      if (cell() && cells.includes(cell) !== touched) root.setTouched(root.get().touched, touched ? [...cells, cell] : cells.filter((other) => other !== cell));
-    },
+    setTouched,
+    ...(blur && {
+      handleBlur() {
+        form.run(() => {
+          setTouched();
+          // The scope is one object for each field, and follows its row.
+          if (cell()) blur(scope);
+        });
+      },
+    }),
     setErrors(errors: Many<FormError>) {
       if (cell()) root.setErrors([...userErrorsAt(form.get(), root.key).filter((error) => !holds(error)), ...errorList(errors).map((error) => scope.tag(error, scope.path()))], holds);
     },
