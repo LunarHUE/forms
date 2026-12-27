@@ -1,6 +1,14 @@
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { DefaultField, Field, FieldInput, FieldOutput } from "./field.js";
 
+/** A schema can be a function. */
+export const isSchema = (value: unknown): value is StandardSchemaV1 =>
+  ((typeof value === "object" && value !== null) || typeof value === "function") && "~standard" in value;
+
+/** The issue's own path as plain keys. */
+export const issuePath = ({ path = [] }: StandardSchemaV1.Issue): readonly PropertyKey[] =>
+  path.map((segment) => (typeof segment === "object" ? segment.key : segment));
+
 /** A field that a Standard Schema validates. It is edited as the schema's input and submits its output. */
 export interface SchemaField<S extends StandardSchemaV1 = StandardSchemaV1>
   extends Field<StandardSchemaV1.InferInput<S>, StandardSchemaV1.InferOutput<S>> {

@@ -57,8 +57,12 @@ export interface TimedDefine<Options extends ConfigOption, Rows extends boolean 
 }
 
 // `D` isn't limited to functions, since TypeScript would then infer its call signature alone, without its other types.
-/** `unknown` when `D` takes `fields`. */
-export type NeedsFields<D> = "~others" extends keyof D ? unknown : OptionError<"Add withFields before this step.">;
+/** `unknown` when `D` takes `fields` and has no validation yet. */
+export type NeedsFields<D> = "~others" extends keyof D
+  ? unknown
+  : "~validated" extends keyof D
+    ? OptionError<"The form already has validation. Use one of withValidation and withTimedValidation.">
+    : OptionError<"Add withFields before this step.">;
 
 /** The custom options of `D`, without `fields`. */
 export type OthersOf<D> = D extends { readonly "~others"?: infer Options } ? Extract<Options, ConfigOption> : ConfigOption;
@@ -68,10 +72,16 @@ export type HasRows<D> = "~rows" extends keyof D ? true : false;
 
 /** What `withSchema` puts in a config, when the schema is for the whole form. */
 export interface WholeChecks {
-  readonly "~checks"?: { readonly fields: Fieldset; readonly validate: typeof validateFieldset };
+  readonly "~checks"?: {
+    readonly fields: Fieldset;
+    readonly validate: typeof validateFieldset;
+    /** Changes the form once it has the members of its timing. */
+    readonly finish?: (form: HeadlessMembers) => object;
+  };
 }
 
 type Values = Record<string, unknown>;
+type HeadlessMembers = Parameters<NonNullable<ValidationHooks<Values>["~validation"]["finish"]>>[0];
 type RowsOf = (this: void, key: string) => TrackedRows | undefined;
 
 /** What a mounted form connects to its checks. */
@@ -124,7 +134,7 @@ function findPlace(rows: TrackedRows, array: () => Pick<NonNullable<ReturnType<P
 }
 
 /** Checks the fields on every submit and when `timing` says, and keeps the issues on their rows between checks. */
-function validation({ fields, validate }: NonNullable<WholeChecks["~checks"]>, timing: FieldTimingSource | undefined): ValidationHooks<Values>["~validation"] {
+function validation({ fields, validate, finish = (form) => form }: NonNullable<WholeChecks["~checks"]>, timing: FieldTimingSource | undefined): ValidationHooks<Values>["~validation"] {
   let rowsOf: RowsOf | undefined;
   const setRows = (rows: RowsOf | undefined) => { rowsOf = rows; };
   /** Runs each commit of a timed form. An adapter sets it through `~batch`. */
@@ -182,7 +192,7 @@ function validation({ fields, validate }: NonNullable<WholeChecks["~checks"]>, t
       checkOutput(form as Pick<FormState<FieldsetInput<Fieldset>>, "get" | "run" | "update">, fields, context as never, timed?.startSubmit, placeOnRow, validate),
     ),
     // The instance disposes the plain form itself, and `connectTiming` the timing.
-    ...(timed && { finish: (form) => timed.extend({ form, dispose() {} }).form }),
+    finish: (form) => finish(timed ? timed.extend({ form, dispose() {} }).form : form),
   };
 }
 

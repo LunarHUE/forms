@@ -1,4 +1,5 @@
 import type { Fieldset } from "../fields/fieldset.js";
+import { issuePath } from "../fields/schema.js";
 import { hasOwn, isPlainObject, own, sameAt } from "../internal/equality.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { PlatformAbortSignal } from "../value.js";
@@ -33,7 +34,8 @@ const threw = (cause: unknown): Answer => ({ cause });
  * The schema runs once for each submit, `validate`, blur and edit, however many
  * fields that checks again. After an edit it may change the issues of every
  * field, so the timing asks for all that had their first check. The checks of a
- * field whose value and dependencies are the same don't run again for that.
+ * field whose value and dependencies are the same don't run again for that,
+ * unless they were aborted before they had an answer.
  *
  * An issue that isn't in one of the schema's fields goes to `formLevel`, which
  * is then the first segment of its path.
@@ -60,16 +62,27 @@ export function validateWhole(schema: StandardSchemaV1, fields: Fieldset, extras
       const issues = keys.flatMap((key) => known.get(key)?.issues ?? []);
       return issues.length > 0 ? { status: "invalid", issues } : { status: "valid", output: {} };
     }
+    const signals = new Map<string, PlatformAbortSignal>();
+    const { signalFor: make } = options;
+    const signalFor = make && ((key: string) => {
+      const signal = make(key);
+      signals.set(key, signal);
+      return signal;
+    });
     const keep = (result: Result): Result => {
       if (result.status === "valid" || result.status === "invalid") {
         const issues = "issues" in result ? result.issues : [];
-        for (const key of keys) known.set(key, { input, issues: issues.filter(({ path }) => path[0] === key) });
+        for (const key of keys) {
+          // An aborted check says nothing, and neither does a delay that the abort ended.
+          if (signals.get(key)?.aborted) continue;
+          known.set(key, { input, issues: issues.filter(({ path }) => path[0] === key) });
+        }
       }
       return result;
     };
     // `withSchema` checked the types of the fields against each other.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    const result = validateFieldset(checked, input as never, options as never) as Result | Promise<Result>;
+    const result = validateFieldset(checked, input as never, { ...options, signalFor } as never) as Result | Promise<Result>;
     return result instanceof Promise ? result.then(keep) : keep(result);
   };
 
@@ -92,7 +105,7 @@ export function validateWhole(schema: StandardSchemaV1, fields: Fieldset, extras
   };
 
   const placed = (issue: StandardSchemaV1.Issue): FieldsetIssue => {
-    const path = (issue.path ?? []).map((segment) => (typeof segment === "object" ? segment.key : segment));
+    const path = issuePath(issue);
     const first = String(path[0]);
     // The timings and forms compare the first segment with a field's name.
     return { source: "schema", issue, reads: names, path: path.length > 0 && names.includes(first) ? [first, ...path.slice(1)] : [formLevel, ...path] };

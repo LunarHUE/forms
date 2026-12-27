@@ -20,7 +20,7 @@ export type DependencyName<F> = F extends { readonly "~dependsOn": infer Names }
  * The keys of `Reads` that `Values` lacks or has with a type the check can't
  * take. A snapshot is deeply readonly, so both sides are compared that way.
  */
-type Unreadable<Reads, Values> = {
+export type Unreadable<Reads, Values> = {
   [K in keyof Reads & string]: DeepReadonly<Values> extends DeepReadonly<Pick<Reads, K>> ? never : K;
 }[keyof Reads & string];
 

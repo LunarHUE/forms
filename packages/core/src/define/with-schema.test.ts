@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
 import { schemaField } from "../fields/schema.js";
@@ -16,6 +16,9 @@ import { withFields } from "./with-fields.js";
 import { withRows } from "./with-rows.js";
 import { withSchema } from "./with-schema.js";
 import { withTimedValidation, withValidation } from "./with-validation.js";
+
+// Core has no DOM or node types.
+declare function setTimeout(run: () => void, ms: number): unknown;
 
 type Check<Output> = (value: never) => StandardSchemaV1.Result<Output> | Promise<StandardSchemaV1.Result<Output>>;
 
@@ -198,9 +201,19 @@ describe("a schema for the form", () => {
     expect(given.resolve().defaultValues).toStrictEqual({ a: undefined, b: undefined, at: { c: "given", d: [] } });
   });
 
+  it("uses a scalar default for the extra field and the supplied object for the form", () => {
+    const known = withSchema({ defaultOf: (_schema: StandardSchemaV1) => ({ value: "extra" }) });
+    const definition = pipe(define, withFields, withValidation, known)({
+      schema: account(),
+      defaultValues: ada,
+      extraFields: { note: text() },
+    });
+    expect(definition.resolve().defaultValues).toStrictEqual({ ...ada, note: "extra" });
+  });
+
   it("throws where the types would have refused", async () => {
     const schema = account();
-    const none = pipe(define, withFields, withValidation, withSchema({ defaultOf: (_schema: StandardSchemaV1) => undefined }));
+    const none = pipe(define, withFields, withValidation, withSchema({ defaultOf: (_schema: StandardSchemaV1): { value: unknown } | undefined => undefined }));
     expect(() => none({ schema }).resolve()).toThrow("no default");
     expect(none({ schema, defaultValues: ada }).resolve().defaultValues).toStrictEqual(ada);
     expect(resolveLoose({ schema, fields: { name: field("", text()) }, defaultValues: empty })).toThrow('output of "fields.name"');
@@ -212,6 +225,28 @@ describe("a schema for the form", () => {
     const list = schemaOf<{ a: string }, string[]>(() => ({ value: [] }));
     expect(await submitLoose({ schema: list, extraFields: { b: field("") }, defaultValues: { a: "" } })).toMatchObject({ status: "failed" });
     expect(await submitLoose({ schema: list, defaultValues: { a: "" }, onSubmit: (values: unknown) => values })).toMatchObject({ result: [] });
+  });
+
+  it.each([
+    ["nothing", undefined],
+    ["only some keys", { value: { password: "" } }],
+  ])("throws for the handle of a field without a default when defaultOf reads %s", (_name, read) => {
+    const known = withSchema({ defaultOf: (_schema: StandardSchemaV1): { value: unknown } | undefined => read });
+    const config = { schema: account(), extraFields: { note: field("") } };
+    const defaultValues = { again: "", ...read?.value };
+    for (const form of [
+      mount(pipe(define, withFields, withValidation, known)({ ...config, defaultValues })),
+      mount(pipe(define, withFields, withRows, withTimedValidation(fieldTiming()), known)({ ...config, defaultValues })),
+    ]) {
+      expect(() => form.field("name")).toThrow('The form has no field "name". Give it a default');
+      expect([form.field("again").get().value, form.field("note").get().value, form.field("").get().value]).toEqual(["", "", undefined]);
+      expect(form.field("again")).toBe(form.field("again"));
+    }
+    // An override without a default is known to be missing.
+    expect(() => pipe(define, withFields, withValidation, known)({ ...config, fields: { name: field(required) }, defaultValues }).resolve()).toThrow('"name" has no default.');
+    // With all of them it doesn't matter what `defaultOf` reads.
+    const complete = mount(pipe(define, withFields, withValidation, known)({ ...config, defaultValues: ada }));
+    expect(complete.field("name").get().value).toBe("Ada");
   });
 
   it("settles as failed when the schema throws or rejects, and cancels on a reset", async () => {
@@ -246,6 +281,8 @@ describe("a schema for the form", () => {
     expect(messages(form.field("again"))).toEqual([]);
   });
 });
+
+const quiet = () => undefined;
 
 describe("a schema for a form with timed checks", () => {
   it("parses once per edit, whichever fields that checks again", async () => {
@@ -311,6 +348,91 @@ describe("a schema for a form with timed checks", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("with an unrelated edit before a check has its answer", () => {
+    const asked: string[] = [];
+    /** `reply` decides what the check does once it is aborted. */
+    const make = (reply: () => undefined, ms: number) => {
+      const free = validateAsync(async (name: string, { signal }) => {
+        asked.push(name);
+        await new Promise<void>((resolve) => { setTimeout(resolve, ms); });
+        if (signal?.aborted) return reply();
+        return name === "taken" ? { message: "Taken" } : undefined;
+      });
+      return mount(defineTimed({
+        schema: account(),
+        fields: { name: field("", free, debounceAsync(300)) },
+        extraFields: { note: field(""), code: field("", free, debounceAsync(300)) },
+        defaultValues: { password: "", again: "" },
+      }));
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      asked.length = 0;
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it.each([
+      ["during the delay", 50, 0, quiet],
+      ["while the check runs", 350, 200, quiet],
+      ["while a check that throws once aborted runs", 350, 200, () => { throw new Error("aborted"); }],
+    ])("asks again after two of them %s", async (_name, wait, ms, reply) => {
+      const form = make(reply, ms);
+      form.field("name").setValue("taken");
+      for (const value of ["1", "2", "3"]) {
+        // The aborted check settles between the edits.
+        await vi.advanceTimersByTimeAsync(wait);
+        form.field("password").setValue(value);
+        expect(form.field("name").pending.get()).toBe(true);
+      }
+      await vi.advanceTimersByTimeAsync(600);
+      expect([messages(form.field("name")), form.field("name").pending.get(), asked[asked.length - 1]]).toEqual([["Taken"], false, "taken"]);
+      const before = asked.length;
+      form.field("password").setValue("4");
+      expect([messages(form.field("name")), asked.length]).toEqual([["Taken"], before]);
+    });
+
+    it("keeps the answer of the field whose check wasn't aborted", async () => {
+      const form = make(quiet, 100);
+      const all = form.validate(["name", "code"]);
+      // Only the check of `name` is aborted.
+      form.field("name").setValue("taken");
+      await vi.advanceTimersByTimeAsync(400);
+      expect(await all).toEqual({ status: "cancelled" });
+      form.field("password").setValue("1");
+      form.field("password").setValue("2");
+      expect([messages(form.field("name")), asked]).toEqual([["Taken"], ["", "", "taken"]]);
+    });
+
+    it("checks at once when it is blurred, and after a cancelled validate", async () => {
+      const form = make(quiet, 0);
+      form.field("name").setValue("taken");
+      for (const value of ["1", "2"]) {
+        await vi.advanceTimersByTimeAsync(50);
+        form.field("password").setValue(value);
+      }
+      form.field("name").handleBlur();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(messages(form.field("name"))).toEqual(["Taken"]);
+      const cancelled = form.validate(["name"]);
+      form.field("password").setValue("3");
+      await vi.advanceTimersByTimeAsync(400);
+      expect([await cancelled, messages(form.field("name"))]).toEqual([{ status: "cancelled" }, ["Taken"]]);
+    });
+
+    it("still refuses the value in a submit", async () => {
+      const form = make(quiet, 0);
+      form.field("name").setValue("taken");
+      for (const value of ["1", "1x"]) {
+        await vi.advanceTimersByTimeAsync(50);
+        form.field("password").setValue(value);
+      }
+      const submitted = form.submit();
+      await vi.advanceTimersByTimeAsync(400);
+      expect([(await submitted).status, messages(form.field("name"))]).toEqual(["invalid", ["Taken"]]);
+    });
   });
 
   it("lets only the latest answer of an asynchronous schema write", async () => {
