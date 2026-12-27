@@ -2,8 +2,8 @@ import { expect, it, vi } from "vitest";
 import { define, withFeature, withHistory } from "../index.js";
 
 it("creates each feature once per form and restarts its resources on reconnect", () => {
-  const stop = vi.fn();
-  const start = vi.fn(() => stop);
+  const stop = vi.fn<() => void>();
+  const start = vi.fn<() => () => void>(() => stop);
   const note = define({ defaultValues: { title: "Draft" } });
   const clearable = withFeature(withHistory()(note), "clear", (form, onConnect) => {
     onConnect(start);
