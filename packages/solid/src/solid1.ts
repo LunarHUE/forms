@@ -36,6 +36,9 @@ export const isHydrating = (): boolean => sharedConfig.context != null;
 
 export const merge = mergeProps;
 
+/** Runs `fn` after the first render, before the effects made after this call. Never on the server. */
+export { onMount as onMounted } from "solid-js";
+
 /** `props` without `keys`, keeping the rest reactive. */
 export const omit = <T extends object, K extends keyof T>(props: T, ...keys: K[]): { [P in keyof T as Exclude<P, K>]: T[P] } =>
   splitProps(props, keys)[1];

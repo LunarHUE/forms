@@ -9,7 +9,7 @@ import type { Context, Owner } from "solid-js";
 
 export { isServer } from "@solidjs/web";
 export { createMemo, createSignal, isHydrating, merge, omit } from "solid-js";
-import { isDisposed } from "solid-js";
+import { createEffect, isDisposed } from "solid-js";
 
 /** Returns a check that is true once `owner` is disposed. */
 export const disposal = (owner: Owner): (() => boolean) => () => isDisposed(owner);
@@ -31,3 +31,11 @@ export const batch = <T>(fn: () => T): T => fn();
  * its ref, in the same pass, so it runs `fn` at once.
  */
 export const afterProps = (fn: () => void): void => fn();
+
+/**
+ * Runs `fn` after the first render, before the effects made after this call. Never on the server, but it takes
+ * a hydration id there too. Not `onSettled`, which runs after every effect.
+ */
+export const onMounted = (fn: () => void): void => {
+  createEffect(() => {}, fn);
+};

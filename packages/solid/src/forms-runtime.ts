@@ -1,5 +1,5 @@
 import { attach, createFormsCore, type DefinedForm, type FormsConfig, type HeadlessForm, type Part, type Plugins } from "@lunarhue/forms-core";
-import { batch, createSignal } from "#solid";
+import { batch, createSignal, onMounted } from "#solid";
 import { createUniqueId, onCleanup } from "solid-js";
 import { madeBy, madeFrom, useAnyForm, type RuntimeForm } from "./context.js";
 import type { RuntimeFocus } from "./focus.js";
@@ -53,6 +53,22 @@ export function createFormRuntime(definition: object, ...args: unknown[]): Runti
   if (!instance) return makers.get(definition)?.(args);
   onCleanup(instance.dispose);
   instance["~batch"]?.(batch);
+  // Only then, since a form without features has nothing to start, and in Solid 2 the effect takes a hydration id.
+  if ("~features" in definition) {
+    onMounted(() => {
+      try {
+        instance.connect();
+      } catch (error) {
+        // Solid 2 keeps a failed owner until its error boundary goes, and what had started would run until then.
+        try {
+          instance.dispose();
+        } catch {
+          // The start's error is why there is nothing to show, so report that one.
+        }
+        throw error;
+      }
+    });
+  }
   // `define` mounts a headless form.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   return adaptHeadless(instance.form as HeadlessForm<unknown, unknown>);
