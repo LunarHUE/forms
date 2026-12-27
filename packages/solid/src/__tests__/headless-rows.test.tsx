@@ -146,10 +146,11 @@ describe("rows", () => {
       form = made;
       const state = createFieldState(made.field("members"));
       const rows = made.rows("members");
+      const order = createRows(rows);
       createEffect(
         () => {
           const { value, errors }: { readonly value: readonly { readonly id: number }[]; readonly errors: readonly FieldsetError[] } = state();
-          return `${value.map(({ id }) => id).join("")} ${rows.get().rows.map(({ id }) => id).join("")} ${errors.map(({ path }) => path?.join(".")).join()}`;
+          return `${value.map(({ id }) => id).join("")} ${order().map(({ id }) => id).join("")} ${errors.map(({ path }) => path?.join(".")).join()}`;
         },
         (text) => void seen.push(text),
       );

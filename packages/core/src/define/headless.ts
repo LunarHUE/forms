@@ -356,8 +356,9 @@ export function mountForm<V extends object, Output, Props, Result>(
 export function mountHeadless<V extends object, Output, Props, Result, Form extends object>(
   { definition, engine, check, wrapState, connect, cleanups, finish }: MountHeadlessOptions<V, Output, Props, Result, Form>,
   ...props: ResolveArgs<Props>
-): { readonly form: Form; dispose(this: void): void } {
+): { readonly form: Form; dispose(this: void): void; readonly "~batch": (batch: <T>(fn: () => T) => T) => void } {
   type Status = SubmitStatus<Awaited<Result>, unknown>;
+  let batch: ((notify: () => void) => void) | undefined;
   const { form, dispose } = mountInstance(
     {
       // `mountInstance` adds `intent` and `reject` to the handler's context when the hooks have `place`.
@@ -365,7 +366,7 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
       definition: definition as FormSource<V, Output, Props, Result>["definition"],
       engine,
       createStore: (resolved: ResolvedDefinition<V, Output, Props, Result> & Partial<Wired<V>>) => {
-        const created = createFormState(resolved.defaultValues, equalValues);
+        const created = createFormState(resolved.defaultValues, equalValues, (notify) => (batch ? batch(notify) : notify()));
         const wrapped = wrapState?.(created) ?? created;
         const status = createTransactionState<Status>(idle);
         const publish = (next: Status) => { status.set(next.status === "cancelled" ? idle : next); };
@@ -459,5 +460,5 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
     },
     ...props,
   );
-  return { form, dispose };
+  return { form, dispose, "~batch": (given) => { batch = given; } };
 }

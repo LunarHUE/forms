@@ -170,8 +170,9 @@ function settle(next: Loose, old: Loose, cells = cellsOf(next)): Loose {
 export function createFormState<V extends object, E = FormError>(
   initial: V,
   equals: (value: unknown, baseline: unknown) => boolean,
+  batch?: (notify: () => void) => void,
 ): FormState<V, E> {
-  const state = createTransactionState<Loose, FirstChecks>(pristine(initial));
+  const state = createTransactionState<Loose, FirstChecks>(pristine(initial), batch);
 
   const update = (change: Partial<Loose>, cells = cellsOf(state.get())) => {
     const old = state.get();

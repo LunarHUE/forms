@@ -309,9 +309,23 @@ describe("the batch of an adapter", () => {
     expect(outside).toEqual([]);
   });
 
-  it("is only there with a timing", () => {
-    const definition = withValidation(withRows(withFields(define)))({ fields: { title: field("") } });
-    expect(definition["~mount"]()).not.toHaveProperty("~batch");
+  it("also groups notifications without a timing", () => {
+    const definition = withValidation(withRows(withFields(define)))({ fields: { items: each({ title: field("") }) } });
+    const instance = definition["~mount"]();
+    const seen: boolean[] = [];
+    let batching = false;
+    instance["~batch"]?.((fn) => {
+      batching = true;
+      try {
+        return fn();
+      } finally {
+        batching = false;
+      }
+    });
+    const items = instance.form.rows("items");
+    items.subscribe(() => { seen.push(batching); });
+    items.insert(0, { title: "New" });
+    expect(seen).toEqual([true]);
   });
 });
 

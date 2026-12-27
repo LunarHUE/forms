@@ -74,7 +74,7 @@ export interface DefinitionInstance {
   dispose(this: void): void;
   /**
    * Internal: runs each later commit in `batch`, for an adapter whose effects would otherwise run between
-   * the listeners of one commit. Only a form with timed checks has it, since its edits write several fields.
+   * the listeners of one commit, for example between the array value and its row order.
    */
   readonly "~batch"?: (batch: <T>(fn: () => T) => T) => void;
 }

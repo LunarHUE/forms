@@ -51,7 +51,7 @@ export interface TransactionState<S, A = undefined> {
 }
 
 /** Makes an independent transactional state. States are compared with `Object.is`. */
-export function createTransactionState<S, A = undefined>(initial: S): TransactionState<S, A> {
+export function createTransactionState<S, A = undefined>(initial: S, batch?: (notify: () => void) => void): TransactionState<S, A> {
   let state = initial;
   let committed = initial;
   let depth = 0;
@@ -59,9 +59,7 @@ export function createTransactionState<S, A = undefined>(initial: S): Transactio
   const hooks = new Set<(next: S, current: S) => void>();
   const aside: TransactionState<S, A>["aside"] = {};
 
-  const commit = () => {
-    if (depth > 0 || Object.is(state, committed)) return;
-    committed = state;
+  const notify = () => {
     const errors: unknown[] = [];
     // A Set skips entries deleted during the loop. One added during the loop
     // starts from the committed state, so the check below skips it.
@@ -77,6 +75,13 @@ export function createTransactionState<S, A = undefined>(initial: S): Transactio
       }
     }
     if (errors.length > 0) throw errors[0];
+  };
+
+  const commit = () => {
+    if (depth > 0 || Object.is(state, committed)) return;
+    committed = state;
+    if (batch) batch(notify);
+    else notify();
   };
 
   return {
