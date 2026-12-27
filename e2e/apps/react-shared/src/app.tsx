@@ -4,6 +4,7 @@ import { ArraysPage } from "./pages/arrays.js";
 import { AsyncPage } from "./pages/async.js";
 import { BasicPage } from "./pages/basic.js";
 import { BindPage } from "./pages/bind.js";
+import { ButtonsPage } from "./pages/buttons.js";
 import { DirtyPage } from "./pages/dirty.js";
 import { HistoryPage } from "./pages/history.js";
 import { InspectPage } from "./pages/inspect.js";
@@ -30,6 +31,7 @@ const pages: Pages<ComponentType> = {
   inspect: InspectPage,
   standalone: StandalonePage,
   rows: RowsPage,
+  buttons: ButtonsPage,
 };
 
 interface AppProps {

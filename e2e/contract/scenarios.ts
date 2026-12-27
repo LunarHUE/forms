@@ -2,6 +2,7 @@ import { arraysScenario } from "./scenarios/arrays.js";
 import { asyncScenario } from "./scenarios/async.js";
 import { basicScenario } from "./scenarios/basic.js";
 import { bindScenario } from "./scenarios/bind.js";
+import { buttonsScenario } from "./scenarios/buttons.js";
 import { dirtyScenario } from "./scenarios/dirty.js";
 import { historyScenario } from "./scenarios/history.js";
 import { inspectScenario } from "./scenarios/inspect.js";
@@ -29,6 +30,7 @@ export const scenarios = [
   inspectScenario,
   standaloneScenario,
   rowsScenario,
+  buttonsScenario,
 ] as const;
 
 export type ScenarioId = (typeof scenarios)[number]["id"];

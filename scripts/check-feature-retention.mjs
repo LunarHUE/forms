@@ -400,8 +400,8 @@ for (const [root, factory] of [["core", "createFormsCore"], ["react", "createFor
 
 /** @type {Record<string, [string, string[]][]>} */
 const fieldHelpers = {
-  react: [["useFieldState", ["field-state"]], ["useFieldPending", ["field-pending"]], ["useTextRef", ["text-ref"]], ["useRows", ["rows"]]],
-  solid: [["createFieldState", ["field-state", "reader"]], ["createFieldPending", ["field-pending", "reader"]], ["createTextRef", ["text-ref"]], ["createRows", ["items", "reader", "rows"]]],
+  react: [["useFieldState", ["field-state"]], ["useFieldPending", ["field-pending"]], ["useTextRef", ["text-ref"]], ["useRows", ["rows"]], ["useWebSubmit", ["core/submission/web", "web-submit"]]],
+  solid: [["createFieldState", ["field-state", "reader"]], ["createFieldPending", ["field-pending", "reader"]], ["createTextRef", ["text-ref"]], ["createRows", ["items", "reader", "rows"]], ["createWebSubmit", ["core/submission/web", "web-submit"]]],
 };
 
 // The adapters' hooks take both kinds of definition, and a bundle has the form of only the kind it makes.
@@ -421,11 +421,12 @@ for (const [root, hook] of [["react", "useForm"], ["solid", "createForm"]]) {
   }
 
   // Reading a field brings its own module, plus the reader that Solid's fields share, and no core. The text ref is apart from both.
+  // Web submission brings only its shared module of core, and no form.
   for (const [helper, expected] of fieldHelpers[root]) {
     const { modules } = await bundle("field-helper", `export { ${helper} } from "../packages/${root}/dist/esm/index.js";`);
     const kept = modules.flatMap((id) => /\/packages\/(.+)\/dist\/esm\/(.+)\.js$/.exec(id)?.slice(1).join("/") ?? [])
       .filter((id) => !/\/(problem|react18|solid2)$/.test(id)).toSorted();
-    assert.deepEqual(kept, expected.map((name) => `${root}/${name}`), `${root} ${helper} build, modules`);
+    assert.deepEqual(kept, expected.map((name) => (name.startsWith("core/") ? name : `${root}/${name}`)), `${root} ${helper} build, modules`);
   }
 }
 

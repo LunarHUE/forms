@@ -1,24 +1,18 @@
-import { createSignal, onCleanup, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-// Relative, because core doesn't export these yet.
-import { defineForm } from "../../../core/src/define/definition.js";
-import { mountForm } from "../../../core/src/define/headless.js";
-import { pipe } from "../../../core/src/define/pipe.js";
-import { withSubmission } from "../../../core/src/define/with-submission.js";
-import { createSubmissionEngine as engine } from "../../../core/src/submission/engine.js";
+import { createForm, createForms, createWebSubmit, define } from "../index.js";
 import { getAs, mount, settle } from "./dom.js";
-import { createWebSubmit } from "./headless-form.js";
 
-// `webSubmit` with Solid's own spreads, refs and events, through the adapter in
-// headless-form.ts.
+// `createWebSubmit` with Solid's own spreads, refs and events, all through the
+// package's entry. The Solid 1 projects run it against `./v1`.
 
 interface SaveArguments {
-  action: "draft" | "publish";
-  notify: boolean;
+  readonly action: "draft" | "publish";
+  readonly notify?: boolean;
 }
 
 /** The title and the arguments of each submission that reached `onSubmit`. */
-const saves: [title: string, intent: SaveArguments][] = [];
+const saves: [title: string, intent: SaveArguments | undefined][] = [];
 /** Whether each submit event was prevented by the time it reached the document. */
 const prevented: boolean[] = [];
 const record = (event: Event) => { prevented.push(event.defaultPrevented); };
@@ -30,24 +24,19 @@ beforeEach(() => {
 });
 afterEach(() => { document.removeEventListener("submit", record); });
 
-const define = pipe(defineForm, withSubmission<SaveArguments>());
-const post = define(({ title }: { readonly title: string }) => ({
+const forms = createForms();
+/** Its `submit` can go without arguments. */
+const post = forms.define(({ title }: { readonly title: string }) => ({
   defaultValues: { title },
-  submitDefaults: { action: "draft", notify: false },
-  onSubmit: (values, { intent }) => { saves.push([values.title, intent]); },
+  onSubmit: (value, { intent }: { readonly intent: SaveArguments | undefined }) => { saves.push([value.title, intent]); },
 }));
-/** Its `submit` needs whole arguments. */
-const strict = define({
+/** Its `submit` needs them. */
+const strict = forms.define({
   defaultValues: { title: "Strict" },
-  onSubmit: (values, { intent }) => { saves.push([values.title, intent]); },
+  onSubmit: (value, { intent }: { readonly intent: SaveArguments }) => { saves.push([value.title, intent]); },
 });
 
-/** Mounts a form that is disposed with the component calling this. */
-function createPost(title: string) {
-  const { form, dispose } = mountForm({ definition: post, engine }, { title });
-  onCleanup(dispose);
-  return createWebSubmit(form);
-}
+const createPost = (title: string) => createWebSubmit(createForm(post, { title }));
 
 const button = (host: ParentNode, id: string) => getAs(host, `#${id}`, HTMLButtonElement);
 
@@ -60,7 +49,7 @@ async function click(host: ParentNode, id: string) {
 }
 
 describe("submitProps in Solid", () => {
-  it("submits with the mounted button's arguments and the form's defaults", async () => {
+  it("submits with the mounted button's arguments and writes none of them to the button", async () => {
     const { host } = mount(() => {
       const web = createPost("One");
       return (
@@ -69,42 +58,45 @@ describe("submitProps in Solid", () => {
         </form>
       );
     });
+    expect(button(host, "save").outerHTML).toBe('<button id="save" type="submit"></button>');
     await click(host, "save");
-    expect(saves).toEqual([["One", { action: "publish", notify: false }]]);
-    expect(prevented).toEqual([true]);
+    button(host, "save").form?.requestSubmit(button(host, "save"));
+    await submitted();
+    expect(saves).toEqual([["One", { action: "publish" }], ["One", { action: "publish" }]]);
+    expect(prevented).toEqual([true, true]);
   });
 
   it("submits with the latest arguments when a signal changes them on one button", async () => {
-    const [overrides, setOverrides] = createSignal<Partial<SaveArguments>>({ action: "publish" });
+    const [args, setArgs] = createSignal<SaveArguments>({ action: "publish" });
     const { host } = mount(() => {
       const web = createPost("One");
       return (
         <form {...web.formProps}>
-          <button id="save" {...web.submitProps(overrides())} />
+          <button id="save" {...web.submitProps(args())} />
         </form>
       );
     });
     const node = button(host, "save");
     await click(host, "save");
-    setOverrides({ action: "draft", notify: true });
+    setArgs({ action: "draft", notify: true });
     await settle();
     await click(host, "save");
-    setOverrides({});
+    setArgs({ action: "draft" });
     await settle();
     await click(host, "save");
     expect(button(host, "save")).toBe(node);
     expect(saves.map(([, intent]) => intent)).toEqual([
-      { action: "publish", notify: false },
+      { action: "publish" },
       { action: "draft", notify: true },
-      { action: "draft", notify: false },
+      { action: "draft" },
     ]);
     expect(prevented).toEqual([true, true, true]);
   });
 
   it("forgets a button that stays without its props, until it gets them again", async () => {
-    const [overrides, setOverrides] = createSignal<Partial<SaveArguments> | undefined>({ action: "publish" });
+    const [args, setArgs] = createSignal<SaveArguments | undefined>({ action: "publish" });
     const props = (web: ReturnType<typeof createPost>) => {
-      const current = overrides();
+      const current = args();
       return current ? web.submitProps(current) : {};
     };
     const { host } = mount(() => {
@@ -117,18 +109,18 @@ describe("submitProps in Solid", () => {
     });
     const node = button(host, "save");
     await click(host, "save");
-    for (const next of [undefined, { notify: true }, { action: "publish", notify: true }, undefined] as const) {
-      setOverrides(next);
+    for (const next of [undefined, { action: "draft" }, { action: "publish", notify: true }, undefined] as const) {
+      setArgs(next);
       await settle();
       await click(host, "save");
     }
     expect(button(host, "save")).toBe(node);
     expect(saves.map(([, intent]) => intent)).toEqual([
-      { action: "publish", notify: false },
-      { action: "draft", notify: false },
-      { action: "draft", notify: true },
+      { action: "publish" },
+      undefined,
+      { action: "draft" },
       { action: "publish", notify: true },
-      { action: "draft", notify: false },
+      undefined,
     ]);
     expect(prevented).toEqual([true, true, true, true, true]);
   });
@@ -149,7 +141,7 @@ describe("submitProps in Solid", () => {
       await settle();
       await click(host, "save");
     }
-    expect(saves.map(([, intent]) => intent.action)).toEqual(["draft", "publish"]);
+    expect(saves.map(([, intent]) => intent?.action)).toEqual([undefined, "publish"]);
   });
 
   it("keeps the arguments when only another prop of the button changes", async () => {
@@ -171,20 +163,20 @@ describe("submitProps in Solid", () => {
       expect(button(host, id).title).toBe("After");
       await click(host, id);
     }
-    expect(saves.map(([, intent]) => intent.action)).toEqual(["publish", "publish", "publish"]);
+    expect(saves.map(([, intent]) => intent?.action)).toEqual(["publish", "publish", "publish"]);
   });
 });
 
 describe("two instances in Solid", () => {
   it("keeps the arguments of one when the other's button changes", async () => {
-    const [overrides, setOverrides] = createSignal<Partial<SaveArguments>>({ action: "publish" });
+    const [args, setArgs] = createSignal<SaveArguments>({ action: "publish" });
     const { host } = mount(() => {
       const one = createPost("One");
       const two = createPost("Two");
       return (
         <>
           <form {...one.formProps}>
-            <button id="one" {...one.submitProps(overrides())} />
+            <button id="one" {...one.submitProps(args())} />
           </form>
           <form {...two.formProps}>
             <button id="two" {...two.submitProps({ action: "publish" })} />
@@ -192,17 +184,17 @@ describe("two instances in Solid", () => {
         </>
       );
     });
-    setOverrides({ notify: true });
+    setArgs({ action: "draft" });
     await settle();
     await click(host, "two");
     await click(host, "one");
     expect(saves).toEqual([
-      ["Two", { action: "publish", notify: false }],
-      ["One", { action: "draft", notify: true }],
+      ["Two", { action: "publish" }],
+      ["One", { action: "draft" }],
     ]);
   });
 
-  it("follows one button from form to form, and falls back for another form's button", async () => {
+  it("follows one button from form to form, and submits another form's button without arguments", async () => {
     const [target, setTarget] = createSignal<"first" | "second">("first");
     const { host } = mount(() => {
       const webs = { first: createPost("One"), second: createPost("Two") };
@@ -223,24 +215,28 @@ describe("two instances in Solid", () => {
     await click(host, "foreign");
     expect(button(host, "save")).toBe(node);
     expect(saves).toEqual([
-      ["One", { action: "publish", notify: false }],
-      ["Two", { action: "publish", notify: false }],
-      ["Two", { action: "draft", notify: false }],
+      ["One", { action: "publish" }],
+      ["Two", { action: "publish" }],
+      ["Two", undefined],
     ]);
   });
 });
 
 describe("the fallback in Solid", () => {
-  it("covers a submit without a button and a button without props, when arguments are required", async () => {
+  it("covers a submit without a button and a button without props, and can follow a signal", async () => {
     const [ready, setReady] = createSignal(false);
+    const [notify, setNotify] = createSignal(false);
     const { host } = mount(() => {
-      const { form, dispose } = mountForm({ definition: strict, engine });
-      onCleanup(dispose);
-      const web = createWebSubmit(form, { fallback: { action: "draft", notify: true } });
+      const form = createForm(strict);
+      const web = createWebSubmit(form, {
+        get fallback() {
+          return { action: "draft", notify: notify() } as const;
+        },
+      });
       return (
-        <form {...web.formProps}>
+        <form {...form.formProps} {...web.formProps}>
           <Show when={ready()} fallback={<button id="plain" type="submit" />}>
-            <button id="publish" {...web.submitProps({ action: "publish", notify: false })} />
+            <button id="publish" {...web.submitProps({ action: "publish" })} />
           </Show>
         </form>
       );
@@ -252,10 +248,39 @@ describe("the fallback in Solid", () => {
     await settle();
     await click(host, "publish");
     setReady(false);
+    setNotify(true);
     await settle();
     await click(host, "plain");
-    const fallback = ["Strict", { action: "draft", notify: true }];
-    expect(saves).toEqual([fallback, fallback, ["Strict", { action: "publish", notify: false }], fallback]);
+    expect(saves).toEqual([
+      ["Strict", { action: "draft", notify: false }],
+      ["Strict", { action: "draft", notify: false }],
+      ["Strict", { action: "publish" }],
+      ["Strict", { action: "draft", notify: true }],
+    ]);
     expect(prevented).toEqual([true, true, true, true]);
+  });
+});
+
+describe("a form from the standalone define", () => {
+  it("submits without arguments, once while a submission is pending", async () => {
+    const done: (() => void)[] = [];
+    const note = define({ defaultValues: { text: "Hi" }, onSubmit: () => new Promise<void>((resolve) => { done.push(resolve); }) });
+    const { host } = mount(() => {
+      const { formProps, submitProps } = createWebSubmit(createForm(note));
+      return (
+        <form {...formProps}>
+          <button id="save" {...submitProps()} />
+        </form>
+      );
+    });
+    await click(host, "save");
+    await click(host, "save");
+    expect(done).toHaveLength(1);
+    done[0]?.();
+    await submitted();
+    getAs(host, "form", HTMLFormElement).requestSubmit();
+    await submitted();
+    expect(done).toHaveLength(2);
+    expect(prevented).toEqual([true, true, true]);
   });
 });

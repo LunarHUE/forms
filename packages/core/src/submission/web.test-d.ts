@@ -1,15 +1,14 @@
 import { describe, expectTypeOf, it } from "vitest";
-// Relative, because core doesn't export the 0.3 form yet.
-import { defineForm } from "../../core/src/define/definition.js";
-import { fieldRows } from "../../core/src/define/field-rows.js";
-import { mountForm } from "../../core/src/define/headless.js";
-import { pipe } from "../../core/src/define/pipe.js";
-import { withFields } from "../../core/src/define/with-fields.js";
-import { mountFields, withOutput } from "../../core/src/define/with-output.js";
-import { withSubmission } from "../../core/src/define/with-submission.js";
-import { field } from "../../core/src/fields/field.js";
-import type { SubmissionEngine } from "../../core/src/submission/engine.js";
-import { webSubmit, type WebFormProps, type WebSubmitProps } from "./web.js";
+import { defineForm } from "../define/definition.js";
+import { fieldRows } from "../define/field-rows.js";
+import { mountForm } from "../define/headless.js";
+import { pipe } from "../define/pipe.js";
+import { withFields } from "../define/with-fields.js";
+import { mountFields, withOutput } from "../define/with-output.js";
+import { withSubmission } from "../define/with-submission.js";
+import { field } from "../fields/field.js";
+import type { SubmissionEngine } from "./engine.js";
+import { webSubmit, type WebFormProps, type WebSubmit, type WebSubmitProps } from "./web.js";
 
 interface SaveArguments {
   action: "draft" | "publish";
@@ -94,10 +93,12 @@ describe("webSubmit", () => {
     webSubmit(form);
   });
 
-  it("fits DOM listeners and refs", () => {
-    const { formProps, submitProps } = webSubmit(mountForm({ definition: defineForm({ defaultValues }), engine }).form);
-    expectTypeOf(formProps.onSubmit).toExtend<(event: SubmitEvent) => void>();
-    expectTypeOf(submitProps().ref).toExtend<(element: HTMLButtonElement) => void>();
-    expectTypeOf(submitProps().ref).toExtend<(element: HTMLInputElement | null) => void>();
+  it("types the ref for the adapter's buttons", () => {
+    interface Button {
+      readonly form: object;
+    }
+    const web = webSubmit(mountForm({ definition: defineForm({ defaultValues }), engine }).form);
+    expectTypeOf(web).toExtend<WebSubmit<[], Button>>();
+    expectTypeOf<WebSubmitProps<Button>["ref"]>().parameters.toEqualTypeOf<[element: Button | null]>();
   });
 });
