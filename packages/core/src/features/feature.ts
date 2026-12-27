@@ -22,7 +22,7 @@ export interface FeatureError<Message extends string> {
 }
 
 /** `unknown` when `Name` is one literal the form can take. A wide `string` would type every key of the form. */
-type CheckName<Name extends string, All = Name> = Name extends unknown
+export type CheckName<Name extends string, All = Name> = Name extends unknown
   ? [All] extends [Name] ? LiteralName<Name> : FeatureError<"A feature needs a single name.">
   : never;
 
