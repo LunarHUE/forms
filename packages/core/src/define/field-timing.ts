@@ -15,7 +15,7 @@ export interface TimedHandle<T> extends StateHandle<T, FieldsetError> {
   readonly pending: FieldPending;
 }
 
-/** What a timing changes on a form from `mountFields`. */
+/** What a timing changes on a form. */
 export interface TimedMembers<F extends Fieldset> extends Pick<FieldsetTiming<F>, "validate"> {
   /** Returns the handle of a top-level field, the same one on every call. Its `setValue` also checks. */
   readonly field: <K extends FormKey<FieldsetInput<F>>>(key: K) => TimedHandle<FieldsetInput<F>[K]>;
@@ -57,9 +57,9 @@ export interface FieldTimingConnection<F extends Fieldset> {
 export type FieldTimingSource = <F extends Fieldset>(fields: F, place?: (error: FieldsetError) => FieldsetError) => FieldTimingConnection<F>;
 
 /**
- * Makes the `timing` option of `mountFields`. The form then checks its fields
- * with `createFieldsetTiming`, and each handle has `handleBlur`. `on` picks
- * what first checks a field.
+ * Makes the timing for `withTimedValidation`. The form then checks its fields
+ * on edits and blurs, and each handle has `handleBlur`. `on` picks what first
+ * checks a field.
  *
  * Every write to the form checks: `setValue` on a handle, what `rows` does,
  * and a feature's `update` that changes values. A submit is the first check of
@@ -83,14 +83,16 @@ export type FieldTimingSource = <F extends Fieldset>(fields: F, place?: (error: 
  * count, since `form.status` has those.
  *
  * What a check throws goes to `onFailure` after an edit or blur, and into the
- * settlement after a submit. `onFailure` is shared by every form mounted with
- * this. It may be called inside the edit's commit, so don't submit from it.
+ * settlement after a submit. `onFailure` is shared by every form that uses
+ * this timing. It may be called inside the edit's commit, so don't submit from it.
  *
- * After `dispose`, pending checks are aborted, late results are dropped, writes no longer check and
- * `validate` returns `cancelled`.
+ * Once the form is unmounted, pending checks are aborted, late results are dropped, writes no longer
+ * check and `validate` returns `cancelled`.
  *
  * ```ts
- * const { form, dispose } = mountFields({ definition: signup, engine: createSubmissionEngine, timing: fieldTiming() });
+ * const defineTimed = pipe(define, withFields, withRows, withTimedValidation(fieldTiming()));
+ * const signup = defineTimed({ fields: { name: field("", validateAsync(free)), address } });
+ * // In a component, with `const form = useForm(signup)`:
  * const name = form.field("name");
  * name.setValue("Ada");
  * name.handleBlur();

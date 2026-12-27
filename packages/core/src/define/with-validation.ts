@@ -180,11 +180,12 @@ function connectTiming<I extends DefinitionInstance>(instance: I, timed: FormTim
 
 /**
  * The step after `withRows` that runs the checks and schemas of `fields` on
- * every submit, as `mountFields` does. Refused values settle the submission as
- * `invalid`. Not exported from the package yet.
+ * every submit. Refused values settle the submission as `invalid`. It comes
+ * last in a `pipe`.
  *
  * ```ts
- * const defineChecked = withValidation(withRows(withFields(define)));
+ * const defineChecked = pipe(define, withFields, withRows, withValidation);
+ * const required = validate((value: string) => (value ? undefined : { message: "Required" }));
  * const team = defineChecked({ fields: { members: each({ id: field(""), name: field("", required) }) } });
  * ```
  *
@@ -203,9 +204,10 @@ export function withValidation<Options extends ConfigOption>(define: RowsDefine<
 }
 
 /**
- * `withValidation` that also checks fields on edits and blurs, as `mountFields`
- * does with a `timing`. The form has the same `validate` and field handles. It is
- * apart, so that a form checked only on submit doesn't ship what connects the timing.
+ * `withValidation` that also checks fields on edits and blurs, as the timing
+ * says. The form also has `validate`, and the handles of its fields have
+ * `handleBlur` and `pending`. It is apart, so that a form checked only on
+ * submit doesn't ship what connects the timing.
  *
  * ```ts
  * const defineTimed = pipe(define, withFields, withRows, withTimedValidation(fieldTiming()));

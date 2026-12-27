@@ -51,9 +51,9 @@ function assertRows(rows: unknown, path: readonly PropertyKey[]): void {
  * in the rows. Each error becomes an issue with the array's path in front of
  * its own. Use `validate` for an error about the array itself.
  *
- * With `fieldRows`, an issue on the form follows its row and goes away with
- * it. What the check says about the other rows stays until the next
- * validation, which `fieldTiming` runs on every edit after the first check.
+ * An issue on the form follows its row and goes away with it. What the check
+ * says about the other rows stays until the next validation, which
+ * `fieldTiming` runs on every edit after the first check.
  * If the array changes while a submit still validates, even by a move alone,
  * that submit drops these issues, since the check read every row.
  *

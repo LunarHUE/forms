@@ -1,9 +1,11 @@
 import { expect, it } from "vitest";
 import * as core from "@lunarhue/forms-core";
+import * as corePlugins from "@lunarhue/forms-core/plugins";
 import { mountForm } from "../../core/src/define/headless.js";
 import { createSubmissionEngine } from "../../core/src/submission/engine.js";
 import * as solid from "./index.js";
 import { configOption, define, field, withFields, type ConfigOption } from "./index.js";
+import * as plugins from "./plugins.js";
 
 interface Label extends ConfigOption {
   readonly label: (values: this["~form"]["input"]) => string;
@@ -25,4 +27,9 @@ it("re-exports core's define and its custom definitions, which mount", async () 
   expect(contact.resolve({ name: "Ada" }).label({ name: "Grace", city: "" })).toBe("Grace");
   const { form } = mountForm({ definition: contact, engine: createSubmissionEngine }, { name: "Ada" });
   expect(await form.submit()).toMatchObject({ status: "succeeded", result: "Ada, Oslo" });
+});
+
+it("re-exports core's plugins entry, with the validation steps", () => {
+  expect({ ...plugins }).toEqual({ ...corePlugins });
+  expect(plugins.withValidation).toBe(corePlugins.withValidation);
 });

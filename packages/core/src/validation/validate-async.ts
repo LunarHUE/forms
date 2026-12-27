@@ -9,7 +9,7 @@ export interface AsyncCheckContext {
   /**
    * Aborts once nothing needs the answer. In a submit it is the submission's.
    * In a form with `fieldTiming`, an edit, a blur and `form.validate` give each
-   * top-level field its own. Undefined when `validateFieldset` got none.
+   * top-level field its own. A form always passes one.
    */
   readonly signal: PlatformAbortSignal | undefined;
 }
@@ -81,10 +81,8 @@ const start: AsyncField["~async"]["start"] = (field, value, siblings, signal) =>
  * that asks a server. Annotate the parameter of an inline check, as for
  * `validate`. The two steps mix in any order.
  *
- * Only `validateFieldset` runs it, so it works wherever that does: in groups
- * and rows, on an `each` field, in a scope and in forms from `mountFields`.
- * `checkField`, `validateFields` and `createValidationTiming` are synchronous,
- * and their types refuse the field.
+ * It works in groups and rows and on an `each` field, with `withValidation`
+ * and `withTimedValidation`.
  *
  * Every check starts in declaration order without waiting for the ones before
  * it, even if one refused the value. Return early for a value that isn't worth

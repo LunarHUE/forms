@@ -18,10 +18,10 @@ const onAbort = (signal: PlatformAbortSignal | undefined, end: () => void) => {
  * check from `validateAsync` and covers all its checks, also those added
  * later. The last `debounceAsync` of a field wins.
  *
- * Only a timing delays, and only for a write, be it to the field itself, to
- * one it depends on, or to a row of its array. A first check on blur,
- * `form.validate` and a submit check at once. A blur also ends the delay of
- * what an edit of that field left waiting.
+ * Only `withTimedValidation` delays, and only for a write, be it to the field
+ * itself, to one it depends on, or to a row of its array. A first check on
+ * blur, `form.validate` and a submit check at once. A blur also ends the delay
+ * of what an edit of that field left waiting.
  *
  * The delay counts as part of the check, so the field keeps the issues it had
  * meanwhile, those of its synchronous checks included. Whatever aborts the

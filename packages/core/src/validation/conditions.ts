@@ -21,8 +21,8 @@ function condition(
 
 /**
  * Makes the step that submits a field only while `test` is true. Otherwise
- * `validateFieldset` leaves the key out of the output, so the key is optional
- * there. The form keeps the value, and the field is still validated. Add
+ * validation leaves the key out of the output, so the key is optional there.
+ * The form keeps the value, and the field is still validated. Add
  * `validateWhen` to stop that too.
  *
  * `test` gets the field's own value and the fields beside it, named and typed
@@ -56,9 +56,6 @@ export function submitWhen<V, Values extends object, Name extends keyof Values &
  * A field that is still submitted runs its schema either way, and the schema
  * can refuse the value. Without the schema there is no output of the type the
  * field declares. When `submitWhen` is false too, nothing runs.
- *
- * Only `validateFieldset` reads the condition. `checkField` and
- * `validateFields` run the checks regardless.
  */
 export function validateWhen<V, Values extends object, Name extends keyof Values & string>(
   names: readonly [Name, ...Name[]] & CheckNames<Values, Name>,
