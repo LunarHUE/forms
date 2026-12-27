@@ -21,7 +21,7 @@ const transpiler = new Bun.Transpiler({ loader: "js" });
  * break a rule.
  */
 function check(root, pattern, rules) {
-  const files = [...new Bun.Glob(pattern).scanSync(root)].map((file) => join(root, file)).toSorted();
+  const files = [...new Bun.Glob(pattern).scanSync(root)].map((file) => join(root, file)).toSorted((a, b) => a.localeCompare(b));
   const name = (file) => relative(root, file).split(sep).join("/");
   const violations = [];
   for (const start of files) {
@@ -118,9 +118,10 @@ test("keeps internal off features, which define may load", () => {
 });
 
 test.each(dirs)("keeps %s off packages and missing files", (dir) => {
-  const paths = ["../missing.js", "react", "solid-js", "preact", "valibot", "zod", "@lunarhue/forms-react", "schema-adapter/zod", "@lunarhue/forms-core"];
+  const packages = ["react", "solid-js", "preact", "valibot", "zod", "@lunarhue/forms-react", "schema-adapter/zod", "@lunarhue/forms-core"];
+  const paths = ["../missing.js", ...packages];
   const actual = checkFixture(dir, paths.map((path) => `import "${path}";`).join("\n")).violations;
-  const expected = paths.map((path) => `${dir}/a.js -> ${path.replace("../", "")}`);
+  const expected = ["missing.js", ...packages].map((path) => `${dir}/a.js -> ${path}`);
   expect(actual).toHaveLength(expected.length);
   expect(actual).toEqual(expect.arrayContaining(expected));
 });
