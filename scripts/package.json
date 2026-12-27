@@ -4,9 +4,7 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "@lunarhue/forms-devtools": "workspace:*",
     "@lunarhue/forms-react": "workspace:*",
-    "@lunarhue/forms-schema": "workspace:*",
     "@lunarhue/forms-solid": "workspace:*",
     "@solidjs/vite-plugin": "catalog:",
     "@solidjs/web": "catalog:",
@@ -14,7 +12,6 @@
     "@types/react": "catalog:",
     "react": "catalog:",
     "solid-js": "catalog:",
-    "valibot": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
   },

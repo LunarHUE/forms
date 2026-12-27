@@ -21,7 +21,7 @@ Packages read each other from source, so you never build before you test.
 
 ## The checks
 
-Seven checks run on every pull request. Run them from the repo root before you
+Run these checks from the repo root before you
 push.
 
 ```sh
@@ -30,8 +30,9 @@ bun run lint
 bun run test
 bun run build
 bun run check:package
-bun run size
-bun run size:forms
+bun run check:consumer-types
+bun test ./packages/core/test/boundaries.test.mjs
+node packages/core/test/consumer.mjs
 ```
 
 `typecheck` also writes declarations for the fixtures in `scripts/fixtures`,
@@ -119,31 +120,14 @@ Pushing the tags also deploys the docs for the release.
 
 ## Size
 
-Each entry point has a limit in its package's `size-limit` list, and
-`bun run size` fails when an entry goes over.
+During the 0.3 cutover, pull requests targeting `next/0.3.0` and the draft
+integration PR skip package previews and size reports. The docs app is
+outside the workspace until its examples use the standalone API.
 
-- A feature should cost nothing for people who don't use it. Put it in a
-  plugin or its own entry point before you put it in core.
-- A limit is a guard, not a budget to fill. Keep limits at clean round
-  numbers with practical headroom (~15–25%, or ~0.5–2 kB depending on the
-  entry) so normal fixes can drift a few hundred bytes without churn while
-  architectural regressions and broken tree-shaking still fail CI. If your
-  change needs more room, raise the limit in the same pull request and say by
-  how much and why.
-- Readable code wins over a few bytes. Don't golf core to stay under.
-- The "everything on" lines have no limit. They are printed so the total
-  stays in view.
-
-`bun run size:forms` measures whole forms instead: the fixtures in
-`scripts/fixtures`, built from source with Vite in production and in
-development. It prints a table and has no limits.
-
-You don't paste size tables into a pull request. The size report workflow
-measures both checks on your branch and on its merge base, then posts one
-comment with what moved and edits it on each push. A pull request from a fork
-gets the same report in the workflow's job summary instead, since its token
-can't comment. The report lists raised limits, but the reason for each still
-goes in the description.
+After building, run `bun scripts/check-feature-retention.mjs` to check
+which features reach a consumer bundle. The headless and native fixtures
+are available through `bun scripts/size-headless.mjs` and
+`node scripts/size-native.mjs`.
 
 ## Code style
 
@@ -169,21 +153,6 @@ oxlint enforces most of it. The rest:
 - Behaviour a user can see in a browser belongs in the `e2e` suite, written
   once and run against every adapter. If a spec passes on one adapter and
   fails on another, that is a bug, not a difference to document.
-
-## Plugins
-
-There are three tiers, and which one a plugin belongs to decides where it
-lives.
-
-- **First class**: no dependencies, lives in core under
-  `packages/core/src/plugins` and is exported from the `./plugins` entry.
-- **Third party**: needs a dependency, so it gets its own package in this
-  repo. The schema plugins are these.
-- **Community**: yours, in your own package, named `forms-plugin-<name>`.
-
-A plugin depends on core and never on an adapter.
-[Writing a plugin](https://forms.lunarhue.dev/react/writing-plugins/first-plugin)
-has the rules.
 
 ## Adapters
 

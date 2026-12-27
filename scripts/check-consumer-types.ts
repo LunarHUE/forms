@@ -3,9 +3,7 @@
 // isolated) don't let that consumer resolve @lunarhue/forms-core, so every
 // type its declarations name has to come from the adapter. The adapters
 // bundle core's declarations into their own for that (see typesBuild in
-// tsdown.base.ts), and this also checks that their entries share one copy.
-// The schema, bind and devtools plugins bundle core's declarations the same way, so a
-// consumer of an adapter and those plugins needs no core either.
+// tsdown.base.ts). Solid's two entries must have the same types.
 //
 // For each consumer, it links the built packages and their peers into a
 // project outside the repo, emits declarations for a small module with
@@ -28,7 +26,7 @@ interface Consumer {
   readonly links: Readonly<Record<string, string>>;
 }
 
-// Every step from ./plugins that checks the forms of the main entry's `define`.
+// Every step that checks a form.
 const validated = (hook: string, fieldHook: string, pendingHook: string) => `
 declare const count: StandardSchemaV1<string, number>;
 export const required = validate((value: string) => (value ? undefined : { message: "Required" }));
@@ -84,7 +82,7 @@ export const useValidate = () => useTimed().validate;
 export const validateStep = () => useTimed().validate(["total", "lines"]);
 `;
 
-// Every step from ./plugins that adds a feature to a definition.
+// Every step that adds a feature to a definition.
 const featured = (hook: string) => `
 export interface Saved { sku: string }
 export declare const saved: StoreBinding<Saved>;
@@ -102,76 +100,57 @@ export const useUndoable = () => ${hook}(undoableOrder, { total: "1" });
 export const useUndoableLines = () => useUndoable().rows("lines");
 `;
 
-const plugins = (adapter: string, hook: string, fieldHook: string, pendingHook: string, textRef: string, rowsHook: string) => `
+/** What an adapter calls its part of the API. */
+interface Names {
+  readonly hook: string;
+  readonly fieldHook: string;
+  readonly pendingHook: string;
+  readonly textRef: string;
+  readonly rowsHook: string;
+  readonly webSubmit: string;
+}
+
+const everything = (entry: string, { hook, fieldHook, pendingHook, textRef, rowsHook, webSubmit }: Names) => `
 import {
   configOption,
-  createForms,
+  debounceAsync,
   define,
-  defineField,
   each,
   field,
+  fieldTiming,
   ${hook},
   ${fieldHook},
   ${pendingHook},
   ${textRef},
   ${rowsHook},
+  ${webSubmit},
   pipe,
-  withEngine,
-  withFields,
-  withRows,
-  type ConfigOption,
-  type FieldApi,
-  type SubmissionEngine,
-  type SubmissionHooks,
-  type refuse as fromMain,
-  type StandardSchemaV1,
-} from "@lunarhue/forms-${adapter}";
-import {
-  debounceAsync,
-  fieldTiming,
-  history,
-  refuse,
-  ruled,
-  rules,
   schemaField,
-  type StoreBinding,
   submitWhen,
   validate,
   validateAsync,
   validateRows,
   validateWhen,
   validateWith,
-  withSchema,
+  webSubmit,
+  withEngine,
   withFeatures,
+  withFields,
   withHistory,
   withPersist,
   withRebase,
+  withRows,
+  withSchema,
   withStore,
   withStoreRebase,
   withTimedValidation,
   withValidation,
-} from "@lunarhue/forms-${adapter}/plugins";
-import { digits, masked } from "@lunarhue/forms-${adapter}/text";
-
-// refuse is a unique symbol, so a second copy of core's types would be a second type.
-type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
-export const oneCopy: Same<typeof fromMain, typeof refuse> = true;
-
-export const PhoneField = defineField((_props: { readonly field: FieldApi<string> }) => null, masked({ clean: digits }));
-
-export const forms = createForms({ plugins: [history(), rules()], fields: { PhoneField } });
-
-export const Contact = forms.fieldset<{ email: string; phone: string }, typeof rules>(
-  ruled({ email: (value) => ({ hidden: value.phone !== "" }) }),
-);
-
-export const order = forms.define(
-  { defaultValues: { pickup: false, city: "", phone: "" } },
-  ruled({ city: (value) => ({ disabled: value.pickup }) }),
-  PhoneField.at("phone"),
-);
-
-export const undoLimit = history(10);
+  type ConfigOption,
+  type StandardSchemaV1,
+  type StoreBinding,
+  type SubmissionEngine,
+  type SubmissionHooks,
+} from "${entry}";
 
 export interface Summary extends ConfigOption {
   readonly summary: (values: this["~form"]["input"]) => string;
@@ -232,129 +211,47 @@ export const useGroupMembers = () => {
   return row && useGroups().rows(row, "members");
 };
 export const submitProfile = () => ${hook}(profile).submit();
+export const useProfileSubmit = () => ${webSubmit}(${hook}(profile));
+export const useProfileButton = () => useProfileSubmit().submitProps();
+export declare const publisher: { readonly submit: (intent: "draft" | "publish") => Promise<void> };
+export const usePublish = () => ${webSubmit}(publisher, { fallback: "draft" });
+export const publish = webSubmit(publisher, { fallback: "draft" });
 ${validated(hook, fieldHook, pendingHook)}${featured(hook)}`;
 
-// Valibot, zustand and devtools with React, zod and a signal with Solid, so
-// each of the five plugin entries shows up in one consumer.
-const reactSchemaBind = `
-import { createForms } from "@lunarhue/forms-react";
-import { devtools } from "@lunarhue/forms-devtools";
-import { valibot } from "@lunarhue/forms-schema/valibot";
-import { zustand } from "@lunarhue/forms-bind/zustand";
-import { createStore } from "zustand/vanilla";
-import * as v from "valibot";
-
-export const forms = createForms({ plugins: [valibot(), devtools({ enabled: () => true })] });
-
-const store = createStore(() => ({ email: "", name: "" }));
-
-export const signUp = forms.define({
-  schema: v.object({ email: v.string(), name: v.string() }),
-  plugins: [zustand(store)],
-});
-
-export const nameOnly = createForms().define({
-  defaultValues: { name: "" },
-  plugins: [zustand(store, { select: (state) => ({ name: state.name }), update: (value) => value })],
-});
-`;
-
-const solidSchemaBind = `
-import { createForms } from "@lunarhue/forms-solid";
-import { zod } from "@lunarhue/forms-schema/zod";
-import { signal } from "@lunarhue/forms-bind/solid";
-import { createSignal } from "solid-js";
-import { z } from "zod";
-
-export const forms = createForms({ plugins: [zod()] });
-
-const [get, set] = createSignal({ email: "" });
-
-export const signUp = forms.define({ schema: z.object({ email: z.string() }), plugins: [signal(get, set)] });
-`;
-
-// /mini: a form with each portable part, and the same refuse as the main entry's.
-const reactMini = `
-import { createForms, fieldValidators, observe, perField, refuse, text, transform, useForm, type FieldApi, type FormOf } from "@lunarhue/forms-react/mini";
-import type { refuse as fromPlugins } from "@lunarhue/forms-react/plugins";
+// `./v1` has the main entry's types, so a definition or form of one entry fits the other.
+const sameTypes = `
+import type * as Main from "@lunarhue/forms-solid";
+import type * as V1 from "@lunarhue/forms-solid/v1";
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
-export const oneCopy: Same<typeof fromPlugins, typeof refuse> = true;
-
-export const forms = createForms({ subscribe: perField() });
-
-export const Query = forms.fieldset<string>(
-  transform((value) => value.trimStart()),
-  text((value) => value.toUpperCase()),
-  observe((value) => console.log(value)),
-);
-
-export const search = forms.define(
-  {
-    defaultValues: { q: "", page: 1 },
-    validate: { fields: fieldValidators({ q: (value: string) => (value ? undefined : { message: "Type something." }) }) },
-    onSubmit: (value) => value.q,
-  },
-  Query.at("q"),
-);
-
-export const label = (field: FieldApi<string>) => field.text;
-
-export const filtered = forms.define((options: { readonly brand: string }) => ({ defaultValues: { q: "", brand: options.brand } }));
-export const useFiltered = () => useForm(filtered, { brand: "acme" }, { id: "filtered" });
-
-export const TextField = (_props: { readonly field: FieldApi<string>; readonly label: string }) => null;
-export const withFields = createForms({ fields: { TextField } });
-export const signIn = withFields.define({ defaultValues: { email: "" } });
-export declare const signInForm: FormOf<typeof signIn>;
-export const BoundText = signInForm.TextField;
-`;
-
-// `./v1` has the main entry's types, so the definitions of ./plugins fit it too.
-const solidV1 = `
-import { createFieldPending, createForm, define, each, field, pipe, withFields, withRows, type createForm as FromV1 } from "@lunarhue/forms-solid/v1";
-import type { createForm as FromMain } from "@lunarhue/forms-solid";
-import { fieldTiming, validateAsync, withTimedValidation } from "@lunarhue/forms-solid/plugins";
-
-type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
-export const oneCopy: Same<typeof FromMain, typeof FromV1> = true;
-
-export const defineTimed = pipe(define, withFields, withRows, withTimedValidation(fieldTiming()));
-export const signup = defineTimed({
-  fields: { name: field("", validateAsync(async (_value: string) => undefined)), tags: each({ text: field("") }) },
-  onSubmit: async (values) => values.name.length,
-});
-export const createSignup = () => createForm(signup);
-export const createChecking = () => createFieldPending(createSignup().field("name"));
-export const createTags = () => createSignup().rows("tags");
+export const sameTypes: Same<typeof Main, typeof V1> = true;
 `;
 
 const ours = (name: string) => ({ [`@lunarhue/forms-${name}`]: `packages/${name}` });
 const react = { ...ours("react"), react: "packages/react/node_modules/react", "@types/react": "packages/react/node_modules/@types/react" };
 const solid = { ...ours("solid"), "solid-js": "packages/solid/node_modules/solid-js", "@solidjs/web": "packages/solid/node_modules/@solidjs/web" };
 
+const reactNames: Names = {
+  hook: "useForm",
+  fieldHook: "useFieldState",
+  pendingHook: "useFieldPending",
+  textRef: "useTextRef",
+  rowsHook: "useRows",
+  webSubmit: "useWebSubmit",
+};
+const solidNames: Names = {
+  hook: "createForm",
+  fieldHook: "createFieldState",
+  pendingHook: "createFieldPending",
+  textRef: "createTextRef",
+  rowsHook: "createRows",
+  webSubmit: "createWebSubmit",
+};
+
 const consumers: readonly Consumer[] = [
-  { name: "react", source: plugins("react", "useForm", "useFieldState", "useFieldPending", "useTextRef", "useRows"), links: react },
-  { name: "solid", source: plugins("solid", "createForm", "createFieldState", "createFieldPending", "createTextRef", "createRows"), links: solid },
-  { name: "solid/v1", source: solidV1, links: solid },
-  { name: "react/mini", source: reactMini, links: react },
-  {
-    name: "react + schema + bind",
-    source: reactSchemaBind,
-    links: {
-      ...react,
-      ...ours("schema"),
-      ...ours("bind"),
-      ...ours("devtools"),
-      valibot: "packages/schema/node_modules/valibot",
-      zustand: "packages/bind/node_modules/zustand",
-    },
-  },
-  {
-    name: "solid + schema + bind",
-    source: solidSchemaBind,
-    links: { ...solid, ...ours("schema"), ...ours("bind"), zod: "packages/schema/node_modules/zod" },
-  },
+  { name: "react", source: everything("@lunarhue/forms-react", reactNames), links: react },
+  { name: "solid", source: everything("@lunarhue/forms-solid", solidNames), links: solid },
+  { name: "solid/v1", source: everything("@lunarhue/forms-solid/v1", solidNames) + sameTypes, links: solid },
 ];
 
 const compilerOptions = {

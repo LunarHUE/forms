@@ -1,4 +1,4 @@
-// Prints the 0.2 baseline inventory as JSON: each published package with its
+// Prints the current workspace inventory as JSON: each published package with its
 // version, public subpaths and test files, plus the Playwright specs.
 // From a clean checkout at the revision under review, run from the repository root
 //

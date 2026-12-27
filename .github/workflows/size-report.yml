@@ -4,10 +4,11 @@ name: Size report
 # difference as one comment, edited on each push. The merge base, not the tip
 # of the base branch, so a stacked pull request shows only its own change.
 # Every run writes the report to its job summary too. Forks get only the
-# summary, since their token can't comment. CI enforces the limits; this only
+# summary, since their token can't comment. This workflow only
 # reports.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
 
 permissions: {}
 
@@ -18,6 +19,8 @@ concurrency:
 
 jobs:
   report:
+    # Resume comparisons when the integration draft is ready for review.
+    if: github.base_ref != 'next/0.3.0' && (github.head_ref != 'next/0.3.0' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

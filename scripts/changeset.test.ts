@@ -7,7 +7,7 @@ const packages: Package[] = [
   { name: "core", dir: "packages/core", published: true },
   { name: "react", dir: "packages/react", published: true },
   { name: "react-compat-16", dir: "packages/react/compat/react-16", published: false },
-  { name: "vue", dir: "packages/vue", published: false },
+  { name: "stub", dir: "packages/stub", published: false },
   { name: "e2e", dir: "e2e", published: false },
 ];
 
@@ -15,11 +15,11 @@ const check = (changed: string[], added: string[] = []) => checkChangeset(change
 
 describe("shippedBy", () => {
   it.each([
-    ["packages/core/src/store.ts", "core"],
+    ["packages/core/src/define/define.ts", "core"],
     ["packages/core/package.json", "core"],
     ["packages/core/tsdown.config.ts", "core"],
     ["packages/react/src/field.tsx", "react"],
-    ["packages/react/plugins/index.ts", "react"],
+    ["packages/react/legacy/package.json", "react"],
   ])("counts %s as shipped by %s", (file, name) => expect(shippedBy(file, packages)?.name).toBe(name));
 
   it.each([
@@ -32,9 +32,9 @@ describe("shippedBy", () => {
     "packages/core/README.md",
     "packages/core/CHANGELOG.md",
     "packages/react/compat/react-16/src/index.ts",
-    "packages/vue/src/index.ts",
+    "packages/stub/src/index.ts",
     "packages/corex/src/index.ts",
-    "e2e/specs/basic.spec.ts",
+    "e2e/specs/standalone.spec.ts",
     "package.json",
   ])("counts %s as shipping nothing", (file) => expect(shippedBy(file, packages)).toBeUndefined());
 });
@@ -51,12 +51,12 @@ describe("checkChangeset", () => {
   });
 
   it("fails when package source changed without a changeset", () => {
-    expect(check(["packages/core/src/store.ts"])).toBe(false);
+    expect(check(["packages/core/src/define/define.ts"])).toBe(false);
   });
 
   it("passes when package source changed with a changeset", () => {
     const changeset = ".changeset/quiet-cats-dance.md";
-    expect(check(["packages/core/src/store.ts", changeset], [changeset])).toBe(true);
+    expect(check(["packages/core/src/define/define.ts", changeset], [changeset])).toBe(true);
   });
 
   it("names each changed package once", () => {

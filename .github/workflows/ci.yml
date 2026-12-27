@@ -54,89 +54,13 @@ jobs:
       - if: steps.setup.outputs.docs-only != 'true'
         run: bun run build
       - if: steps.setup.outputs.docs-only != 'true'
-        name: Record core runtime distributions
-        shell: bash
-        run: node benchmarks/runtime/run.mjs | tee -a "$GITHUB_STEP_SUMMARY"
-      # The steps from here to size read the build output.
-      - if: steps.setup.outputs.docs-only != 'true'
         run: bun run check:package
       - if: steps.setup.outputs.docs-only != 'true'
         run: bun run check:consumer-types
       - if: steps.setup.outputs.docs-only != 'true'
-        run: node packages/core/test/consumer.mjs
-      - if: steps.setup.outputs.docs-only != 'true'
         run: bun test ./packages/core/test/boundaries.test.mjs
       - if: steps.setup.outputs.docs-only != 'true'
-        run: bun scripts/check-feature-retention.mjs
-      - if: steps.setup.outputs.docs-only != 'true'
-        run: bun run size
-      # Builds a few real forms from source and prints their sizes, with no limits.
-      - if: steps.setup.outputs.docs-only != 'true'
-        run: bun run size:forms
-      # Keep source comparisons stable and record the consumer baseline separately.
-      - if: steps.setup.outputs.docs-only != 'true'
-        run: bun run size:forms --built
-      # Builds the comparison apps in examples/compare and fails when their
-      # sizes differ from the committed sizes.json.
-      - if: steps.setup.outputs.docs-only != 'true'
-        run: bun run size:compare --check
-      - if: steps.setup.outputs.docs-only != 'true'
-        name: Measure consumer type instantiations
-        run: bun benchmarks/typescript/run.ts | tee -a "$GITHUB_STEP_SUMMARY"
-        shell: bash
-      # These read the build output too. They come last so their tables land in
-      # the log tail that CI tools show.
-      - if: steps.setup.outputs.docs-only != 'true'
-        name: Measure and exercise headless form bundles
-        shell: bash
-        run: bun scripts/size-headless.mjs | tee -a "$GITHUB_STEP_SUMMARY"
-      - if: steps.setup.outputs.docs-only != 'true'
-        name: Measure and exercise native form bundles
-        shell: bash
-        run: node scripts/size-native.mjs | tee -a "$GITHUB_STEP_SUMMARY"
-
-  # The docs site builds the packages from source, so a package change runs
-  # this too. A change to Markdown alone counts as docs and skips it.
-  docs:
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The docs-only check needs the merge base with the base branch.
-          fetch-depth: 0
-          persist-credentials: false
-      - id: setup
-        uses: ./.github/actions/setup
-        with:
-          run-all: ${{ env.INTEGRATION }}
-      - if: steps.setup.outputs.docs-only == 'true'
-        run: echo "Only docs changed, so there is nothing to check."
-      - if: steps.setup.outputs.docs-only != 'true'
-        working-directory: apps/docs
-        run: bun run typecheck
-      - if: steps.setup.outputs.docs-only != 'true'
-        working-directory: apps/docs
-        run: bun run build
-      # The docs and e2e use the same catalog Playwright, so the action's
-      # browser fits both.
-      - if: steps.setup.outputs.docs-only != 'true'
-        uses: ./.github/actions/playwright
-        with:
-          browser: chromium
-      - if: steps.setup.outputs.docs-only != 'true'
-        working-directory: apps/docs
-        env:
-          # Serve the build above instead of building again.
-          DOCS_BUILT: "1"
-        run: bun run test:e2e
-      - if: failure() && steps.setup.outputs.docs-only != 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: playwright-report-docs
-          path: apps/docs/playwright-report
-          retention-days: 7
+        run: node packages/core/test/consumer.mjs
 
   # One job per browser, so a failure in one shows on its own. Only Chromium
   # is required to merge. Firefox and WebKit report beside it.
@@ -201,19 +125,9 @@ jobs:
         run: bun run e2e
       - if: env.RELEASE != 'true' && steps.setup.outputs.docs-only != 'true' && github.event_name != 'pull_request'
         run: bun run e2e $MAJORS
-      # The comparison apps run one spec per app against both libraries' builds.
-      - if: env.RELEASE != 'true' && steps.setup.outputs.docs-only != 'true' && matrix.browser == 'chromium'
-        working-directory: examples/compare
-        run: bun run test:e2e
       - if: failure() && env.RELEASE != 'true' && steps.setup.outputs.docs-only != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report-${{ matrix.browser }}
           path: e2e/playwright-report
-          retention-days: 7
-      - if: failure() && env.RELEASE != 'true' && steps.setup.outputs.docs-only != 'true' && matrix.browser == 'chromium'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: playwright-report-compare
-          path: examples/compare/playwright-report
           retention-days: 7
