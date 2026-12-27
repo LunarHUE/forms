@@ -26,7 +26,7 @@ export const isPlainObject = (value: unknown): value is Record<string, unknown> 
 };
 
 /**
- * Compares two form values as 0.2 does by default: `Object.is` on primitives,
+ * Compares two form values: `Object.is` on primitives,
  * dates by timestamp, arrays in order, plain objects key by key with a missing
  * key equal to undefined, and everything else by reference.
  */

@@ -1,9 +1,23 @@
 import { isPlainObject, own } from "../internal/equality.js";
 import { restoreOrigin } from "../internal/restore-origin.js";
-import type { PersistOptions, StorageLike } from "../plugins/persist.js";
 import type { Connection } from "./connection.js";
 import { feature, type FeatureContext } from "./feature.js";
 import type { AnySnapshot, OriginJournal } from "./journal.js";
+
+/** The part of `Storage` that `persist` uses. `localStorage` and `sessionStorage` fit. */
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+/** What `persist` takes: the storage key, or the key and the storage. */
+export interface PersistOptions {
+  /** The key the value is saved under. */
+  readonly key: string;
+  /** Where the value is saved. Defaults to `localStorage` where there is one. */
+  readonly storage?: StorageLike | undefined;
+}
 
 /** What `persist` needs of the form it writes to. Any form from the mount functions fits. */
 export interface PersistForm {
@@ -83,7 +97,7 @@ function createPersistence(journal: OriginJournal, form: PersistForm, { key, sto
         for (const [name, item] of Object.entries(value)) {
           // Changed before the form was connected, so newer than what was saved.
           if (!Object.is(own(before, name), own(initial, name))) continue;
-          // As in 0.2, nothing checks that a saved value still has the field's type.
+          // Nothing checks that a saved value still has the field's type.
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion
           form.field(name as never).setValue(item as never, { replace: true, edited: false });
         }

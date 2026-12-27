@@ -1,5 +1,5 @@
 import { expectTypeOf, it } from "vitest";
-import type { MapError } from "../errors.js";
+import type { RawThrownError } from "../errors.js";
 import { field, validate, type DefaultField } from "../fields/field.js";
 import type { FormState } from "../internal/form-state.js";
 import { validateFields } from "./run.js";
@@ -23,7 +23,7 @@ interface Values {
 }
 declare const form: FormState<Values>;
 declare const submittedForm: FormState<Omit<Values, "due"> & { due: Date }>;
-declare const mapError: MapError<{ message: string; code: number }>;
+declare const mapError: (raw: RawThrownError) => { message: string; code: number };
 declare const scope: readonly ("name" | "due")[] | undefined;
 
 it("takes a form that holds the inputs of the fields", () => {

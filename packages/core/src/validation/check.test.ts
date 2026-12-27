@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { FormError } from "../errors.js";
 import { field, validate } from "../fields/field.js";
-import { createFormsCore } from "../index.js";
 import type { ValidatorResult } from "../validator.js";
 import { checkField, checkFields } from "./check.js";
 
@@ -132,17 +131,12 @@ describe("checkFields", () => {
   });
 });
 
-it("finds the same errors in the same order as 0.2", async () => {
+it("finds every error in check order, whichever way each check reports it", () => {
   const checks = [fails("one"), throws(new Error("broken")), () => null, () => [], () => [{ message: "two" }, { message: "three" }], throws("text")];
-  const store = createFormsCore().define({ defaultValues: { a: "" } }).createStore();
-  for (const check of checks) store.root.at("a").registerValidator(check);
-  expect(await store.root.at("a").validate()).toBe(false);
-
   const target = checks.reduce((built, check) => field(built, validate(check)), field(""));
   const messages = checkField(target, "").map((failure) => {
     if (failure.source === "returned") return failure.error.message;
     return failure.cause instanceof Error ? failure.cause.message : String(failure.cause);
   });
   expect(messages).toEqual(["one", "broken", "two", "three", "text"]);
-  expect(store.root.at("a").peek().errors.map((error) => error.message)).toEqual(messages);
 });

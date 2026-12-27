@@ -43,8 +43,8 @@ export type FieldReads<F> = (
 type ReadArgs<Reads> = unknown extends Reads ? [values?: unknown] : [values: Reads];
 
 /**
- * Runs every check of `field` on `value`, in order. As in 0.2, neither an
- * error nor a throw stops the checks after it. An empty list means it passed.
+ * Runs every check of `field` on `value`, in order. Neither an error nor a throw
+ * stops the checks after it. An empty list means it passed.
  *
  * `values` goes only to the checks marked with `~reads`. Another check may
  * have an optional second parameter of its own.

@@ -91,7 +91,7 @@ describe("user errors", () => {
 });
 
 describe("thrown causes", () => {
-  it("become errors in check order with the raw message, as in 0.2", () => {
+  it("become errors in check order with the raw message", () => {
     const { form } = make();
     const name = field("", validate(required), validate(throws(new Error("broken"))), validate(throws("text")), validate(throws(undefined)));
     expect(validateFields(form, { name })).toBe(false);

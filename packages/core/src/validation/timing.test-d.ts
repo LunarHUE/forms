@@ -1,5 +1,5 @@
 import { expectTypeOf, it } from "vitest";
-import type { MapError } from "../errors.js";
+import type { RawThrownError } from "../errors.js";
 import { field, validate, type DefaultField } from "../fields/field.js";
 import type { FormState } from "../internal/form-state.js";
 import { createEditSelector, validateWith, type EditSelector } from "./dependencies.js";
@@ -21,7 +21,7 @@ declare const textForm: FormState<{ start: string; end: number; due: string }>;
 declare const date: DefaultField<string, Date>;
 declare const isNumber: (value: number) => Result;
 declare const afterStart: (end: number, values: { start: number }) => Result;
-declare const mapError: MapError<{ message: string; code: number }>;
+declare const mapError: (raw: RawThrownError) => { message: string; code: number };
 declare const declaredOnly: EditSelector<"start" | "end" | "due", "start" | "end" | "due">;
 declare const step: readonly ("start" | "end")[];
 declare const save: () => Promise<number>;

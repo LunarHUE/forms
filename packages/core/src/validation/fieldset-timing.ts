@@ -23,7 +23,7 @@ import { createTimedWrites, markChecked, type TimedForm, type TimedWrites } from
 declare const AbortController: new () => { readonly signal: PlatformAbortSignal; abort(): void };
 
 export interface FieldsetTimingOptions {
-  /** What first checks a field, as in 0.2. Defaults to `"blur"`. After that, every edit does. */
+  /** What first checks a field. Defaults to `"blur"`. After that, every edit does. */
   readonly on?: ValidateTiming | undefined;
   /**
    * Gets what a check or schema threw after an edit or a blur, which return

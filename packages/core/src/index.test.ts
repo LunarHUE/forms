@@ -1,15 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { latestEngine } from "./define/fixtures/latest-engine.js";
 import { mountForm } from "./define/headless.js";
-import { configOption, debounced, define, each, field, pipe, withEngine, withFields, withRows, type ConfigOption, type PlatformAbortSignal } from "./index.js";
+import { configOption, define, each, field, pipe, withEngine, withFields, withRows, type ConfigOption } from "./index.js";
 import * as root from "./index.js";
 import { createSubmissionEngine } from "./submission/engine.js";
 
 interface Summary extends ConfigOption {
   readonly summary: (values: this["~form"]["input"], props: this["~form"]["props"]) => string;
 }
-
-declare const AbortController: new () => { readonly signal: PlatformAbortSignal };
 
 const engine = createSubmissionEngine;
 const withSummary = configOption<Summary>("summary");
@@ -123,23 +121,6 @@ describe("pipe", () => {
   it("refuses an option that an earlier step added", () => {
     // @ts-expect-error summary is already defined
     expect(() => pipe(define, withSummary, withFields, withSummary)).toThrow('Option "summary" is already defined.');
-  });
-
-  it("still chains validators, and calls them only when the result runs", async () => {
-    const calls: string[] = [];
-    const required = (value: string) => {
-      calls.push(value);
-      return value ? undefined : { message: "Required" };
-    };
-    const ctx = { signal: new AbortController().signal };
-    const check = pipe(required, debounced(async (value: string) => (value === "taken" ? { message: "Taken" } : undefined), 0));
-    expect(calls).toEqual([]);
-    expect(check("", ctx)).toEqual({ message: "Required" });
-    expect(await check("taken", ctx)).toEqual({ message: "Taken" });
-    expect(await check("free", ctx)).toBeUndefined();
-    expect(calls).toEqual(["", "taken", "free"]);
-    // A list of checks can be empty.
-    expect(pipe(...([] as (typeof required)[]))("", ctx)).toBeUndefined();
   });
 });
 

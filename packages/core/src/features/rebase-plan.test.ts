@@ -206,7 +206,7 @@ describe("planRebase on arrays", () => {
     expect(kept.kept).toEqual([["rows"]]);
   });
 
-  it("pairs positional rows with the incoming items by index, as 0.2 does", () => {
+  it("pairs positional rows with the incoming items by index", () => {
     const result = planRows({ baseline, incoming: [item("b"), item("a")], resolve: () => "keep" });
     expect(result.kept).toEqual([["rows", "k0", "id"], ["rows", "k0", "t"], ["rows", "k1", "id"], ["rows", "k1", "t"]]);
   });

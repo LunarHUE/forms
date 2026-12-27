@@ -117,7 +117,7 @@ export type CheckFree<Added extends ConfigOption, Options extends ConfigOption> 
   ? unknown
   : OptionError<`Option "${OptionKeys<Added> & OptionKeys<Options> & string}" is already defined.`>;
 
-/** The public `define`, or what a step made from it. `optionNames` is how `pipe` tells one from a validator. */
+/** The public `define`, or what a step made from it. */
 export interface NamedDefine {
   (config: never): AnyDefinition;
   readonly "~options"?: ConfigOption;

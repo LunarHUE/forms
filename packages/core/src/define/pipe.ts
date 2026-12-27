@@ -1,5 +1,15 @@
 type Step<A, B> = (value: A) => B;
 
+/**
+ * Applies steps from left to right, each to what the one before it returned:
+ *
+ * ```ts
+ * const defineTeam = pipe(define, withAudit, withFields, withRows);
+ * ```
+ *
+ * is `withRows(withFields(withAudit(define)))`. Each step runs once, here. The
+ * result can start another `pipe`. It takes at most ten steps.
+ */
 // Contextual overloads let TypeScript instantiate a generic step against
 // the previous result. A recursive tuple would lose that inference.
 export function pipe<A>(value: A): A;

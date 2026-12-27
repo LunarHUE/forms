@@ -10,9 +10,6 @@ import { withReject } from "../define/with-submission.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
 import type { Row } from "../fields/rows.js";
-import { arrays } from "../plugins/arrays.js";
-import { history as referenceHistory } from "../plugins/history.js";
-import { testStore } from "../plugins/testing.js";
 import { createSubmissionEngine } from "../submission/engine.js";
 import { createAsyncChecks } from "../validation/async.js";
 import { history } from "./history.js";
@@ -75,7 +72,7 @@ function setup({ members = [a, b, c], declared = keyed, timed = false, onStale, 
   };
 }
 
-/** The same commands on the 0.2 store and on a mounted form. Indexes are the ones before each command. */
+/** Commands on a mounted form by index. Indexes are the ones before each command. */
 interface Editor {
   readonly members: () => readonly Member[];
   /** What identifies each row, in order. */
@@ -88,29 +85,6 @@ interface Editor {
   readonly step: (fn: () => void) => void;
   readonly undo: () => boolean;
   readonly redo: () => boolean;
-}
-
-function reference(): Editor {
-  const { store, flush } = testStore({ defaultValues: { members: [a, b, c, d] }, plugins: [arrays(), referenceHistory()] });
-  const members = store.root.at("members");
-  return {
-    members: () => members.peek().value,
-    identities: () => members.peek().keys,
-    move: (from, to) => { members.move(from, to); },
-    insert: (index, item) => { members.insert(index, item); },
-    remove: (index) => { members.remove(index); },
-    rename(index, email) {
-      const key = members.peek().keys[index];
-      if (key !== undefined) members.item(key).at("email").setValue(email);
-    },
-    step(fn) {
-      fn();
-      // 0.2 makes a step of each task.
-      flush();
-    },
-    undo: () => store.plugins.history.undo(),
-    redo: () => store.plugins.history.redo(),
-  };
 }
 
 function mounted(declared: typeof keyed = keyed): Editor {
@@ -164,7 +138,7 @@ function trace(editor: Editor, steps: Steps) {
 
 const added: Member = { id: 9, email: "n" };
 
-describe("rows with keys, as in 0.2", () => {
+describe("rows with keys", () => {
   it.each<[string, Steps, string[]]>([
     ["a move down", [(on) => { on.move(0, 2); }], ["1=2 2=3c 0=1a 3=4d", "0=1a 1=2 2=3c 3=4d", "1=2 2=3c 0=1a 3=4d"]],
     ["a move up", [(on) => { on.move(3, 1); }], ["0=1a 3=4d 1=2 2=3c", "0=1a 1=2 2=3c 3=4d", "0=1a 3=4d 1=2 2=3c"]],
@@ -191,17 +165,18 @@ describe("rows with keys, as in 0.2", () => {
       ],
     ],
   ])("undo and redo %s", (_name, steps, expected) => {
-    expect(trace(reference(), steps)).toEqual(expected);
     expect(trace(mounted(), steps)).toEqual(expected);
   });
 });
 
 describe("rows without keys", () => {
-  it("stay through undo and redo of an edit in a row, as in 0.2", () => {
+  it("stay through undo and redo of an edit in a row", () => {
     const steps: Steps = [(on) => { on.rename(1, "x"); }, (on) => { on.rename(3, "y"); }];
-    const seen = trace(mounted(each(row)), steps);
-    expect(seen).toEqual(trace(reference(), steps));
-    expect(seen[seen.length - 1]).toBe("0=1a 1=2x 2=3c 3=4y");
+    expect(trace(mounted(each(row)), steps)).toEqual([
+      "0=1a 1=2x 2=3c 3=4d", "0=1a 1=2x 2=3c 3=4y",
+      "0=1a 1=2x 2=3c 3=4d", "0=1a 1=2 2=3c 3=4d",
+      "0=1a 1=2x 2=3c 3=4d", "0=1a 1=2x 2=3c 3=4y",
+    ]);
   });
 });
 

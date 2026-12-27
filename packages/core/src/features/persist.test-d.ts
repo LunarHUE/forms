@@ -8,12 +8,11 @@ import { withFields } from "../define/with-fields.js";
 import { mountFields, withOutput } from "../define/with-output.js";
 import { each } from "../fields/each.js";
 import { field } from "../fields/field.js";
-import type { PersistOptions, StorageLike } from "../plugins/persist.js";
 import { createSubmissionEngine } from "../submission/engine.js";
 import { type Connection, connection } from "./connection.js";
 import { feature, type FeatureStep } from "./feature.js";
 import { type Journal, journal, type OriginJournal } from "./journal.js";
-import { persist, type PersistForm } from "./persist.js";
+import { persist, type PersistForm, type PersistOptions, type StorageLike } from "./persist.js";
 
 const engine = createSubmissionEngine;
 const definition = defineForm({ defaultValues: { name: "", tags: ["a"] }, onSubmit: () => {} });

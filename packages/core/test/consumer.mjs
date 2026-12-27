@@ -1,77 +1,85 @@
 // Run with Node after build to exercise package self-references through exports.
 // During development, Bun can resolve the same imports with --conditions=@lunarhue/source.
 import assert from "node:assert/strict";
-import { createFormsCore } from "@lunarhue/forms-core";
-import { arrays, dirty } from "@lunarhue/forms-core/plugins";
+import { createRequire } from "node:module";
+import * as core from "@lunarhue/forms-core";
 
-// Keep public API wiring here so the scenarios below can run across the rewrite.
+const { define, each, field, pipe, validate, withFeatures, withFields, withHistory, withRows, withValidation } = core;
+
+// The CommonJS build has the same exports.
+const required = createRequire(import.meta.url)("@lunarhue/forms-core");
+assert.deepEqual(Object.keys(required).toSorted(), Object.keys(core).toSorted());
+
+/** Mounts forms as the adapters do. */
 function editor(save) {
-  const definition = createFormsCore({ plugins: [arrays(), dirty()] }).define({
-    defaultValues: { rows: [{ title: "a" }, { title: "b" }] },
-    onSubmit: ({ rows }, { signal }) => save(rows.map((row) => row.title), signal),
-  });
+  const title = field("", validate((value) => (value ? undefined : { message: "Required" })));
+  const definition = withFeatures(
+    pipe(define, withFields, withRows, withValidation)({
+      fields: { rows: each({ title }) },
+      defaultValues: { rows: [{ title: "a" }, { title: "b" }] },
+      onSubmit: ({ rows }, { signal }) => save(rows.map((row) => row.title), signal),
+    }),
+    withHistory(),
+  );
   return () => {
-    const form = definition.createStore();
-    const rows = form.root.at("rows");
-    return {
-      changed: () => form.root.peek().dirty,
-      titles: () => rows.peek().value.map((row) => row.title),
-      row(index) {
-        const title = rows.item(rows.peek().keys[index]).at("title");
-        return { read: () => title.peek().value, rename: (value) => title.setValue(value) };
-      },
-      move: (from, to) => rows.move(from, to),
-      subscribe: (notify) => form.subscribe(rows.path, notify),
-      batch: (run) => form.batch(run),
-      submit: () => form.submit(),
-      settlement: () => form.getFormSnapshot().submission,
-      reset: () => form.reset(),
-    };
+    const instance = definition["~mount"]();
+    instance.connect();
+    return instance;
   };
 }
 
-const mount = editor((titles) => titles);
+const titles = ({ form }) => form.get().values.rows.map((row) => row.title);
+
+const mount = editor((saved) => saved);
 const first = mount();
 const second = mount();
-const original = first.row(0);
+const rows = first.form.rows("rows");
+const [original] = rows.get().rows;
+const title = rows.field(original, "title");
 const changes = [];
-const stop = first.subscribe(() => changes.push(first.titles()));
-first.batch(() => {
-  first.move(0, 1);
-  original.rename("renamed");
+const stop = first.form.field("rows").subscribe(() => changes.push(titles(first)));
+first.form.run(() => {
+  rows.move(original, 1);
+  title.setValue("renamed");
 });
 stop();
 assert.deepEqual(changes, [["b", "renamed"]]);
-assert.equal(original.read(), "renamed");
-assert.equal(first.changed(), true);
-assert.equal(second.changed(), false);
-assert.deepEqual(second.titles(), ["a", "b"]);
-assert.deepEqual((await first.submit()).result, ["b", "renamed"]);
-first.reset();
-assert.equal(first.changed(), false);
-assert.deepEqual(first.titles(), ["a", "b"]);
+assert.equal(title.get().value, "renamed");
+assert.equal(first.form.field("rows").get().dirty, true);
+assert.equal(second.form.field("rows").get().dirty, false);
+assert.deepEqual(titles(second), ["a", "b"]);
+assert.deepEqual((await first.form.submit()).result, ["b", "renamed"]);
+
+title.setValue("");
+assert.equal((await first.form.submit()).status, "invalid");
+assert.deepEqual(title.get().errors.map((error) => error.message), ["Required"]);
+
+first.form.history.undo();
+assert.deepEqual(titles(first), ["b", "renamed"]);
+first.form.reset();
+assert.equal(first.form.field("rows").get().dirty, false);
+assert.deepEqual(titles(first), ["a", "b"]);
 assert.equal(changes.length, 1);
 
-// Reset a pending save while another instance remains usable. Completion of
-// the abandoned attempt must never overwrite a later submission.
+// Unmount during a pending save while another instance remains usable. The
+// signal aborts and the late result is dropped.
 const started = Promise.withResolvers();
 const pending = Promise.withResolvers();
-const create = editor((titles, signal) => {
-  if (titles[0] !== "slow") return titles;
+const create = editor((saved, signal) => {
+  if (saved[0] !== "slow") return saved;
   started.resolve(signal);
   return pending.promise;
 });
 const active = create();
-active.row(0).rename("slow");
-const attempt = active.submit();
-assert.equal(active.submit(), attempt);
+const activeRows = active.form.rows("rows");
+activeRows.field(activeRows.get().rows[0], "title").setValue("slow");
+const attempt = active.form.submit();
 const signal = await started.promise;
-assert.equal((await create().submit()).status, "succeeded");
-active.reset();
+assert.equal((await create().form.submit()).status, "succeeded");
+active.disconnect();
 assert.equal(signal.aborted, true);
-assert.equal(active.settlement().status, "idle");
-const latest = await active.submit();
-assert.equal(latest.status, "succeeded");
 pending.resolve(["stale"]);
-await attempt;
-assert.equal(active.settlement(), latest);
+assert.equal((await attempt).status, "cancelled");
+active.connect();
+active.form.reset();
+assert.deepEqual((await active.form.submit()).result, ["a", "b"]);

@@ -25,7 +25,6 @@ const stop = () => {
   throw new Error("stop");
 };
 
-// The 0.2 cases are under "two sources" in store/errors.test.ts.
 describe("validation issues in the form state", () => {
   it("come before the user errors, whichever is set first", () => {
     const { get, setErrors, replaceIssues, log } = make();

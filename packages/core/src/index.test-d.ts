@@ -5,7 +5,6 @@ import {
   define,
   each,
   field,
-  fieldValidators,
   pipe,
   withEngine,
   withFields,
@@ -339,17 +338,8 @@ describe("pipe", () => {
     pipe(pipe(define, withFields, withRows), withAudit);
   });
 
-  it("keeps a step that returns any define function apart from a validator", () => {
+  it("takes a step that returns any define function", () => {
     expectTypeOf(pipe(define, same, withFields)).toEqualTypeOf(withFields(define));
-  });
-
-  it("still infers validators, from the first check or from where they go", () => {
-    const chained = pipe(required, (value) => (value.length > 1 ? undefined : { message: "Short", code: 1 }));
-    expectTypeOf(chained).parameter(0).toEqualTypeOf<string>();
-    expectTypeOf(chained).returns.extract<{ code: number }>().toEqualTypeOf<{ message: string; code: number }>();
-    fieldValidators<{ name: string }>({ name: pipe((value) => (value.trim() ? undefined : { message: "Required" }), required) });
-    // @ts-expect-error both checks get the same value
-    pipe(required, (value: number) => (value ? undefined : { message: "Zero" }));
   });
 });
 

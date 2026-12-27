@@ -102,8 +102,7 @@ describe("state", () => {
   });
 });
 
-// The 0.2 cases are in store/handles.test.ts.
-describe("setValue, as in 0.2", () => {
+describe("setValue", () => {
   it("merges an object one level deep, into a missing one too", () => {
     const { form, field } = make();
     const user = field("user");

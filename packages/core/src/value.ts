@@ -23,13 +23,10 @@ export type PlatformAbortSignal = typeof globalThis extends { readonly AbortSign
 /** The environment's `Blob` type, or `never` when the environment declares none. */
 export type PlatformBlob = typeof globalThis extends { readonly Blob: { readonly prototype: infer B } } ? B : never;
 
-/** The environment's `File` type, or `never` when the environment declares none. */
-export type PlatformFile = typeof globalThis extends { readonly File: { readonly prototype: infer F } } ? F : never;
-
 /**
  * Values a form treats as a single leaf: primitives, `Date`, `Blob` and
- * `File`, `Map`, `Set` and functions. A leaf gets a leaf handle, has no child
- * handles, and is never made readonly or partial by the helpers here.
+ * `File`, `Map`, `Set` and functions. A leaf has no fields
+ * of its own, and the helpers here never make it readonly.
  */
 export type LeafValue =
   | string
@@ -60,18 +57,6 @@ export type DeepReadonly<T> = T extends LeafValue
     : T;
 
 /**
- * `T` with every object key optional, at every depth. Arrays and leaves are
- * taken whole. A key set to undefined counts as missing.
- */
-export type DeepPartial<T> = unknown extends T
-  ? T
-  : T extends LeafValue | readonly unknown[]
-    ? T
-    : T extends object
-      ? { [K in keyof T]?: DeepPartial<T[K]> | undefined }
-      : T;
-
-/**
  * The child keys of an object value. For a union of objects it is every key
  * of every member. `null` and `undefined` in `V` add no keys.
  */
@@ -91,7 +76,7 @@ export type ItemOf<V> = NonNullable<V> extends readonly (infer I)[] ? I : never;
 export type IsUnknown<V> = unknown extends V ? true : false;
 
 /**
- * Which handle a value gets. `null` and `undefined` don't count, so
+ * Which kind of field a value gets. `null` and `undefined` don't count, so
  * `Address | undefined` is an object. A union that mixes leaves with objects
  * or arrays is a leaf. `unknown` and `any` are `"any"`.
  */
@@ -108,89 +93,6 @@ export type ShapeOf<V> =
 
 /** True when `T` has more than one member. */
 export type IsUnion<T, All = T> = T extends unknown ? ([All] extends [T] ? false : true) : never;
-
-/** True when every member of `T` is a plain object: not a leaf and not an array. */
-type IsPlainObjects<T> = [T] extends [object] ? ([Extract<T, LeafValue | readonly unknown[]>] extends [never] ? true : false) : false;
-
-/**
- * True when a union has no empty value for an adapter to start from: two or
- * more members besides `null` and `undefined`, where `boolean` counts as one
- * member. A union of plain objects doesn't count, since it is read as a
- * discriminated union.
- */
-type IsPlainUnion<T, N = NonNullable<T>, R = Exclude<N, boolean>> = [R] extends [never]
-  ? false
-  : [Extract<N, boolean>] extends [never]
-    ? IsPlainObjects<R> extends true
-      ? false
-      : true extends IsUnion<R>
-        ? true
-        : false
-    : true;
-
-/** True for a string, number or bigint literal, or a boolean. False for a wide `string`, `number` or `bigint` and for anything else. */
-type IsLiteral<T> = T extends string
-  ? string extends T
-    ? false
-    : true
-  : T extends number
-    ? number extends T
-      ? false
-      : true
-    : T extends bigint
-      ? bigint extends T
-        ? false
-        : true
-      : T extends boolean
-        ? true
-        : false;
-
-/**
- * True when `T` is a union of literals, such as a picklist's value: two or
- * more members besides `null` and `undefined`, each a literal or `boolean`.
- * A plain `boolean` doesn't count.
- */
-export type IsLiteralUnion<T> = IsPlainUnion<T> extends true ? (false extends IsLiteral<NonNullable<T>> ? false : true) : false;
-
-/**
- * `Draft` of an array item. A union of literals stays as it is: in an array
- * of picked options a missing option is a missing item, not an empty one.
- */
-type DraftItem<T> = unknown extends T ? T : IsLiteralUnion<T> extends true ? T : Draft<T>;
-
-/** `Draft` of one union member. */
-type DraftMember<T> = T extends string | boolean | null | undefined
-  ? T
-  : T extends number | bigint
-    ? number extends T
-      ? T | undefined
-      : bigint extends T
-        ? T | undefined
-        : T
-    : T extends LeafValue
-      ? T | undefined
-      : T extends readonly unknown[]
-        ? number extends T["length"]
-          ? { [K in keyof T]: DraftItem<T[K]> }
-          : { [K in keyof T]: Draft<T[K]> } | undefined
-        : { [K in keyof T]: Draft<T[K]> };
-
-/**
- * The value a form holds before the user fills it in, when a schema adapter
- * builds its defaults. Strings and booleans stay as they are, since they
- * start at `""` and `false`. A single string, number or bigint literal stays
- * as it is, since it starts at its value. Arrays become arrays of drafts,
- * except that an array of a union of literals keeps its items as they are:
- * a checkbox group leaves an unpicked option out instead of holding an
- * empty item. Tuples become tuples of drafts or `undefined`. Plain objects
- * get a draft of each property and keep their modifiers. A union of plain objects is
- * read as a discriminated union and gets a draft of each member. Every other
- * value, including `number`, `Date` and unions of literals, may also be
- * `undefined`. A class instance other than the leaves in `LeafValue` can't be
- * told apart from a plain object, so it is drafted as one. `unknown` and
- * `any` stay as they are.
- */
-export type Draft<T> = unknown extends T ? T : IsPlainUnion<T> extends true ? DraftMember<T> | undefined : DraftMember<T>;
 
 /**
  * True when `T` reads as a declared union: two or more members besides
