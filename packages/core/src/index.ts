@@ -2,6 +2,28 @@ export { define } from "./define/define.js";
 export { configOption } from "./define/extension.js";
 export { pipe } from "./define/pipe.js";
 export { withEngine } from "./define/with-engine.js";
+export { withSubmission, withReject } from "./define/with-submission.js";
+export { withAutosave } from "./define/with-autosave.js";
+export { withBaselineOnSubmit } from "./define/with-baseline-on-submit.js";
+export type { AutosaveOptions, AutosaveStep } from "./define/with-autosave.js";
+export type { BaselineStep } from "./define/with-baseline-on-submit.js";
+export type { Autosave, AutosaveStatus } from "./features/autosave.js";
+export type {
+  SubmissionContext,
+  SubmissionDefine,
+  SubmissionDefinition,
+  SubmissionFieldsDefine,
+  SubmissionForm,
+  SubmissionRowsDefine,
+  SubmissionSchemaDefine,
+  SubmissionStep,
+  SubmissionValidatedDefine,
+  SubmitCall,
+  ValidatedSubmissionDefinition,
+} from "./define/with-submission.js";
+export { createSubmissionEngine } from "./submission/engine.js";
+export { latestWins } from "./submission/latest-wins.js";
+export type { ErrorPlacement, SubmittedErrors } from "./submission/place.js";
 export { withFields } from "./define/with-fields.js";
 export { withRows } from "./define/with-rows.js";
 export { each } from "./fields/each.js";

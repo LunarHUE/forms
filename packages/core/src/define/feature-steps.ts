@@ -1,16 +1,16 @@
+import type { Connection } from "../features/connection.js";
+import type { OriginJournal } from "../features/journal.js";
 import { bind, bindRebase, type BindOptions } from "../features/bind.js";
-import { type Connection, connection } from "../features/connection.js";
 import type { FeatureError } from "../features/feature.js";
 import { type History, history } from "../features/history.js";
-import { journal, type OriginJournal } from "../features/journal.js";
 import { persist, type PersistOptions } from "../features/persist.js";
-import type { FeaturePlan, NoFeatures } from "../features/plan.js";
 import { type Rebase, rebase } from "../features/rebase.js";
 import type { RebaseConflict, RebaseDecision } from "../features/rebase-plan.js";
 import type { TrackedRows } from "../fields/keyed-rows.js";
 import { own } from "../internal/equality.js";
 import type { DeepReadonly } from "../value.js";
 import type { InputOf, PropsOf } from "./definition.js";
+import { connected, journaled, type Plan } from "./plan-steps.js";
 import { type CheckFeature, type FeaturedDefinition, type FeatureForm, type InstallFeature, type MountableDefinition, type SetUpFeature, withFeature } from "./with-feature.js";
 
 /** Adds one feature to a definition, given what the step before it returned. */
@@ -83,25 +83,6 @@ export type HistoryStep = <D extends MountableDefinition>(
 export type PersistStep<Props> = <D extends MountableDefinition>(
   definition: D & CheckProps<D, Props> & CheckFeature<"persist", D>,
 ) => FeaturedDefinition<D, { readonly persist: void }>;
-
-type Plan<Features extends object> = FeaturePlan<FeatureForm, Features>;
-
-const has = (plan: Plan<object>, name: string) => plan.features.some((planned) => planned.name === name);
-
-/** `plan` with a journal. Every step that needs one shares it. */
-function journaled<Features extends object>(plan: Plan<Features>): Plan<Features & { readonly journal: OriginJournal }> {
-  // `has` tells what the plan's type doesn't.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return (has(plan, "journal") ? plan : journal()(plan as Plan<NoFeatures>)) as Plan<Features & { readonly journal: OriginJournal }>;
-}
-
-/** `plan` with a journal and a connection. */
-function connected(plan: Plan<object>): Plan<{ readonly journal: OriginJournal; readonly connection: Connection }> {
-  const next = journaled(plan);
-  // As above.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return (has(next, "connection") ? next : connection()(next)) as Plan<{ readonly journal: OriginJournal; readonly connection: Connection }>;
-}
 
 /** The option for one new form. No option is a function itself. */
 const optionFor = <Option extends object | string>(option: PerForm<Option, never>, props: unknown): Option =>

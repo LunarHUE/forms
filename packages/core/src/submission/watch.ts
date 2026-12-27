@@ -11,6 +11,8 @@ export interface AttemptWatcher {
 /** Where one form's watcher goes. Empty until something watches. */
 export interface WatchSlot {
   watcher?: AttemptWatcher;
+  /** Makes the submit that `submit` calls a quiet one. Only `autosaveEngine` sets it. */
+  quietly?: <T>(this: void, submit: () => T) => T;
 }
 
 const slots = /* @__PURE__ */ new WeakMap<object, WatchSlot>();
