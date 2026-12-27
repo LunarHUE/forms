@@ -1,8 +1,8 @@
 import type { FormError } from "@lunarhue/forms-react";
 import type { Machine } from "./fields.js";
 
-/** Names use the row indexes of the submitted machine. */
-export type SaveErrors = Partial<Record<`disks.${number}.partitions.${number}.mount`, FormError>>;
+/** Names use the row indexes of the submitted machine. `quota` is about no field of the form. */
+export type SaveErrors = Partial<Record<`disks.${number}.partitions.${number}.mount` | "quota", FormError>>;
 
 export interface MachineApi {
   readonly initial: Machine;
@@ -44,6 +44,8 @@ export function createMachineApi(): MachineApi {
           if (mount === "/boot") errors[name] = { message: "/boot is reserved by the host" };
         }
       }
+      const total = machine.disks.flatMap((disk) => disk.partitions).reduce((sum, { size }) => sum + Number(size), 0);
+      if (total > 2000) errors.quota = { message: "A machine can have up to 2000 GB" };
       if (Object.keys(errors).length > 0) return errors;
       stored = machine;
       return undefined;
