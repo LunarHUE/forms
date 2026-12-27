@@ -149,6 +149,14 @@
         "valibot": "catalog:",
         "zod": "catalog:",
       },
+      "peerDependencies": {
+        "valibot": "^1.0.0",
+        "zod": "^4.0.0",
+      },
+      "optionalPeers": [
+        "valibot",
+        "zod",
+      ],
     },
     "packages/react": {
       "name": "@lunarhue/forms-react",
@@ -236,7 +244,6 @@
       "devDependencies": {
         "@lunarhue/forms-react": "workspace:*",
         "@lunarhue/forms-solid": "workspace:*",
-        "@solidjs/vite-plugin": "catalog:",
         "@solidjs/web": "catalog:",
         "@types/node": "catalog:",
         "@types/react": "catalog:",

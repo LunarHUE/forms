@@ -128,9 +128,7 @@ outside the workspace until its examples use the standalone API.
 
 CI enforces size limits and tree shaking. After building, run `bun run size`
 and `bun scripts/check-feature-retention.mjs` to check
-which features reach a consumer bundle. The headless and native fixtures
-are available through `bun scripts/size-headless.mjs` and
-`node scripts/size-native.mjs`.
+which features reach a consumer bundle.
 
 ## Code style
 

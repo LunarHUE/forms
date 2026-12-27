@@ -33,13 +33,26 @@ export const required = validate((value: string) => (value ? undefined : { messa
 export const free = validateAsync(async (value: string) => (value === "taken" ? { message: "Taken" } : undefined));
 export const custom = (_value: string, { source }: { source: string }) => source === "custom";
 export const unique = validateRows<{ sku: string }>((rows) => (rows.length > 1 ? { message: "Twice", path: [1, "sku"] } : undefined));
-export const username = field("", free, debounceAsync(300));
+export const username = field("", debounce(300, free));
 export const token = field("", submitWhen(["source"], custom), validateWhen(["source"], custom), required);
 export const again = field("", validateWith(["username"], (value: string, { username }: { username: string }) => (value === username ? undefined : { message: "Different" })));
 export const total = schemaField(count);
 export const lines = field(each({ sku: field("", required), count: schemaField(count, "1") }), unique);
 export const checkedFields = { source: field(""), username, again, token, total, lines };
 export const defineChecked = pipe(define, summary, withFields, withRows, withValidation);
+export const defineApp = pipe(define, withFields, withUI({ components: { Save: () => null } }));
+export const appForm = defineApp({ fields: { name: field("") }, ui: { components: { Clear: () => null } } });
+export const kit = createFormUI({ fields: { Text: (_props: { readonly field: TextFieldView; readonly label: string }) => null }, components: { Send: () => null } });
+export const useApp = () => ${hook}(appForm);
+export const useText = () => ${hook}(kitForm).Text;
+export const withKit = withUI(kit);
+export const defineKit = pipe(define, withFields, withRows, withValidation, withKit);
+export const kitForm = defineKit({ fields: { name: field(""), people: each({ address: fieldset({ street: field("") }) }) } });
+export const definePlainSubmit = pipe(define, withSubmission<SaveIntent>(), withUI(kit));
+export const defineFieldsSubmit = pipe(define, withFields, withSubmission<SaveIntent>(), withUI(kit));
+export const defineRowsSubmit = pipe(define, withFields, withRows, withSubmission<SaveIntent>(), withUI(kit));
+export const defineCheckedSubmit = pipe(define, withFields, withValidation, withSubmission<SaveIntent>(), withUI(kit));
+export const defineSchemaSubmit = pipe(define, withFields, withValidation, withSchema(), withSubmission<SaveIntent>(), withUI(kit));
 export const timing = fieldTiming({ on: "input" });
 export const defineTimed = pipe(define, withFields, withRows, withTimedValidation(timing));
 export const checkedOrder = defineChecked({
@@ -136,11 +149,14 @@ interface Names {
 const everything = (entry: string, { hook, fieldHook, pendingHook, textRef, rowsHook, webSubmit }: Names) => `
 import {
   configOption,
-  debounceAsync,
+  createFormUI,
+  debounce,
   define,
   each,
   field,
+  fieldset,
   fieldTiming,
+  handleSubmit,
   ${hook},
   ${fieldHook},
   ${pendingHook},
@@ -166,6 +182,7 @@ import {
   withFeature,
   withFeatures,
   withFields,
+  withUI,
   withHistory,
   withPersist,
   withRebase,
@@ -185,6 +202,7 @@ import {
   type SubmissionEngine,
   type SubmissionHooks,
   type SubmitContext,
+  type TextFieldView,
 } from "${entry}";
 
 export interface Summary extends ConfigOption {
@@ -193,7 +211,7 @@ export interface Summary extends ConfigOption {
 export const summary = configOption<Summary>("summary");
 export const defineSummary = summary(define);
 export const defineContact = withFields(defineSummary);
-export const address = { street: field(""), city: field("Oslo") };
+export const address = fieldset({ street: field(""), city: field("Oslo") });
 
 export const profile = define({ defaultValues: { name: "" }, onSubmit: async (values) => values.name.length });
 export const invite = define((props: { readonly email: string }) => ({ defaultValues: { email: props.email } }));
@@ -251,9 +269,12 @@ export const useProfileButton = () => useProfileSubmit().submitProps();
 export declare const publisher: { readonly submit: (intent: "draft" | "publish") => Promise<void> };
 export const usePublish = () => ${webSubmit}(publisher, { fallback: "draft" });
 export const publish = webSubmit(publisher, { fallback: "draft" });
+export const onPublish = handleSubmit(publisher, "publish");
+export const useProfileOnSubmit = () => handleSubmit(${hook}(profile));
 export interface SaveIntent { action: "draft" | "publish" }
 export const defineTeam = pipe(define, withFields, withRows, withValidation, withSubmission<SaveIntent>(), withRowErrors);
-export const teamSubmission = defineTeam({
+export const defineTeamUI = pipe(defineTeam, withUI({ components: { Save: () => null } }));
+export const teamSubmission = defineTeamUI({
   fields: { members: each({ name: field("") }) },
   onSubmit: (_, { reject, intent }) => intent.action === "publish" && reject({ "members.0.name": { message: "Taken" } })?.applied,
 });

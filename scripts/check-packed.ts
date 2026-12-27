@@ -22,7 +22,7 @@ const solidPackage = "@lunarhue/forms-solid";
 
 /** Every published package and its public subpaths, besides `./package.json`. */
 const published: Readonly<Record<string, readonly string[]>> = {
-  [corePackage]: ["."],
+  [corePackage]: [".", "./adapter", "./zod", "./valibot"],
   // `./legacy` is what an app aliases `#lunarhue/react` to when its bundler can't set conditions.
   [reactPackage]: [".", "./legacy"],
   [solidPackage]: [".", "./v1"],
@@ -74,8 +74,10 @@ const defineTeam = (entry: string): string => `
     const button = {};
     web.submitProps({ action: "publish" }).ref(button);
     const target = {};
-    web.formProps.onSubmit({ target, currentTarget: target, submitter: button, preventDefault() {} });
+    web.handleSubmit({ target, currentTarget: target, submitter: button, preventDefault() {} });
     // The default engine joins the attempt that the button started.
+    assert.equal((await form.submit()).result, "Grace 1 publish");
+    forms.handleSubmit(form, { action: "publish" })({ target, currentTarget: target, preventDefault() {} });
     assert.equal((await form.submit()).result, "Grace 1 publish");
   }
 `;
@@ -95,7 +97,7 @@ const renderReact = (major: number, condition?: string): string => `
     const ref = forms.useTextRef(name);
     const checking = forms.useFieldPending(name);
     const { value } = forms.useFieldState(name);
-    return createElement("form", web.formProps,
+    return createElement("form", { onSubmit: web.handleSubmit },
       createElement("input", { ref, value, onChange() {} }),
       createElement("output", null, String(checking)),
       forms.useRows(members).map((row) => createElement(Member, { key: row.key, handle: members.field(row, "email") })),
@@ -169,6 +171,20 @@ function solid1(version: "1.8" | "1.9"): Consumer {
 
 const consumers: readonly Consumer[] = [
   { name: "core", packages: [], peers: {} },
+  ...(["zod", "valibot"] as const).map((peer) => ({
+    name: `core with ${peer}`,
+    packages: [],
+    peers: { [peer]: `packages/core/node_modules/${peer}` },
+    exercise: `
+      const core = await load("${corePackage}");
+      const { ${peer === "zod" ? "withZod" : "withValibot"}: adapter } = await load("${corePackage}/${peer}");
+      const defineForm = core.pipe(core.define, core.withFields, core.withValidation, adapter());
+      const lib = await load("${peer}");
+      const role = ${peer === "zod" ? 'lib.string().default("user")' : 'lib.optional(lib.string(), "user")'};
+      const definition = defineForm({ schema: lib.object({ role }) });
+      assert.deepEqual(definition.resolve().defaultValues, { role: "user" });
+    `,
+  })),
   react(16, legacy),
   react(17, legacy),
   react(18),
@@ -252,7 +268,12 @@ function check(consumer: Consumer, dir: string, tarballs: ReadonlyMap<string, st
     symlinkSync(realpathSync(join(root, path)), join(modules, name), "dir");
   }
 
-  const specifiers = installed.flatMap((name) => entries(modules, name, consumer.skip ?? []));
+  // Each schema integration must load with only its own peer installed.
+  const skip = [...(consumer.skip ?? [])];
+  for (const peer of ["zod", "valibot"]) {
+    if (!(peer in consumer.peers)) skip.push(`${corePackage}/${peer}`);
+  }
+  const specifiers = installed.flatMap((name) => entries(modules, name, skip));
   const outputs = new Set<string>();
   for (const format of consumer.formats ?? (["import", "require"] as const)) {
     const file = format === "import" ? "main.mjs" : "main.cjs";

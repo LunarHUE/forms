@@ -38,16 +38,16 @@ for (const selected of ["createSubmissionEngine", "custom", "latestWins(createSu
   assert.equal(hasLatestWins, selected.startsWith("latestWins"), `${selected} build, latest-wins`);
 }
 
-for (const step of ["validate(check)", "validateAsync(check)", "validateAsync(check), debounceAsync(300)"]) {
+for (const step of ["validate(check)", "validateAsync(check)", "debounce(300, validateAsync(check))"]) {
   // All are imported. A form without asynchronous checks doesn't bundle their runner, nor the timer unless one waits.
   const { modules } = await bundle("async", `
-    import { field, validate, debounceAsync, validateAsync } from "../packages/core/dist/esm/index.js";
+    import { field, validate, debounce, validateAsync } from "../packages/core/dist/esm/index.js";
     export const declare = check => field("", ${step});
   `);
   const hasAsync = modules.some(id => id.endsWith("/validation/validate-async.js"));
-  assert.equal(hasAsync, step.startsWith("validateAsync"), `${step} build, asynchronous checks`);
-  const hasDebounce = modules.some(id => id.endsWith("/validation/debounce-async.js"));
-  assert.equal(hasDebounce, step.includes("debounceAsync"), `${step} build, debounce`);
+  assert.equal(hasAsync, step.includes("validateAsync"), `${step} build, asynchronous checks`);
+  const hasDebounce = modules.some(id => id.endsWith("/validation/debounce.js"));
+  assert.equal(hasDebounce, step.includes("debounce"), `${step} build, debounce`);
 }
 
 
@@ -57,7 +57,6 @@ const mounting = [
   "define/define",
   "define/definition",
   "define/headless",
-  "define/mount",
   "define/with-engine",
   "internal/equality",
   "internal/field-handle",
@@ -68,17 +67,19 @@ const mounting = [
   "submission/engine",
 ];
 // What `withRows` uses. Only its own form has the first two, and any mounted form has the rest.
-const rowModules = ["fields/keyed-rows", "fields/rows", "internal/equality", "internal/form-state", "internal/memo", "internal/write"];
+const rowModules = ["fields/cells", "fields/field", "fields/fieldset", "fields/keyed-rows", "fields/nesting", "fields/rows", "fields/scoped-handle", "internal/equality", "internal/find-row", "internal/form-state", "internal/memo", "internal/write", "validation/follow-rows"];
 for (const root of ["core", "react", "solid"]) {
   /** @type {[string, string[]][]} */
   const cases = [
     ["define", mounting],
+    ["bindField", ["features/bind-field", "internal/equality"]],
     ["configOption", ["define/extension"]],
     ["field", ["fields/field", "internal/equality"]],
-    ["withFields", ["define/extension", "define/with-fields", "fields/field", "fields/fieldset", "internal/equality"]],
-    ["each", ["fields/each"]],
+    ["withFields", ["define/extension", "define/with-fields", "fields/field", "fields/fieldset", "fields/nesting", "internal/equality"]],
+    ["each", ["fields/cells", "fields/each", "fields/scoped-handle", "internal/equality", "internal/find-row", "internal/form-state", "internal/memo", "validation/follow-rows", "validation/reconcile-rows"]],
     ["withRows", ["define/with-rows", ...rowModules]],
     ["pipe", ["define/pipe"]],
+    ["handleSubmit", ["submission/handle-submit"]],
   ];
   for (const [used, expected] of cases) {
     const { modules } = await bundle("root", `export { ${used} } from "../packages/${root}/dist/esm/index.js";`);
@@ -89,8 +90,8 @@ for (const root of ["core", "react", "solid"]) {
 
 /** @type {Record<string, [string, string[]][]>} */
 const fieldHelpers = {
-  react: [["useSubmitStatus", ["submit-status"]], ["useFieldState", ["field-state"]], ["useFieldPending", ["field-pending"]], ["useTextRef", ["text-ref"]], ["useRows", ["rows"]], ["useWebSubmit", ["core/submission/web", "web-submit"]]],
-  solid: [["createFieldState", ["field-state", "reader"]], ["createFieldPending", ["field-pending", "reader"]], ["createTextRef", ["text-ref"]], ["createRows", ["keep-focus", "reader", "rows"]], ["createWebSubmit", ["core/submission/web", "web-submit"]]],
+  react: [["useSubmitStatus", ["submit-status"]], ["useFieldState", ["field-state"]], ["useFieldPending", ["field-pending"]], ["useTextRef", ["text-ref"]], ["useRows", ["rows"]], ["useWebSubmit", ["core/submission/handle-submit", "core/submission/web", "web-submit"]]],
+  solid: [["createFieldState", ["field-state", "reader"]], ["createFieldPending", ["field-pending", "reader"]], ["createTextRef", ["text-ref"]], ["createRows", ["keep-focus", "reader", "rows"]], ["createWebSubmit", ["core/submission/handle-submit", "core/submission/web", "web-submit"]]],
 };
 
 for (const [root, hook] of [["react", "useForm"], ["solid", "createForm"]]) {
@@ -100,12 +101,19 @@ for (const [root, hook] of [["react", "useForm"], ["solid", "createForm"]]) {
       modules.flatMap((id) => new RegExp(`/packages/${name}/dist/esm/(.+)\\.js$`).exec(id)?.[1] ?? []).toSorted();
     const core = keptOf("core");
     assert.deepEqual(core, mounting, `${root} define and ${hook} build, core modules`);
-    const adapter = keptOf(root).filter((id) => !/^(form|create-form|reader|problem|react18|solid2)$/.test(id));
+    const adapter = keptOf(root).filter((id) => !/^(form|create-form|field|mounted|hydrating|reader|problem|react18|solid2)$/.test(id));
     assert.deepEqual(adapter, [], `${root} define and ${hook} build, unexpected adapter modules`);
   }
 
+  // Native controls use separate bindings. A text-only form must leave the checkbox branch behind.
+  for (const helper of ["textProps", "checkboxProps"]) {
+    const { code, modules } = await bundle("control", `export { ${helper} } from "../packages/${root}/dist/esm/index.js";`);
+    assert.equal(code.includes("checkbox"), helper === "checkboxProps", `${root} ${helper} checkbox code`);
+    assert.equal(modules.some((id) => id.endsWith("/define/ui.js")), false, `${root} ${helper} registry`);
+  }
+
   // Reading a field brings its own module, plus the reader that Solid's fields share, and no core. The text ref is apart from both.
-  // Web submission brings only its shared module of core, and no form.
+  // Web submission brings only its shared modules of core, and no form.
   for (const [helper, expected] of fieldHelpers[root]) {
     const { modules } = await bundle("field-helper", `export { ${helper} } from "../packages/${root}/dist/esm/index.js";`);
     const kept = modules.flatMap((id) => /\/packages\/(.+)\/dist\/esm\/(.+)\.js$/.exec(id)?.slice(1).join("/") ?? [])
@@ -117,7 +125,7 @@ for (const [root, hook] of [["react", "useForm"], ["solid", "createForm"]]) {
 // With another engine, a form in either adapter has all of that but the default engine and the `define` that picks it.
 // `define` is in the root too, so this also checks that importing the root doesn't keep it. All imports are public.
 const ownEngine = "withEngine((hooks) => globalThis.replacementEngine(hooks))";
-const fields = ["define/extension", "define/with-fields", "fields/field", "fields/fieldset"];
+const fields = ["define/extension", "define/with-fields", "fields/field", "fields/fieldset", "fields/nesting"];
 const composition = ["define/pipe"];
 for (const [root, hook] of [["core", undefined], ["react", "useForm"], ["solid", "createForm"]]) {
   const own = mounting.filter((id) => id !== "define/define" && id !== "submission/engine");
@@ -126,7 +134,7 @@ for (const [root, hook] of [["core", undefined], ["react", "useForm"], ["solid",
     [ownEngine, own],
     [`withFields(${ownEngine})`, [...own, ...fields]],
     [`pipe(${ownEngine}, withFields)`, [...own, ...fields, ...composition]],
-    [`pipe(${ownEngine}, configOption("label"), withFields, withRows)`, [...own, ...fields, ...composition, "define/with-rows", ...rowModules.filter((id) => !own.includes(id))]],
+    [`pipe(${ownEngine}, configOption("label"), withFields, withRows)`, [...own, ...fields, ...composition, "define/with-rows", ...rowModules.filter((id) => !own.includes(id) && !fields.includes(id))]],
   ];
   for (const [made, expected] of cases) {
     const { code, modules } = await bundle("engine", `
@@ -151,7 +159,7 @@ for (const root of ["core", "react", "solid"]) {
     `);
     const core = modules.flatMap((id) => /\/packages\/core\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []).toSorted();
     const plain = [...new Set([...mounting, ...fields, "define/with-rows", ...rowModules])];
-    const checks = ["define/with-output", "define/with-validation", "fields/schema", "internal/find-row", "internal/issues", "validation/check", "validation/fieldset", "validation/fieldset-issues", "validation/follow-rows"];
+    const checks = ["define/with-output", "define/with-validation", "fields/schema", "internal/issues", "validation/check", "validation/fieldset", "validation/fieldset-issues"];
     const timings = ["define/field-timing", "validation/dependencies", "validation/fieldset-timing", "validation/timing"];
     const name = `${root}, ${timed ? "withTimedValidation" : `${checked ? "with" : "without"} withValidation`}`;
     assert.deepEqual(core, [...plain, ...(checked ? checks : []), ...(timed ? timings : [])].toSorted(), `${name}, core modules`);
@@ -160,7 +168,7 @@ for (const root of ["core", "react", "solid"]) {
   }
 }
 
-// Validation without rows ships nothing that tracks them, and only `withSchema` brings what it adds.
+// A schema can return a promise without pulling in the async field runner.
 for (const root of ["core", "react", "solid"]) {
   for (const schema of [false, true]) {
     const { modules } = await bundle("form-schema", `
@@ -170,8 +178,9 @@ for (const root of ["core", "react", "solid"]) {
     `);
     const core = modules.flatMap((id) => /\/packages\/core\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []);
     const added = ["define/with-schema", "validation/whole-schema"];
+    assert.ok(!core.includes("validation/validate-async"), `${root}, validation without validateAsync`);
     assert.deepEqual(core.filter((id) => added.includes(id)).toSorted(), schema ? added : [], `${root}, withSchema`);
-    assert.deepEqual(core.filter((id) => /with-rows|field-timing|fieldset-timing/.test(id)), [], `${root}, rows and timings`);
+    assert.deepEqual(core.filter((id) => /nested-handles|with-rows|field-timing|fieldset-timing|reconcile-rows|find-row/.test(id)), [], `${root}, nested handles, rows and timings`);
     assert.deepEqual(modules.filter((id) => /packages\/schema|node_modules\/(zod|valibot)/.test(id)), [], `${root}, schema libraries`);
   }
 }
@@ -225,6 +234,40 @@ for (const mode of ["development", "production"]) {
   else assert.doesNotMatch(code, /useForm got a new definition/);
 }
 
+// A flat form must not load the editor's row machinery through a shared chunk.
+// A standalone build can hide this because unused exports disappear entirely.
+{
+  const flat = join(import.meta.dir, "flat-consumer.js");
+  const editor = join(import.meta.dir, "editor-consumer.js");
+  const core = "../packages/core/dist/esm/index.js";
+  const entries = new Map([
+    [flat, `import { define, withFields, withTimedValidation, fieldTiming, withSchema, pipe } from "${core}";
+      export const make = pipe(define, withFields, withTimedValidation(fieldTiming()), withSchema());`],
+    [editor, `import { define, withFields, withRows, withTimedValidation, fieldTiming, withSubmission, withRowErrors, pipe } from "${core}";
+      export const make = pipe(define, withFields, withRows, withTimedValidation(fieldTiming()), withSubmission(), withRowErrors);`],
+  ]);
+  const { output } = await build({
+    configFile: false,
+    logLevel: "silent",
+    plugins: [{
+      name: "route-consumers",
+      resolveId: (id) => entries.has(id) ? id : null,
+      load: (id) => entries.get(id),
+    }],
+    build: { write: false, rolldownOptions: { input: [...entries.keys()], preserveEntrySignatures: "strict" } },
+  });
+  const chunks = output.filter((file) => file.type === "chunk");
+  const entry = chunks.find((chunk) => chunk.facadeModuleId === flat);
+  assert.ok(entry);
+  const loaded = new Set([entry.fileName]);
+  for (const name of loaded) {
+    const chunk = chunks.find((file) => file.fileName === name);
+    assert.ok(chunk);
+    for (const dependency of chunk.imports) loaded.add(dependency);
+    assert.deepEqual(chunk.moduleIds.filter((id) => /\/(keyed-rows|follow-rows|place-rows|scoped-handle)\.js$/.test(id)), [], "flat route loaded row or group code");
+  }
+}
+
 async function bundle(name, source, mode = "production") {
   const input = join(import.meta.dir, `${name}-consumer.js`);
   const result = await build({
@@ -244,16 +287,16 @@ async function bundle(name, source, mode = "production") {
 }
 
 // An ordinary form pays for neither rejection placement nor argument resolution.
-for (const step of ["", ", withReject", ", withSubmission()", ", withReject, withRowErrors"]) {
+for (const step of ["", ", withIntent()", ", withReject", ", withSubmission()", ", withReject, withRowErrors"]) {
   const { modules } = await bundle("submission", `
-    import { define, pipe, withFields, withValidation, withReject, withRowErrors, withSubmission } from "../packages/core/dist/esm/index.js";
+    import { define, pipe, withFields, withValidation, withIntent, withReject, withRowErrors, withSubmission } from "../packages/core/dist/esm/index.js";
     export const make = pipe(define, withFields, withValidation${step});
   `);
   const includes = (name) => modules.some((id) => id.endsWith(`/submission/${name}.js`));
-  assert.equal(includes("arguments"), step.includes("withSubmission"), `${step} argument resolution`);
-  assert.equal(includes("place"), Boolean(step), `${step} error placement`);
+  assert.equal(includes("arguments"), step.includes("withSubmission") || step.includes("withIntent"), `${step} argument resolution`);
+  assert.equal(includes("place"), Boolean(step) && !step.includes("withIntent"), `${step} error placement`);
   assert.equal(includes("place-rows"), step.includes("withRowErrors"), `${step} row error placement`);
-  assert.equal(includes("rejected"), Boolean(step), `${step} rejection tracking`);
+  assert.equal(includes("rejected"), Boolean(step) && !step.includes("withIntent"), `${step} rejection tracking`);
   assert.equal(includes("quiet-saves"), false);
   assert.equal(includes("latest-wins"), false);
 }
