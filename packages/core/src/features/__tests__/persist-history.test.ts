@@ -197,13 +197,13 @@ describe("history of a form with a restored draft", () => {
     form.history.undo();
     form.connection.connect();
     expect(ids()).toEqual([7, 8]);
+    const restoredRows = rows.get();
     form.history.redo();
     expect(ids()).toEqual([2, 1]);
-    const before = rows.get().rows;
     form.history.undo();
     expect(ids()).toEqual([7, 8]);
-    // Other items, so no row held from before may name one of them.
-    expect(rows.get().rows.some((row) => before.includes(row))).toBe(false);
+    // Each item has the row that the restore gave it, although the redo moved that row.
+    expect(rows.get()).toBe(restoredRows);
     expect(saved()).toEqual({ members: [{ id: 7 }, { id: 8 }] });
   });
 });

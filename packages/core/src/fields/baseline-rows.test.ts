@@ -155,10 +155,10 @@ describe.each([["with keys", true], ["without keys", false]])("the baseline's ro
     const mounted = mount({ keyed });
     const { form, members, baseline, shown } = mounted;
     members.move(rowAt(members, 0), 2);
-    const [state, list] = [form.get(), baseline.get()];
+    const [state, list, before] = [form.get(), baseline.get(), shown()];
     expect(() => form.run(() => {
       change(mounted);
-      expect(baseline.get()).not.toBe(list);
+      expect(shown()).not.toEqual(before);
       undo();
     })).toThrow("undo");
     expect(form.get()).toBe(state);

@@ -88,7 +88,7 @@ export function withRows<Options extends ConfigOption>(define: FieldsDefine<Opti
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         const form = instance.form as FormAround;
         const array = memo(new Map<string, RootHandle>(), (key) => keepErrors(form.field(key), form));
-        const { rows, track } = createItemRows(fields, (member) => form.get()[member], array, form);
+        const { rows, track } = createItemRows(fields, (member, state = form.get()) => state[member], array, form);
         track(form.get().values);
         form.beforeWrite(({ values }) => { track(values); });
         form.subscribe(forgetCells);

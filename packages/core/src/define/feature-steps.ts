@@ -129,7 +129,8 @@ const rebased = (...[plan, form, update]: Parameters<InstallFeature>) => {
   const { rows, ...plain } = form as FeatureForm & { readonly rows?: (key: string) => TrackedRows | undefined };
   if (rows) {
     // The rows know only arrays that were in the values. One that is only in the new baseline tells which fields are dirty.
-    form.beforeWrite(({ baseline }) => {
+    form.beforeWrite(({ baseline }, current) => {
+      if (baseline === current.baseline) return;
       // Only an `each` field has rows, and its value is an array.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
       for (const key of Object.keys(baseline)) rows(key)?.["~track"](own(baseline, key) as Parameters<TrackedRows["~track"]>[0]);

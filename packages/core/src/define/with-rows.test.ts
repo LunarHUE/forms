@@ -203,6 +203,64 @@ describe("a row's field", () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it("hears only the commits that change it, whatever happens to the rest of the array", () => {
+    const { form, rows, at } = mount(team);
+    const [first, second] = [at(0), at(1)];
+    const [name, id, other] = [rows.field(first, "name"), rows.field(first, "id"), rows.field(second, "name")];
+    const heard: string[] = [];
+    name.subscribe(() => { heard.push("name"); });
+    id.subscribe(() => { heard.push("id"); });
+    other.subscribe(() => { heard.push("other"); });
+    const after = (change: () => void) => {
+      heard.length = 0;
+      change();
+      return heard;
+    };
+    expect(after(() => { name.setValue("Edith"); })).toEqual(["name"]);
+    expect(after(() => { rows.move(first, 1); })).toEqual([]);
+    expect(after(() => { rows.insert(0, { id: "h", name: "Hopper" }); })).toEqual([]);
+    expect(after(() => { rows.set(second, { ...grace, name: "G" }); })).toEqual(["other"]);
+    expect(after(() => { form.field("members").setErrors({ message: "All" }); })).toEqual([]);
+    expect(after(() => { name.setErrors({ message: "Taken" }); })).toEqual(["name"]);
+    // The error is a copy with the new path.
+    expect(after(() => { rows.move(first, 0); })).toEqual(["name"]);
+    expect(name.get().errors).toEqual([{ message: "Taken", path: ["members", 0, "name"] }]);
+    expect(after(() => { rows.remove(second); })).toEqual([]);
+    expect(after(() => { form.reset(); })).toEqual(["name", "other"]);
+    expect([name.get().value, other.get().value]).toEqual(["Ada", "Grace"]);
+  });
+
+  it("hears a run once, with what it last heard to compare with", () => {
+    const { form, rows, at } = mount(team);
+    const first = at(0);
+    const name = rows.field(first, "name");
+    const listener = vi.fn<() => void>();
+    form.run(() => {
+      name.setValue("Edith");
+      // It subscribes to a value that isn't committed yet.
+      name.subscribe(listener);
+    });
+    expect([listener.mock.calls.length, name.get().value]).toEqual([1, "Edith"]);
+    form.run(() => {
+      name.setValue("Lin");
+      rows.move(first, 1);
+      name.setValue("Edith");
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads no other row's key for an edit that keeps its own", () => {
+    const keyOf = vi.fn<(row: { id: string }) => string>(({ id }) => id);
+    const { rows, at } = mount(defineRows({
+      fields: { members: each({ id: field(""), name: field("") }, { keyOf }) },
+      defaultValues: { members: Array.from({ length: 50 }, (_, id) => ({ id: String(id), name: "" })) },
+    }));
+    keyOf.mockClear();
+    rows.field(at(9), "name").setValue("Ada");
+    expect(keyOf.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(() => { rows.field(at(9), "id").setValue("3"); }).toThrow("Two rows have the key");
+  });
+
   it("takes back a write in a run that throws", () => {
     const { form, rows, at } = mount(team);
     const name = rows.field(at(0), "name");

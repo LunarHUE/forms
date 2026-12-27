@@ -282,6 +282,37 @@ describe("withHistory", () => {
   });
 });
 
+describe("withHistory on nested rows", () => {
+  it("brings back a removed row with the rows and handles inside it", () => {
+    const nested = pipe(define, withFields, withRows)({
+      fields: { teams: each({ id: field(""), people: each({ name: field("") }) }, { keyOf: ({ id }) => id }) },
+      defaultValues: { teams: [{ id: "a", people: [{ name: "Ada" }, { name: "Bob" }] }, { id: "b", people: [] }] },
+    });
+    const { form } = connect(withHistory()(nested)["~mount"]());
+    const teams = form.rows("teams");
+    const [team] = teams.get().rows;
+    if (!team) throw new Error("No rows.");
+    const people = teams.rows(team, "people");
+    const start = people.get();
+    const [first] = start.rows;
+    if (!first) throw new Error("No rows.");
+    const name = people.field(first, "name");
+    name.setErrors({ message: "Taken" });
+    people.move(first, 1);
+    teams.remove(team);
+    name.setValue("Late");
+    expect(form.get().values.teams).toEqual([{ id: "b", people: [] }]);
+    form.history.undo();
+    expect(teams.rows(team, "people")).toBe(people);
+    // Its errors went with it.
+    expect([name.get().value, name.get().errors, people.get().rows.indexOf(first)]).toEqual(["Ada", [], 1]);
+    form.history.undo();
+    expect(people.get()).toBe(start);
+    name.setValue("Ann");
+    expect(form.get().values.teams[0]?.people[0]).toEqual({ name: "Ann" });
+  });
+});
+
 describe("withPersist", () => {
   it("restores and saves each instance under its own key", () => {
     const storage = createStorage({ "note:1": JSON.stringify({ text: "saved" }) });

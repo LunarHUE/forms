@@ -150,10 +150,10 @@ describe("undo and redo", () => {
 
     expect(form.history.undo()).toBe(true);
     expect(ids()).toBe("a b c");
-    // The others keep their rows, and so their inputs. The removed disk gets a new one.
+    // All of them have the rows from before, the removed disk too.
     expect(row("a")).toBe(a);
     expect(row("c")).toBe(c);
-    expect(row("b")).not.toBe(b);
+    expect(row("b")).toBe(b);
     await pass();
     expect(sizes(request(1))).toEqual([["a", 20], ["b", 10], ["c", 10]]);
 

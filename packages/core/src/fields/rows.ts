@@ -102,22 +102,110 @@ export function createRows<T>(keyOf?: (item: T) => RowKey): Rows<T> {
       return { items, rows };
     },
     set(list, row, item) {
-      const at = list.rows.indexOf(row);
+      const at = indexOfRow(list.rows, row);
       if (at < 0 || Object.is(list.items[at], item)) return list;
       const items = [...list.items];
       items[at] = item;
-      indexKeys(items);
+      // Most edits leave the key alone, so they don't read those of the other rows.
+      // The index is in the list, whose items are `T`s.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      if (keyOf && keyOf(item) !== keyOf(list.items[at] as T)) indexKeys(items);
       return { items, rows: list.rows };
     },
     remove(list, row) {
-      const at = list.rows.indexOf(row);
+      const at = indexOfRow(list.rows, row);
       return at < 0 ? list : edit(list, (entries) => { entries.splice(at, 1); });
     },
     move(list, row, to) {
-      const from = list.rows.indexOf(row);
+      const from = indexOfRow(list.rows, row);
       const at = Math.max(0, Math.min(to, list.rows.length - 1));
       if (from < 0 || at === from) return list;
       return edit(list, (entries) => { entries.splice(at, 0, ...entries.splice(from, 1)); });
     },
+  };
+}
+
+/** The index of each row, by the array of rows. An edit keeps that array, so only a move, an insert or a removal makes a new index. */
+const indexes = /* @__PURE__ */ new WeakMap<readonly Row[], ReadonlyMap<Row, number>>();
+
+/** The index of `row` in `rows`, or -1. `rows` must never change. */
+export function indexOfRow(rows: readonly Row[], row: Row): number {
+  let index = indexes.get(rows);
+  if (!index) indexes.set(rows, (index = new Map(rows.map((each, at) => [each, at]))));
+  return index.get(row) ?? -1;
+}
+
+/** The rows of one array of a form, whoever writes the array. */
+export interface RowTracker<T> extends Omit<Rows<T>, "create" | "insert" | "set" | "remove" | "move"> {
+  /** The list of the current array, or the last one read once there is no array. */
+  get(this: void): RowList<T>;
+  /** The first list tracked. */
+  first(this: void): RowList<T>;
+  /** The list of an array that was tracked, in any state of the form. */
+  listOf(this: void, items: unknown): RowList<T> | undefined;
+  /** Takes an array that is about to be written, and first the current one. Throws when two items have the same key. */
+  track(this: void, items: readonly T[]): void;
+  /** Gives `list.items` the rows of `list`, when they weren't matched by `track`. */
+  keep(this: void, list: RowList<T>): void;
+  /** As in `Rows`, on the current list. Each writes the list it makes. */
+  readonly write: {
+    readonly [Name in "replace" | "insert" | "set" | "remove" | "move"]: Rows<T>[Name] extends (list: RowList<T>, ...args: infer Args) => unknown
+      ? (this: void, ...args: Args) => void
+      : never;
+  };
+}
+
+/**
+ * Keeps the rows of one array in step with whoever writes to it, as long as
+ * `track` gets each array first. It keeps them by array, so a rollback, a reset
+ * or an undo that puts back an array puts back its rows, removed ones too.
+ *
+ * `current` returns the form's array and `write` replaces it. `inside` is
+ * called with each new list and the one before it, and may refuse it with a throw.
+ */
+export function createRowTracker<T>(
+  keyOf: ((item: T) => RowKey) | undefined,
+  current: () => unknown,
+  write: (items: readonly T[]) => void,
+  inside?: (list: RowList<T>, before: RowList<T>) => void,
+): RowTracker<T> {
+  const rows = createRows<T>(keyOf);
+  const none: RowList<T> = { items: [], rows: [] };
+  const lists = new WeakMap<object, RowList<T>>();
+  // Only arrays are ever keys. A `WeakMap` finds nothing for any other value.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const listOf = (items: unknown) => lists.get(items as object);
+  let first = none;
+  let last = none;
+  /** The list that a write through this makes. */
+  let written = none;
+  const get = () => (last = listOf(current()) ?? last);
+  const edit =
+    <A extends readonly unknown[]>(change: (list: RowList<T>, ...args: A) => RowList<T>) =>
+    (...args: A): void => {
+      const list = get();
+      const next = change(list, ...args);
+      if (next === list) return;
+      written = next;
+      write(next.items);
+    };
+  return {
+    get,
+    first: () => first,
+    listOf,
+    track(items) {
+      if (lists.has(items)) return;
+      const before = get();
+      // An edit comes with its own rows, so they aren't matched by key.
+      const list = written.items === items ? written : rows.replace(before, items);
+      // Before `inside`, whose rows start with it.
+      if (first === none) last = first = list;
+      inside?.(list, before);
+      // Last, so that an array refused for the rows inside it is refused again.
+      lists.set(items, list);
+    },
+    keep: (list) => void lists.set(list.items, list),
+    replace: rows.replace,
+    write: { replace: edit(rows.replace), insert: edit(rows.insert), set: edit(rows.set), remove: edit(rows.remove), move: edit(rows.move) },
   };
 }
