@@ -3,8 +3,6 @@ import {
   checkboxProps,
   type CheckboxFieldView,
   createSelection,
-  errorId,
-  fieldId,
   type FormError,
   textProps,
   type TextFieldView,
@@ -19,13 +17,12 @@ interface TextFieldProps {
 }
 
 export function TextField(props: TextFieldProps) {
-  const id = () => fieldId("account", [props.field.handle.key]);
   return (
     <div>
-      <label for={id()}>{props.label}</label>
-      <input {...textProps(props.field, { get id() { return id(); } })} type={props.type ?? "text"} autocomplete={props.autocomplete} />
+      <label for={props.field.id}>{props.label}</label>
+      <input {...textProps(props.field)} type={props.type ?? "text"} autocomplete={props.autocomplete} />
       <Show when={props.field.errors.length > 0}>
-        <p id={errorId(id())} role="alert">{props.field.errors[0]?.message}</p>
+        <p id={props.field.errorId} role="alert">{props.field.errors[0]?.message}</p>
       </Show>
     </div>
   );

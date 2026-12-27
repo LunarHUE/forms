@@ -1,5 +1,5 @@
-import { errorId, type FormError, type TextFieldView, textProps } from "@lunarhue/forms-solid";
-import { createUniqueId, Show } from "solid-js";
+import { type FormError, type TextFieldView, textProps } from "@lunarhue/forms-solid";
+import { Show } from "solid-js";
 
 interface TextView extends TextFieldView {
   readonly errors: readonly FormError[];
@@ -13,13 +13,12 @@ interface Props {
 }
 
 export function TextField(props: Props) {
-  const id = createUniqueId();
   return (
     <div>
-      <label for={id}>{props.label}</label>
-      <input {...textProps(props.field, { id })} type={props.type ?? "text"} autocomplete={props.autocomplete} required />
+      <label for={props.field.id}>{props.label}</label>
+      <input {...textProps(props.field)} type={props.type ?? "text"} autocomplete={props.autocomplete} required />
       <Show when={props.field.errors.length > 0}>
-        <p id={errorId(id)}>{props.field.errors.map(({ message }) => message).join(" ")}</p>
+        <p id={props.field.errorId}>{props.field.errors.map(({ message }) => message).join(" ")}</p>
       </Show>
     </div>
   );

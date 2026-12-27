@@ -26,7 +26,7 @@ export function Example() {
         <For each={rows()}>
           {(row, index) => (
             <Member
-              rows={members}
+              form={form}
               row={row}
               index={index()}
               count={rows().length}

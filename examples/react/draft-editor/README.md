@@ -24,7 +24,7 @@ Clear resets both fields. The next autosave stores the empty draft. The server i
 <!-- bundle:start -->
 | Minified | Gzip | Brotli |
 | ---: | ---: | ---: |
-| 26,636 B | 10,343 B | 9,409 B |
+| 26,757 B | 10,415 B | 9,472 B |
 
 Production JavaScript for this entire example, excluding React and React DOM.
 <!-- bundle:end -->

@@ -1,5 +1,4 @@
-import { type CheckboxFieldView, checkboxProps, errorId, type FormError, type TextFieldView, textProps } from "@lunarhue/forms-react";
-import { useId } from "react";
+import { type CheckboxFieldView, checkboxProps, type FormError, type TextFieldView, textProps } from "@lunarhue/forms-react";
 
 interface TextView extends TextFieldView {
   readonly errors: readonly FormError[];
@@ -19,24 +18,22 @@ interface TextFieldProps {
 }
 
 export function TextField({ field, label, multiline = false, autoComplete, required = false }: TextFieldProps) {
-  const id = useId();
-  const props = { ...textProps(field, { id }), autoComplete, required };
+  const props = { ...textProps(field), autoComplete, required };
   return (
     <div>
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={field.id}>{label}</label>
       {multiline ? <textarea {...props} rows={4} /> : <input {...props} />}
       {field.dirty && <small>Edited</small>}
-      {field.errors.length > 0 && <p id={errorId(id)}>{field.errors.map(({ message }) => message).join(" ")}</p>}
+      {field.errors.length > 0 && <p id={field.errorId}>{field.errors.map(({ message }) => message).join(" ")}</p>}
     </div>
   );
 }
 
 export function Checkbox({ field, label }: { readonly field: CheckboxView; readonly label: string }) {
-  const id = useId();
   return (
     <div>
-      <input {...checkboxProps(field, { id })} />
-      <label htmlFor={id}>{label}</label>
+      <input {...checkboxProps(field)} />
+      <label htmlFor={field.id}>{label}</label>
       {field.dirty && <small>Edited</small>}
     </div>
   );

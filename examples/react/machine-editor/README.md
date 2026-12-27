@@ -32,7 +32,7 @@ An editor for a machine with disks, and partitions inside each disk. Use it to r
 <!-- bundle:start -->
 | Minified | Gzip | Brotli |
 | ---: | ---: | ---: |
-| 42,701 B | 16,213 B | 14,770 B |
+| 42,823 B | 16,275 B | 14,841 B |
 
 Production JavaScript for this entire example, excluding React and React DOM.
 <!-- bundle:end -->

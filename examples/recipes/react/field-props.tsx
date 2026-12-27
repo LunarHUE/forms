@@ -1,8 +1,7 @@
-// Bind native inputs with textProps and checkboxProps, and show a field's errors.
+// Bind native inputs with textProps and checkboxProps, and connect a field's label, description and errors.
 import {
   checkboxProps,
   define,
-  errorId,
   field,
   handleSubmit,
   pipe,
@@ -26,13 +25,14 @@ export default function Newsletter() {
   const form = useForm(newsletter);
   return (
     <form onSubmit={handleSubmit(form)} noValidate>
-      <label htmlFor="email">Email</label>
       <form.Field name="email">
         {(email) => (
           <>
-            <input type="email" {...textProps(email, { id: "email" })} />
-            {/* textProps points aria-describedby at errorId(id) while there are errors. */}
-            {email.errors.length > 0 && <p id={errorId("email")}>{email.errors[0]?.message}</p>}
+            <label htmlFor={email.id}>Email</label>
+            <input type="email" {...textProps(email, { describedBy: email.descriptionId })} />
+            <p id={email.descriptionId}>We send one email a week at most.</p>
+            {/* While there are errors, textProps puts errorId in aria-describedby after descriptionId. */}
+            {email.errors.length > 0 && <p id={email.errorId}>{email.errors[0]?.message}</p>}
           </>
         )}
       </form.Field>

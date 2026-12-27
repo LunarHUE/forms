@@ -2,8 +2,6 @@ import {
   type AnyMountedForm,
   checkboxProps,
   type CheckboxFieldView,
-  errorId,
-  fieldId,
   type FormError,
   textProps,
   type TextFieldView,
@@ -19,13 +17,12 @@ interface TextFieldProps {
 }
 
 export function TextField({ field, label, type = "text", autoComplete }: TextFieldProps) {
-  const id = fieldId("account", [field.handle.key]);
   const error = field.errors[0];
   return (
     <div>
-      <label htmlFor={id}>{label}</label>
-      <input {...textProps(field, { id })} type={type} autoComplete={autoComplete} />
-      {error && <p id={errorId(id)} role="alert">{error.message}</p>}
+      <label htmlFor={field.id}>{label}</label>
+      <input {...textProps(field)} type={type} autoComplete={autoComplete} />
+      {error && <p id={field.errorId} role="alert">{error.message}</p>}
     </div>
   );
 }

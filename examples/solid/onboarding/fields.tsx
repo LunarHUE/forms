@@ -1,4 +1,4 @@
-import { errorId, fieldId, type FormError, textProps, type TextFieldView } from "@lunarhue/forms-solid";
+import { type FormError, textProps, type TextFieldView } from "@lunarhue/forms-solid";
 import { For, Show } from "solid-js";
 import type { Usage } from "./form.js";
 
@@ -11,18 +11,17 @@ interface TextFieldProps {
 }
 
 export function TextField(props: TextFieldProps) {
-  const id = () => fieldId("onboarding", [props.field.handle.key]);
   return (
     <div>
-      <label for={id()}>{props.label}</label>
+      <label for={props.field.id}>{props.label}</label>
       <input
-        {...textProps(props.field, { get id() { return id(); } })}
+        {...textProps(props.field)}
         type={props.type ?? "text"}
         inputmode={props.inputmode}
         autocomplete={props.autocomplete}
       />
       <Show when={props.field.errors.length > 0}>
-        <p id={errorId(id())} role="alert">{props.field.errors[0]?.message}</p>
+        <p id={props.field.errorId} role="alert">{props.field.errors[0]?.message}</p>
       </Show>
     </div>
   );

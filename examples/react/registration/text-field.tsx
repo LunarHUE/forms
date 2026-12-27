@@ -1,5 +1,4 @@
-import { errorId, type FormError, type TextFieldView, textProps } from "@lunarhue/forms-react";
-import { useId } from "react";
+import { type FormError, type TextFieldView, textProps } from "@lunarhue/forms-react";
 
 interface TextView extends TextFieldView {
   readonly errors: readonly FormError[];
@@ -13,12 +12,11 @@ interface Props {
 }
 
 export function TextField({ field, label, type = "text", autoComplete }: Props) {
-  const id = useId();
   return (
     <div>
-      <label htmlFor={id}>{label}</label>
-      <input {...textProps(field, { id })} type={type} autoComplete={autoComplete} required />
-      {field.errors.length > 0 && <p id={errorId(id)}>{field.errors.map(({ message }) => message).join(" ")}</p>}
+      <label htmlFor={field.id}>{label}</label>
+      <input {...textProps(field)} type={type} autoComplete={autoComplete} required />
+      {field.errors.length > 0 && <p id={field.errorId}>{field.errors.map(({ message }) => message).join(" ")}</p>}
     </div>
   );
 }

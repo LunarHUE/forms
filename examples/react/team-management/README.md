@@ -21,7 +21,7 @@ An editable member list. Rows keep their identity, so inputs, focus and errors s
 <!-- bundle:start -->
 | Minified | Gzip | Brotli |
 | ---: | ---: | ---: |
-| 30,706 B | 12,075 B | 11,055 B |
+| 31,649 B | 12,328 B | 11,285 B |
 
 Production JavaScript for this entire example, excluding React and React DOM.
 <!-- bundle:end -->

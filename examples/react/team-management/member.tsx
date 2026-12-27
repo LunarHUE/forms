@@ -1,46 +1,35 @@
-import { type EachRows, errorId, fieldId, type Row, type RowFieldHandle, useFieldState } from "@lunarhue/forms-react";
-import type { members, Role } from "./form.js";
+import { type FieldView, type FormError, type FormOf, type Row, type RowFieldHandle, textProps, type TextFieldView, useFieldState } from "@lunarhue/forms-react";
+import type { Role, team } from "./form.js";
 
 interface TextFieldProps {
-  readonly handle: RowFieldHandle<string>;
-  readonly id: string;
+  readonly field: TextFieldView & { readonly errors: readonly FormError[] };
   readonly label: string;
   readonly type?: "text" | "email";
 }
 
-function TextField({ handle, id, label, type = "text" }: TextFieldProps) {
-  const { value, errors } = useFieldState(handle);
-  const error = errors[0];
+function TextField({ field, label, type = "text" }: TextFieldProps) {
+  const error = field.errors[0];
   return (
     <div>
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        type={type}
-        value={value}
-        aria-invalid={error !== undefined}
-        aria-describedby={error && errorId(id)}
-        onChange={(event) => handle.setValue(event.target.value)}
-        onBlur={() => handle.setTouched()}
-      />
-      {error && <p id={errorId(id)} role="alert">{error.message}</p>}
+      <label htmlFor={field.id}>{label}</label>
+      <input {...textProps(field)} type={type} />
+      {error && <p id={field.errorId} role="alert">{error.message}</p>}
     </div>
   );
 }
 
 const roles: readonly Role[] = ["admin", "editor", "viewer"];
 
-function RoleField({ handle, id }: { readonly handle: RowFieldHandle<Role>; readonly id: string }) {
-  const { value } = useFieldState(handle);
+function RoleField({ field }: { readonly field: FieldView<RowFieldHandle<Role>> }) {
   return (
     <div>
-      <label htmlFor={id}>Role</label>
+      <label htmlFor={field.id}>Role</label>
       <select
-        id={id}
-        value={value}
+        id={field.id}
+        value={field.value}
         onChange={(event) => {
           const role = roles.find((option) => option === event.target.value);
-          if (role) handle.setValue(role);
+          if (role) field.setValue(role);
         }}
       >
         {roles.map((role) => <option key={role} value={role}>{role}</option>)}
@@ -50,24 +39,24 @@ function RoleField({ handle, id }: { readonly handle: RowFieldHandle<Role>; read
 }
 
 interface MemberProps {
-  readonly rows: EachRows<typeof members>;
+  readonly form: FormOf<typeof team>;
   readonly row: Row;
   readonly index: number;
   readonly count: number;
   readonly onRemove: () => void;
 }
 
-export function Member({ rows, row, index, count, onRemove }: MemberProps) {
-  const id = (key: string) => fieldId("team", ["members", row.id, key]);
+export function Member({ form, row, index, count, onRemove }: MemberProps) {
+  const rows = form.rows("members");
   const { value: name } = useFieldState(rows.field(row, "name"));
   const label = name.trim() || `member ${index + 1}`;
   return (
     <li>
       <fieldset>
         <legend>Member {index + 1}</legend>
-        <TextField handle={rows.field(row, "name")} id={id("name")} label="Name" />
-        <TextField handle={rows.field(row, "email")} id={id("email")} label="Email" type="email" />
-        <RoleField handle={rows.field(row, "role")} id={id("role")} />
+        <form.Field field={rows.field(row, "name")}>{(field) => <TextField field={field} label="Name" />}</form.Field>
+        <form.Field field={rows.field(row, "email")}>{(field) => <TextField field={field} label="Email" type="email" />}</form.Field>
+        <form.Field field={rows.field(row, "role")}>{(field) => <RoleField field={field} />}</form.Field>
         {/* Not `disabled`, which would drop the focus when the row reaches an end. `move` stops there by itself. */}
         <button type="button" aria-label={`Move ${label} up`} aria-disabled={index === 0} onClick={() => rows.move(row, index - 1)}>Up</button>
         <button type="button" aria-label={`Move ${label} down`} aria-disabled={index === count - 1} onClick={() => rows.move(row, index + 1)}>Down</button>

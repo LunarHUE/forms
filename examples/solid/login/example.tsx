@@ -1,5 +1,5 @@
-import { createForm, errorId, type FormError, handleSubmit, textProps } from "@lunarhue/forms-solid";
-import { createUniqueId, Show } from "solid-js";
+import { createForm, type FormError, handleSubmit, textProps } from "@lunarhue/forms-solid";
+import { Show } from "solid-js";
 import { login } from "./login.js";
 
 const messages = {
@@ -14,15 +14,12 @@ const messages = {
 function FieldErrors(props: { readonly id: string; readonly errors: readonly FormError[] }) {
   return (
     <Show when={props.errors.length > 0}>
-      <p id={errorId(props.id)}>{props.errors.map(({ message }) => message).join(" ")}</p>
+      <p id={props.id}>{props.errors.map(({ message }) => message).join(" ")}</p>
     </Show>
   );
 }
 
 export function Example() {
-  const id = createUniqueId();
-  const emailId = `${id}-email`;
-  const passwordId = `${id}-password`;
   const form = createForm(login);
   const statusMessage = () => {
     const submission = form.status();
@@ -34,24 +31,18 @@ export function Example() {
       <form.Field name="email">
         {(email) => (
           <div>
-            <label for={emailId}>Email</label>
-            <input {...textProps(email, { id: emailId })} name="email" type="email" autocomplete="username" required />
-            <FieldErrors id={emailId} errors={email.errors} />
+            <label for={email.id}>Email</label>
+            <input {...textProps(email)} name="email" type="email" autocomplete="username" required />
+            <FieldErrors id={email.errorId} errors={email.errors} />
           </div>
         )}
       </form.Field>
       <form.Field name="password">
         {(password) => (
           <div>
-            <label for={passwordId}>Password</label>
-            <input
-              {...textProps(password, { id: passwordId })}
-              name="password"
-              type="password"
-              autocomplete="current-password"
-              required
-            />
-            <FieldErrors id={passwordId} errors={password.errors} />
+            <label for={password.id}>Password</label>
+            <input {...textProps(password)} name="password" type="password" autocomplete="current-password" required />
+            <FieldErrors id={password.errorId} errors={password.errors} />
           </div>
         )}
       </form.Field>

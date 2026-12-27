@@ -1,5 +1,5 @@
 import { handleFormData, parseForm, text } from "@lunarhue/forms-core/native";
-import { createSignal, createUniqueId, For, Show } from "solid-js";
+import { createSignal, createUniqueId, For } from "solid-js";
 import { type Article, searchArticles } from "./articles.js";
 
 const parseSearch = parseForm({ q: text(), scope: text("all") });
@@ -17,7 +17,7 @@ export function Example() {
         <button type="submit" name="scope" value="titles">Search titles only</button>
       </form>
       <p role="status">
-        <Show when={results()}>{(found) => `Articles found: ${found().length}`}</Show>
+        {results() && `Articles found: ${results()?.length}`}
       </p>
       <ul>
         <For each={results()}>

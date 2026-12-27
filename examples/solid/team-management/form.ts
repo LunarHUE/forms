@@ -42,7 +42,7 @@ const uniqueEmails = validateRows<{ email: string }>((members) => {
   );
 });
 
-export const members = field(
+const members = field(
   each(
     { id: field(""), name: field("", required), email: field("", email), role: field<Role>("viewer") },
     { keyOf: (member) => member.id },

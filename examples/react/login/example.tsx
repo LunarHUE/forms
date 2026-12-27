@@ -1,5 +1,4 @@
-import { errorId, type FormError, handleSubmit, textProps, useForm, useSubmitStatus } from "@lunarhue/forms-react";
-import { useId } from "react";
+import { type FormError, handleSubmit, textProps, useForm, useSubmitStatus } from "@lunarhue/forms-react";
 import { login } from "./login.js";
 
 const messages = {
@@ -13,13 +12,10 @@ const messages = {
 
 function FieldErrors({ id, errors }: { readonly id: string; readonly errors: readonly FormError[] }) {
   if (errors.length === 0) return null;
-  return <p id={errorId(id)}>{errors.map(({ message }) => message).join(" ")}</p>;
+  return <p id={id}>{errors.map(({ message }) => message).join(" ")}</p>;
 }
 
 export function Example() {
-  const id = useId();
-  const emailId = `${id}-email`;
-  const passwordId = `${id}-password`;
   const form = useForm(login);
   const submission = useSubmitStatus(form);
 
@@ -28,24 +24,18 @@ export function Example() {
       <form.Field name="email">
         {(email) => (
           <div>
-            <label htmlFor={emailId}>Email</label>
-            <input {...textProps(email, { id: emailId })} name="email" type="email" autoComplete="username" required />
-            <FieldErrors id={emailId} errors={email.errors} />
+            <label htmlFor={email.id}>Email</label>
+            <input {...textProps(email)} name="email" type="email" autoComplete="username" required />
+            <FieldErrors id={email.errorId} errors={email.errors} />
           </div>
         )}
       </form.Field>
       <form.Field name="password">
         {(password) => (
           <div>
-            <label htmlFor={passwordId}>Password</label>
-            <input
-              {...textProps(password, { id: passwordId })}
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-            />
-            <FieldErrors id={passwordId} errors={password.errors} />
+            <label htmlFor={password.id}>Password</label>
+            <input {...textProps(password)} name="password" type="password" autoComplete="current-password" required />
+            <FieldErrors id={password.errorId} errors={password.errors} />
           </div>
         )}
       </form.Field>

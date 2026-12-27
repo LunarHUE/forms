@@ -20,7 +20,7 @@ A sign-up form that checks each field when you leave it, then again on every edi
 <!-- bundle:start -->
 | Minified | Gzip | Brotli |
 | ---: | ---: | ---: |
-| 24,515 B | 9,558 B | 8,716 B |
+| 24,631 B | 9,611 B | 8,792 B |
 
 Production JavaScript for this entire example, excluding React and React DOM.
 <!-- bundle:end -->

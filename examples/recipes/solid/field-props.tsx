@@ -1,9 +1,8 @@
-// Bind native inputs with textProps and checkboxProps, and show a field's errors.
+// Bind native inputs with textProps and checkboxProps, and connect a field's label, description and errors.
 import {
   checkboxProps,
   createForm,
   define,
-  errorId,
   field,
   handleSubmit,
   pipe,
@@ -27,15 +26,16 @@ export default function Newsletter() {
   const form = createForm(newsletter);
   return (
     <form onSubmit={handleSubmit(form)} novalidate>
-      <label for="email">Email</label>
       <form.Field name="email">
         {/* The field's value and errors are getters, so don't destructure them. */}
         {(email) => (
           <>
-            <input type="email" {...textProps(email, { id: "email" })} />
-            {/* textProps points aria-describedby at errorId(id) while there are errors. */}
+            <label for={email.id}>Email</label>
+            <input type="email" {...textProps(email, { describedBy: email.descriptionId })} />
+            <p id={email.descriptionId}>We send one email a week at most.</p>
+            {/* While there are errors, textProps puts errorId in aria-describedby after descriptionId. */}
             <Show when={email.errors.length > 0}>
-              <p id={errorId("email")}>{email.errors[0]?.message}</p>
+              <p id={email.errorId}>{email.errors[0]?.message}</p>
             </Show>
           </>
         )}

@@ -18,7 +18,7 @@ Searches help articles when the form is submitted. The browser keeps the input's
 <!-- bundle:start -->
 | Minified | Gzip | Brotli |
 | ---: | ---: | ---: |
-| 1,988 B | 1,050 B | 893 B |
+| 1,994 B | 1,060 B | 904 B |
 
 Production JavaScript for this entire example, excluding Solid and its web runtime.
 <!-- bundle:end -->

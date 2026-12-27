@@ -24,7 +24,7 @@ export function Example() {
         {rows.map((row, index) => (
           <Member
             key={row.id}
-            rows={members}
+            form={form}
             row={row}
             index={index}
             count={rows.length}
