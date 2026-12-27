@@ -9,7 +9,7 @@ function link<Call extends readonly [unknown?]>(form: SubmitTarget<Call>, fallba
   const options = [latest] as unknown as WebSubmitOptions<Call>;
   return {
     web: webSubmit<Call>({ submit: (...call) => latest.form.submit(...call) }, ...options),
-    update(nextForm: SubmitTarget<Call>, nextFallback: Call[0]) {
+    update(this: void, nextForm: SubmitTarget<Call>, nextFallback: Call[0]) {
       latest.form = nextForm;
       latest.fallback = nextFallback;
     },
