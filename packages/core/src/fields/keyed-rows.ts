@@ -11,6 +11,7 @@ import { under } from "./cells.js";
 import type { EachField } from "./each.js";
 import type { Field } from "./field.js";
 import { type DefaultsArgs, type Fieldset, fieldsetDefaults, type FieldsetInput } from "./fieldset.js";
+import type { MaskMembers } from "./mask.js";
 import { errorsAt, type GroupKey, pathOf, scopedHandle } from "./nested-handles.js";
 import { createRowTracker, indexOfRow, type Row, type RowList, type RowTracker } from "./rows.js";
 
@@ -26,7 +27,7 @@ export interface RowFieldState<T> {
 }
 
 /** One field of one row. It follows the row when the row moves. */
-export interface RowFieldHandle<T> {
+export interface RowFieldHandle<T> extends MaskMembers {
   readonly key: string;
   /** The field's current state. Once the row is gone, the last one this read, or else its first. */
   get(this: void): RowFieldState<T>;

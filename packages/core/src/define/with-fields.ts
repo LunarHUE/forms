@@ -1,6 +1,7 @@
 import { fieldsetDefaults, type DefaultsArgs, type Fieldset, type FieldsetInput } from "../fields/fieldset.js";
 import { isField, type Field, type FieldError } from "../fields/field.js";
 import type { FieldGroupBrand } from "../fields/fieldset.js";
+import type { TextHandle } from "../fields/mask.js";
 import type { FieldsetMembers } from "../fields/nested-handles.js";
 import { type Nesting, nestingOf } from "../fields/nesting.js";
 import { own } from "../internal/equality.js";
@@ -115,8 +116,11 @@ const nested = <D extends { readonly "~mount"?: (...props: readonly unknown[]) =
       const instance = mount(...props);
       // `define` mounts a headless form, whose handles have the internal arguments that nested ones pass.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      const { form, "~fields": fields } = instance as DefinitionInstance & { readonly form: Parameters<Nesting["fields"]>[1]; readonly "~fields"?: Fieldset };
+      const { form, "~fields": fields } = instance as DefinitionInstance & { readonly form: { readonly field: (key: string) => TextHandle } & Parameters<Nesting["fields"]>[1]; readonly "~fields"?: Fieldset };
       const nesting = fields && findNesting(fields);
+      // Before anyone copies a handle. Those in groups and rows get theirs when they are made.
+      // A group has no `~mask`.
+      for (const [key, node] of Object.entries<Pick<Field<unknown>, "~mask">>(fields ?? {})) node["~mask"]?.(form.field(key));
       return nesting ? { ...instance, form: { ...form, field: nesting.fields(fields, form) } } : instance;
     },
   };

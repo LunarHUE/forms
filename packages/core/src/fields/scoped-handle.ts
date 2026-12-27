@@ -5,6 +5,7 @@ import type { StateHandle } from "../internal/field-handle.js";
 import { type Cell, cellsOf, type ErrorWriter, type FormStateSnapshot, listAt, sameState } from "../internal/form-state.js";
 import type { TransactionState } from "../internal/transaction.js";
 import { errorList } from "../internal/write.js";
+import type { Field } from "./field.js";
 import { isNested, nestingKey } from "./nesting.js";
 
 export type Snapshot = FormStateSnapshot<Readonly<Record<string, unknown>>, unknown>;
@@ -91,7 +92,7 @@ export function scopedHandle(key: string, node: unknown, scope: FieldScope, form
     return draft;
   };
 
-  return {
+  const handle = {
     key,
     get,
     "~initial": () => (scope.late ? get() : initial),
@@ -122,4 +123,8 @@ export function scopedHandle(key: string, node: unknown, scope: FieldScope, form
     },
     ...(isNested(node) && node[nestingKey].members(node, scope, form)),
   };
+  // A declaration is a field or a group, which has no `~mask`.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  (node as Field<unknown> | undefined)?.["~mask"]?.(handle);
+  return handle;
 }

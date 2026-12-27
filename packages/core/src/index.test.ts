@@ -18,7 +18,7 @@ function mount<D extends root.MountableDefinition>(definition: D, ...args: root.
 const withSummary = configOption<Summary>("summary");
 
 it("leaves what only the adapters use to their own entry", () => {
-  expect(Object.keys(adapter)).toEqual(["makeWithUI"]);
+  expect(new Set(Object.keys(adapter))).toEqual(new Set(["applyMask", "makeWithUI"]));
   for (const name of [...Object.keys(adapter), "encodeSegment"]) expect(root).not.toHaveProperty(name);
 });
 

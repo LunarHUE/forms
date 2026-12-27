@@ -1,4 +1,5 @@
 import type { FormError, Many } from "../errors.js";
+import type { MaskMembers } from "../fields/mask.js";
 import type { SetValue, WriteOptions } from "../handle.js";
 import type { DeepReadonly } from "../value.js";
 import { own } from "./equality.js";
@@ -17,7 +18,7 @@ export interface FieldState<T, E = FormError> {
 }
 
 /** One top-level field of a form. It reads and writes the form state and holds no state of its own. */
-export interface StateHandle<T, E = FormError> {
+export interface StateHandle<T, E = FormError> extends MaskMembers {
   readonly key: string;
   /** The field's current state. Inside `run` this includes the writes so far. */
   get(this: void): FieldState<T, E>;

@@ -3,6 +3,7 @@ import { isPlainObject, own } from "../internal/equality.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { ValidatorResult } from "../validator.js";
 import type { Widened } from "../value.js";
+import type { TextHandle } from "./mask.js";
 import type { DefaultSchemaField } from "./schema.js";
 
 /** Checks a field's value. The type leaves out promises, so a check can't be async. */
@@ -27,6 +28,8 @@ export interface Field<Input, Output = unknown> {
   readonly "~submitWhen"?: readonly FieldCondition[];
   /** What `validateWhen` added, in order. */
   readonly "~validateWhen"?: readonly FieldCondition[];
+  /** What `mask` added. It gives the field's handle the members of the mask. */
+  readonly "~mask"?: (this: void, handle: TextHandle) => void;
 }
 
 /** Decides from a field's value and the fields beside it. The parameters are `never` as in `checks`. */

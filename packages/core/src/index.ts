@@ -35,6 +35,8 @@ export { withRows } from "./define/with-rows.js";
 export { each } from "./fields/each.js";
 export { fieldset } from "./fields/fieldset.js";
 export { field, validate } from "./fields/field.js";
+export { mask } from "./fields/mask.js";
+export type { Mask, MaskMembers } from "./fields/mask.js";
 export { errorId, fieldId, optionId } from "./internal/identity.js";
 export { handleSubmit } from "./submission/handle-submit.js";
 export { webSubmit } from "./submission/web.js";
