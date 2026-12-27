@@ -1,13 +1,20 @@
 import type { DefinedForm, DefinitionInstance, HeadlessForm, ResolveArgs, SubmitStatus } from "@lunarhue/forms-core";
-import { batched, createSignal, onMounted } from "#solid";
+import { batched, onMounted } from "#solid";
 import { onCleanup } from "solid-js";
+import { snapshotReader } from "./reader.js";
+
+/** No submission has started when a form is made, so the server renders this. */
+const idle: SubmitStatus<never> = { status: "idle" };
 
 /** Makes `form` one for Solid, whose `status` is an accessor. */
 function adaptHeadless(form: HeadlessForm<unknown, unknown>): object {
-  // A submit can start in a component body, so the signal allows owned writes.
-  const [status, setStatus] = createSignal(form.status.get(), { ownedWrite: true });
-  onCleanup(form.status.subscribe(() => setStatus(form.status.get())));
-  return { ...form, status };
+  const { get, subscribe } = form.status;
+  const initial = () => {
+    const now = get();
+    // The form's own idle object, so that nothing updates after hydration when no submission has started.
+    return now.status === "idle" ? now : idle;
+  };
+  return { ...form, status: snapshotReader(get, initial, subscribe) };
 }
 
 /** A definition with its types erased. */

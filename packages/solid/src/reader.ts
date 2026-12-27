@@ -30,9 +30,14 @@ export function snapshotReader<S>(
     const next = read();
     setSnapshot(() => next);
   };
-  onCleanup(subscribe(sync));
-  // A store written before hydration catches up once the hydration pass is over.
+  // A store written before or during hydration catches up once the hydration pass is over. Solid 1 applies a
+  // write at once and doesn't touch the server's text while it hydrates, so the page would keep the old one.
   // Not `onSettled`: it takes a hydration id, which the server never allocated.
-  if (hydrating && initial !== read()) queueMicrotask(sync);
+  const update = () => {
+    if (isHydrating()) queueMicrotask(sync);
+    else sync();
+  };
+  onCleanup(subscribe(update));
+  if (hydrating && initial !== read()) update();
   return snapshot;
 }
