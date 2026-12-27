@@ -1,5 +1,5 @@
 // Reports how a pull request changes bundle sizes, for the comment CI posts.
-// `measure` runs size:forms and every package's size-limit in a checkout that
+// `measure` runs every package's size-limit in a checkout that
 // is already installed and built, and prints one JSON snapshot. `compare`
 // reads two snapshots and prints the report in Markdown. Run from the repo
 // root:
@@ -7,28 +7,11 @@
 //   bun scripts/size-report.ts measure > head.json
 //   bun scripts/size-report.ts measure --root ../base > base.json
 //   bun scripts/size-report.ts compare base.json head.json --base main --sha "$(git rev-parse HEAD)"
-//
-// `measure --root` runs the other checkout's own size:forms and size-limit,
-// so the base can be an older commit. A size:forms from before --json prints
-// a Markdown table, and this reads the table instead. A base snapshot that
-// doesn't exist, because the base failed to build, gives a report of the
-// pull request's sizes alone.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-
-/** Brotli bytes of each size:forms fixture, one column per framework and mode. */
-export interface FormSizes {
-  readonly columns: readonly string[];
-  readonly rows: readonly FormRow[];
-}
-
-export interface FormRow {
-  readonly name: string;
-  readonly sizes: Readonly<Record<string, number>>;
-}
 
 /** One entry of a package's size-limit list. */
 export interface LimitSize {
@@ -39,42 +22,18 @@ export interface LimitSize {
   readonly limit?: number;
 }
 
-interface CompareSize {
-  readonly brotli: number;
-}
-
-/** The `apps` of examples/compare/sizes.json: app, then library, then build. */
-export type CompareSizes = Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, CompareSize>>>>>>;
-
 export interface Snapshot {
-  /** Null when the checkout has no size:forms. */
-  readonly forms: FormSizes | null;
   readonly limits: readonly LimitSize[];
-  /** Null when the checkout has no examples/compare/sizes.json. */
-  readonly compare: CompareSizes | null;
 }
-
-export type Source = "size:forms" | "size-limit";
 
 /** One entry on both sides. Undefined on a side means the entry isn't there. */
 export interface Change {
-  readonly source: Source;
-  /** The fixture for size:forms, the package for size-limit. */
   readonly group: string;
-  /** The column for size:forms, the entry's name for size-limit. */
   readonly entry: string;
   readonly base: number | undefined;
   readonly head: number | undefined;
   readonly baseLimit: number | undefined;
   readonly headLimit: number | undefined;
-}
-
-export interface CompareChange {
-  readonly app: string;
-  readonly library: string;
-  readonly build: string;
-  readonly base: number | undefined;
-  readonly head: number | undefined;
 }
 
 /** Moves smaller than this many bytes stay out of the changed table. */
@@ -86,39 +45,9 @@ export const nearLimit = 0.98;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-function isFormSizes(value: unknown): value is FormSizes {
-  if (!isRecord(value) || !Array.isArray(value["columns"]) || !Array.isArray(value["rows"])) return false;
-  return (
-    value["columns"].every((column) => typeof column === "string") &&
-    value["rows"].every(
-      (row) =>
-        isRecord(row) &&
-        typeof row["name"] === "string" &&
-        isRecord(row["sizes"]) &&
-        Object.values(row["sizes"]).every((size) => typeof size === "number"),
-    )
-  );
-}
-
-function isCompareSizes(value: unknown): value is CompareSizes {
-  return (
-    isRecord(value) &&
-    Object.values(value).every(
-      (libraries) =>
-        isRecord(libraries) &&
-        Object.values(libraries).every(
-          (builds) =>
-            isRecord(builds) &&
-            Object.values(builds).every((size) => isRecord(size) && typeof size["brotli"] === "number"),
-        ),
-    )
-  );
-}
-
 function isSnapshot(value: unknown): value is Snapshot {
   return (
     isRecord(value) &&
-    (value["forms"] === null || isFormSizes(value["forms"])) &&
     Array.isArray(value["limits"]) &&
     value["limits"].every(
       (limit) =>
@@ -127,36 +56,8 @@ function isSnapshot(value: unknown): value is Snapshot {
         typeof limit["name"] === "string" &&
         typeof limit["size"] === "number" &&
         (limit["limit"] === undefined || typeof limit["limit"] === "number"),
-    ) &&
-    (value["compare"] === null || isCompareSizes(value["compare"]))
+    )
   );
-}
-
-const cells = (line: string): string[] =>
-  line
-    .slice(1, line.endsWith("|") ? -1 : undefined)
-    .split("|")
-    .map((cell) => cell.trim());
-
-/** Reads the Markdown table an older size:forms prints: a label, then `1,234 B` cells. */
-export function parseFormsTable(markdown: string): FormSizes {
-  const lines = markdown
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.startsWith("|"));
-  const [header, , ...body] = lines;
-  if (header === undefined) throw new Error("size:forms printed no table.");
-  const columns = cells(header).slice(1);
-  const rows = body.map((line) => {
-    const [name = "", ...values] = cells(line);
-    const sizes: Record<string, number> = {};
-    for (const [index, column] of columns.entries()) {
-      const digits = (values[index] ?? "").replace(/[^\d]/g, "");
-      if (digits.length > 0) sizes[column] = Number(digits);
-    }
-    return { name, sizes };
-  });
-  return { columns, rows };
 }
 
 /** `@lunarhue/forms-react` becomes `react`. */
@@ -176,17 +77,6 @@ interface Measured {
   readonly limit: number | undefined;
 }
 
-function formEntries(forms: FormSizes | null | undefined): Map<string, Measured> {
-  const entries = new Map<string, Measured>();
-  for (const row of forms?.rows ?? []) {
-    for (const column of forms?.columns ?? []) {
-      const size = row.sizes[column];
-      if (size !== undefined) entries.set(key(row.name, column), { group: row.name, entry: column, size, limit: undefined });
-    }
-  }
-  return entries;
-}
-
 function limitEntries(limits: readonly LimitSize[] | undefined): Map<string, Measured> {
   const entries = new Map<string, Measured>();
   for (const limit of limits ?? []) {
@@ -196,14 +86,13 @@ function limitEntries(limits: readonly LimitSize[] | undefined): Map<string, Mea
   return entries;
 }
 
-function pair(source: Source, base: Map<string, Measured>, head: Map<string, Measured>): Change[] {
+function pair(base: Map<string, Measured>, head: Map<string, Measured>): Change[] {
   return union(head, base).map((name) => {
     const before = base.get(name);
     const after = head.get(name);
     const either = after ?? before;
     if (either === undefined) throw new Error(`Lost the entry ${name}.`);
     return {
-      source,
       group: either.group,
       entry: either.entry,
       base: before?.size,
@@ -214,37 +103,9 @@ function pair(source: Source, base: Map<string, Measured>, head: Map<string, Mea
   });
 }
 
-/** Every size:forms and size-limit entry on either side, the head's order first. */
+/** Every size-limit entry on either side, the head's order first. */
 export function diff(base: Snapshot | null, head: Snapshot): Change[] {
-  return [
-    ...pair("size:forms", formEntries(base?.forms), formEntries(head.forms)),
-    ...pair("size-limit", limitEntries(base?.limits), limitEntries(head.limits)),
-  ];
-}
-
-/** Brotli sizes of the comparison apps that differ between the sides. */
-export function diffCompare(base: Snapshot | null, head: Snapshot): CompareChange[] {
-  const flatten = (sizes: CompareSizes | null | undefined): Map<string, CompareChange> => {
-    const entries = new Map<string, CompareChange>();
-    for (const [app, libraries] of Object.entries(sizes ?? {})) {
-      for (const [library, builds] of Object.entries(libraries)) {
-        for (const [build, size] of Object.entries(builds)) {
-          entries.set(`${app}/${library}/${build}`, { app, library, build, base: undefined, head: size.brotli });
-        }
-      }
-    }
-    return entries;
-  };
-  if (base === null) return [];
-  const before = flatten(base.compare);
-  const after = flatten(head.compare);
-  return union(after, before)
-    .map((name) => {
-      const entry = after.get(name) ?? before.get(name);
-      if (entry === undefined) throw new Error(`Lost the comparison entry ${name}.`);
-      return { ...entry, base: before.get(name)?.head, head: after.get(name)?.head };
-    })
-    .filter((change) => change.base !== change.head);
+  return pair(limitEntries(base?.limits), limitEntries(head.limits));
 }
 
 const isNear = (size: number, limit: number): boolean => size >= limit * nearLimit;
@@ -302,8 +163,7 @@ function deltaCell(base: number | undefined, head: number | undefined): string {
   return "removed";
 }
 
-const label = ({ source, group, entry }: Change): string =>
-  source === "size:forms" ? `${group} (${entry})` : `${group}: ${entry}`;
+const label = ({ group, entry }: Change): string => `${group}: ${entry}`;
 
 /** What the numbers alone don't say: a limit that changed, or one that's close. */
 function note({ base, head, baseLimit, headLimit }: Change): string {
@@ -324,32 +184,14 @@ function note({ base, head, baseLimit, headLimit }: Change): string {
 function changedTable(changes: readonly Change[]): string {
   const notes = changes.map(note);
   const withNotes = notes.some((text) => text !== "");
-  const header = ["Check", "Entry", "Base → PR", "Δ", ...(withNotes ? ["Note"] : [])];
+  const header = ["Entry", "Base → PR", "Δ", ...(withNotes ? ["Note"] : [])];
   const rows = changes.map((item, index) => [
-    `\`${item.source}\``,
     label(item),
     sides(item.base, item.head),
     deltaCell(item.base, item.head),
     ...(withNotes ? [notes[index] ?? ""] : []),
   ]);
-  return table(header, "llrrl", rows);
-}
-
-function formsTable(changes: readonly Change[], compared: boolean): string {
-  const forms = changes.filter((item) => item.source === "size:forms");
-  const columns = [...new Set(forms.map((item) => item.entry))];
-  const groups = [...new Set(forms.map((item) => item.group))];
-  const rows = groups.map((group) => [
-    group,
-    ...columns.map((column) => {
-      const item = forms.find((candidate) => candidate.group === group && candidate.entry === column);
-      if (item === undefined) return "n/a";
-      if (item.head === undefined) return "removed";
-      if (!compared || item.base === undefined || item.base === item.head) return bytes(item.head);
-      return `${bytes(item.head)} (${signedBytes(item.head - item.base)})`;
-    }),
-  ]);
-  return table(["Form", ...columns], `l${"r".repeat(columns.length)}`, rows);
+  return table(header, "lrrl", rows);
 }
 
 function headroom(size: number, limit: number): string {
@@ -358,40 +200,25 @@ function headroom(size: number, limit: number): string {
 }
 
 function limitsTable(changes: readonly Change[], compared: boolean): string {
-  const rows = changes
-    .filter((item) => item.source === "size-limit")
-    .map((item) => {
-      const limit =
-        item.headLimit === undefined
-          ? item.head === undefined
-            ? ""
-            : "none"
-          : compared && item.baseLimit !== undefined && item.baseLimit !== item.headLimit
-            ? sides(item.baseLimit, item.headLimit)
-            : bytes(item.headLimit);
-      return [
-        item.group,
-        item.entry,
-        item.head === undefined ? "removed" : bytes(item.head),
-        compared ? deltaCell(item.base, item.head) : "",
-        limit,
-        item.head === undefined || item.headLimit === undefined ? "" : headroom(item.head, item.headLimit),
-      ];
-    });
+  const rows = changes.map((item) => {
+    const limit =
+      item.headLimit === undefined
+        ? item.head === undefined
+          ? ""
+          : "none"
+        : compared && item.baseLimit !== undefined && item.baseLimit !== item.headLimit
+          ? sides(item.baseLimit, item.headLimit)
+          : bytes(item.headLimit);
+    return [
+      item.group,
+      item.entry,
+      item.head === undefined ? "removed" : bytes(item.head),
+      compared ? deltaCell(item.base, item.head) : "",
+      limit,
+      item.head === undefined || item.headLimit === undefined ? "" : headroom(item.head, item.headLimit),
+    ];
+  });
   return table(["Package", "Entry", "Size", "Δ", "Limit", "Headroom"], "llrrrr", rows);
-}
-
-const buildTitles: Readonly<Record<string, string>> = { total: "Total", forms: "Forms + app", app: "App only" };
-
-function compareTable(changes: readonly CompareChange[]): string {
-  const rows = changes.map((item) => [
-    item.app,
-    item.library,
-    buildTitles[item.build] ?? item.build,
-    sides(item.base, item.head),
-    deltaCell(item.base, item.head),
-  ]);
-  return table(["App", "Library", "Build", "Base → PR", "Δ"], "lllrr", rows);
 }
 
 function details(summary: string, body: string): string {
@@ -410,15 +237,9 @@ export interface ReportOptions {
 /** The comment: what moved on top, every number folded away below. */
 export function report(base: Snapshot | null, head: Snapshot, { base: branch, sha }: ReportOptions): string {
   const changes = diff(base, head);
-  // A side without size:forms has nothing to compare with, so its fixtures
-  // aren't news.
-  const formsCompared = base?.forms != null && head.forms !== null;
   const limitsCompared = base !== null;
-  const moved = changes.filter(
-    (item) => (item.source === "size:forms" ? formsCompared : limitsCompared) && notable(item),
-  );
+  const moved = limitsCompared ? changes.filter(notable) : [];
   const raised = limitsCompared ? raisedLimits(changes) : [];
-  const compare = diffCompare(base, head);
 
   const sections: string[] = [marker, "### Bundle size", `\`${sha.slice(0, 7)}\` vs \`${branch}\``];
   if (base === null) {
@@ -428,11 +249,8 @@ export function report(base: Snapshot | null, head: Snapshot, { base: branch, sh
   } else {
     sections.push(
       `**Changed sizes**\n\n${changedTable(moved)}`,
-      `Bytes, brotli unless the entry says otherwise. Moves under ${threshold} B are only in the full tables below.`,
+      `Bytes, brotli unless the entry says otherwise. Moves under ${threshold} B are only in the full table below.`,
     );
-  }
-  if (base !== null && head.forms !== null && base.forms === null) {
-    sections.push("The base has no `size:forms`, so the form sizes below have nothing to compare with.");
   }
   if (raised.length > 0) {
     const list = raised
@@ -442,17 +260,6 @@ export function report(base: Snapshot | null, head: Snapshot, { base: branch, sh
       })
       .join("\n");
     sections.push(`**Raised limits.** Say why in the pull request description.\n\n${list}`);
-  }
-  if (compare.length > 0) {
-    sections.push(`**Comparison apps** (brotli, from \`examples/compare/sizes.json\`)\n\n${compareTable(compare)}`);
-  }
-  if (head.forms !== null) {
-    sections.push(
-      details(
-        "All form sizes (<code>size:forms</code>)",
-        `Minified, brotli. React, Solid and Valibot are external.\n\n${formsTable(changes, formsCompared)}`,
-      ),
-    );
   }
   sections.push(details("All size-limit entries", limitsTable(changes, limitsCompared)));
   return `${sections.join("\n\n")}\n`;
@@ -471,19 +278,6 @@ function run(command: string, args: readonly string[], cwd: string): Run {
   const result = spawnSync(command, args, { cwd, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (result.error) throw result.error;
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
-}
-
-function measureForms(root: string): FormSizes | null {
-  if (!existsSync(join(root, "scripts", "size-forms.ts"))) return null;
-  const result = run("bun", ["scripts/size-forms.ts", "--json"], root);
-  if (result.status !== 0) throw new Error(`size:forms failed in ${root}:\n${result.stderr}`);
-  try {
-    const parsed: unknown = JSON.parse(result.stdout);
-    if (isFormSizes(parsed)) return parsed;
-  } catch {
-    // An older size:forms ignores --json and prints its table.
-  }
-  return parseFormsTable(result.stdout);
 }
 
 function measureLimits(root: string): LimitSize[] {
@@ -517,16 +311,9 @@ function measureLimits(root: string): LimitSize[] {
   return limits;
 }
 
-function readCompare(root: string): CompareSizes | null {
-  const file = join(root, "examples", "compare", "sizes.json");
-  if (!existsSync(file)) return null;
-  const sizes: unknown = JSON.parse(readFileSync(file, "utf8"));
-  return isRecord(sizes) && isCompareSizes(sizes["apps"]) ? sizes["apps"] : null;
-}
-
 /** Measures a checkout that is installed and built. */
 export function measure(root: string): Snapshot {
-  return { forms: measureForms(root), limits: measureLimits(root), compare: readCompare(root) };
+  return { limits: measureLimits(root) };
 }
 
 function readSnapshot(file: string): Snapshot {

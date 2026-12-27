@@ -43,7 +43,7 @@ jobs:
         run: bun scripts/size-report.ts measure > /tmp/size-head.json
 
       # The base runs this commit's size-report.ts against its own checkout,
-      # so it needs neither the script nor size:forms --json. With the same
+      # so the base need not have this script. With the same
       # lockfile it borrows the installed packages: the store at the root is
       # linked, and each workspace's node_modules is copied, since those hold
       # relative links to sibling packages that must land in the base's tree.
