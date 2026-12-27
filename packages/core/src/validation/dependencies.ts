@@ -78,13 +78,13 @@ export function dependsOn<Name extends string>(
 }
 
 /**
- * Makes the step that adds a check which reads other top-level fields. It
- * names them as `dependsOn` does, so an edit to one checks this field again.
+ * Makes the step that adds a check which reads the fields beside its own: the
+ * other top-level ones, or those in the same group or row. With
+ * `withTimedValidation`, an edit to a named field checks this one again.
  * Annotate both parameters. The names have to match the keys of the second.
  *
- * `createEditSelector` and `validateFields` check that the form has fields of
- * those names and types. The values are the ones `validateFields` read for the
- * whole run, so every check sees the same form. They aren't copied or reduced
+ * The define function checks that the form has fields of those names and types.
+ * Every check in a run sees the same values. They aren't copied or reduced
  * to `names`, so only the types keep a check from reading an unnamed field.
  *
  * ```ts

@@ -26,8 +26,8 @@ export interface DefaultSchemaField<S extends StandardSchemaV1 = StandardSchemaV
  * const email = field(schemaField(emailSchema, ""), limit(40));
  * const role = schemaField(roleSchema);
  *
- * const define = pipe(defineForm, withFields);
- * const contact = define({ fields: { email, role }, defaultValues: { role: "user" } });
+ * const defineChecked = pipe(define, withFields, withRows, withValidation);
+ * const contact = defineChecked({ fields: { email, role }, defaultValues: { role: "user" } });
  * ```
  */
 export function schemaField<S extends StandardSchemaV1>(schema: S): SchemaField<S>;
