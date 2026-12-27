@@ -55,6 +55,24 @@ export const timedOrder = defineTimed((props: { readonly total: string }) => ({
   defaultValues: { total: props.total },
   onSubmit: async (values) => values,
 }));
+declare const account: StandardSchemaV1<{ name: string; seats: string }, { name: string; seats: number }>;
+export const schemaOverride = field("1", count);
+export const defineSchema = pipe(define, withFields, withValidation, withSchema());
+export const defineKnown = pipe(define, summary, withFields, withRows, withTimedValidation(timing), withSchema({ defaultOf: (_schema: typeof count) => ({ value: "1" }) }));
+export const mapped = defineSchema({ fields: { schemaOverride, count, token: required(field("")) }, defaultValues: { count: "" } });
+export const whole = defineKnown({
+  schema: account,
+  fields: { name: username },
+  extraFields: { count, lines },
+  defaultValues: { seats: "1" },
+  summary: (values) => values.name,
+  onSubmit: async (values) => values.seats + values.count,
+});
+export const useMapped = () => ${hook}(mapped);
+export const useWhole = () => ${hook}(whole);
+export const useFormErrors = () => ${fieldHook}(useWhole().field(""));
+export const useWholeLines = () => useWhole().rows("lines");
+export const validateWhole = () => useWhole().validate();
 export const useChecked = () => ${hook}(checkedOrder);
 export const submitChecked = () => useChecked().submit();
 export const useTimed = () => ${hook}(timedOrder, { total: "1" });
@@ -123,6 +141,7 @@ import {
   validateRows,
   validateWhen,
   validateWith,
+  withSchema,
   withFeatures,
   withHistory,
   withPersist,

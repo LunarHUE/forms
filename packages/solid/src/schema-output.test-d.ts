@@ -21,7 +21,7 @@ import {
   type SolidHeadlessForm,
   type StandardSchemaV1,
 } from "./index.js";
-import { schemaField, withValidation } from "./plugins.js";
+import { fieldTiming, schemaField, type TimedHandle, validateAsync, withSchema, withTimedValidation, withValidation } from "./plugins.js";
 
 // Definitions whose schemas change the type of a value.
 
@@ -122,6 +122,37 @@ it("mounts custom options that read the output and the input", () => {
   });
   const mounted = () => {
     expectTypeOf(createForm(summed).submit).toEqualTypeOf<SolidHeadlessForm<Input, number>["submit"]>();
+  };
+  expectTypeOf(mounted).toBeFunction();
+});
+
+declare const signup: StandardSchemaV1<{ email: string; seats: string }, { email: string; seats: number }>;
+
+it("mounts forms with one schema and without rows", () => {
+  const free = validateAsync(async (_value: string) => undefined);
+  const defineSignup = pipe(define, withFields, withValidation, withSchema());
+  const config = { schema: signup, fields: { email: field("", free) }, extraFields: { terms: field(false) }, defaultValues: { seats: "1" } };
+  const plain = defineSignup({ ...config, onSubmit: async (values) => values.seats });
+  const timed = pipe(define, withFields, withTimedValidation(fieldTiming()), withSchema())({ ...config, onSubmit: async (values) => values.terms });
+  const rowless = pipe(define, withFields, withTimedValidation(fieldTiming()))({ fields: { name: field("") } });
+  type Values = { email: string; seats: string; terms: boolean };
+  expectTypeOf<InputOf<typeof plain>>().toEqualTypeOf<Values>();
+  expectTypeOf<OutputOf<typeof plain>>().toEqualTypeOf<{ email: string; seats: number; terms: boolean }>();
+  const mounted = () => {
+    const form = createForm(plain);
+    expectTypeOf(form.submit).toEqualTypeOf<SolidHeadlessForm<Values, number>["submit"]>();
+    expectTypeOf(createFieldState(form.field("seats"))).toEqualTypeOf<() => FieldState<string>>();
+    expectTypeOf(createFieldState(form.field(""))).toEqualTypeOf<() => FieldState<undefined>>();
+    // @ts-expect-error there is no such field
+    form.field("other");
+    // @ts-expect-error there was no withRows
+    void form.rows;
+    // @ts-expect-error only a timing gives it
+    void form.validate;
+    const checked = createForm(timed);
+    expectTypeOf(checked.submit).toEqualTypeOf<SolidHeadlessForm<Values, boolean>["submit"]>();
+    expectTypeOf(checked.field("terms")).toEqualTypeOf<TimedHandle<boolean>>();
+    expectTypeOf(createForm(rowless).field("name")).toEqualTypeOf<TimedHandle<string>>();
   };
   expectTypeOf(mounted).toBeFunction();
 });

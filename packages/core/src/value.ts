@@ -107,7 +107,7 @@ export type ShapeOf<V> =
           : "leaf";
 
 /** True when `T` has more than one member. */
-type IsUnion<T, All = T> = T extends unknown ? ([All] extends [T] ? false : true) : never;
+export type IsUnion<T, All = T> = T extends unknown ? ([All] extends [T] ? false : true) : never;
 
 /** True when every member of `T` is a plain object: not a leaf and not an array. */
 type IsPlainObjects<T> = [T] extends [object] ? ([Extract<T, LeafValue | readonly unknown[]>] extends [never] ? true : false) : false;

@@ -17,9 +17,15 @@ export interface RowsDefinition<Options extends ConfigOption, F extends Fieldset
 }
 
 /** A define function that needs `fields` and gives its forms `rows`. */
-export type RowsDefine<Options extends ConfigOption> = <F extends Fieldset, Props = undefined, Result = undefined>(
-  config: FieldsConfig<Options, F, Props, Result> | ((props: Props) => FieldsConfig<Options, F, Props, Result>),
-) => RowsDefinition<Options, F, Props, Result>;
+export interface RowsDefine<Options extends ConfigOption> {
+  <F extends Fieldset, Props = undefined, Result = undefined>(
+    config: FieldsConfig<Options, F, Props, Result> | ((props: Props) => FieldsConfig<Options, F, Props, Result>),
+  ): RowsDefinition<Options, F, Props, Result>;
+  /** Only a type, as in `FieldsDefine`. */
+  readonly "~others"?: Options;
+  /** Only a type. It tells the validation steps that the forms have `rows`. */
+  readonly "~rows"?: true;
+}
 
 /**
  * The step after `withFields` that gives a form `rows`, which tracks the rows

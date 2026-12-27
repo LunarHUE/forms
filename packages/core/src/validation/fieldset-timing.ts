@@ -10,6 +10,7 @@ import type { FieldRecord } from "./check.js";
 import { createEditSelector } from "./dependencies.js";
 import {
   validateFieldset,
+  type CheckBatch,
   type CheckSiblings,
   type FieldsetFailure,
   type FieldsetResult,
@@ -145,6 +146,7 @@ export function createFieldsetTiming<T extends Fieldset>(
   { on, onFailure }: FieldsetTimingOptions = {},
   // Internal, as in `checkOutput`.
   place = (error: FieldsetError) => error,
+  validateValues = validateFieldset,
 ): FieldsetTiming<T> {
   type Key = keyof T & string;
   type Result = FieldsetResult<ScopedOutput<T, readonly Key[]>>;
@@ -223,7 +225,7 @@ export function createFieldsetTiming<T extends Fieldset>(
   };
 
   /** Validates `keys`, which have been marked as checked, and writes their issues. After an edit, a check may wait first. */
-  const check = (keys: readonly Key[], edited?: boolean): Result | Promise<Result> => {
+  const check = (keys: readonly Key[], edited?: boolean, batch?: CheckBatch): Result | Promise<Result> => {
     // The snapshot is only typed deeply readonly. Checks take the plain input.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const input = form.get().values as FieldsetInput<T>;
@@ -234,7 +236,7 @@ export function createFieldsetTiming<T extends Fieldset>(
       controllers.set(key, controller);
       return controller.signal;
     };
-    const result = validateFieldset<T, readonly Key[]>(fieldset, input, { keys, signalFor, waits: edited ? waits : undefined });
+    const result = validateValues<T, readonly Key[]>(fieldset, input, { keys, signalFor, waits: edited ? waits : undefined, batch });
     const mark: CheckMark | undefined = result instanceof Promise ? {} : undefined;
     if (mark && !disposed) running.add(mark);
     if (mark && controllers.size > 0) pending.set(mark, { controllers, waits });
@@ -285,8 +287,9 @@ export function createFieldsetTiming<T extends Fieldset>(
     });
 
   const checkEach = (keys: readonly Key[], edited?: boolean) => {
+    const batch = {};
     for (const key of keys) {
-      const result = check([key], edited);
+      const result = check([key], edited, batch);
       if (result instanceof Promise) void result.then(report);
       else report(result);
     }

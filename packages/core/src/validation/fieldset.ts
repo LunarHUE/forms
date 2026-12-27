@@ -17,10 +17,11 @@ export type FieldsetPath = readonly PropertyKey[];
  * A value that a check or a schema refused. A schema issue's `path` ends with
  * the issue's own path as plain keys, and `issue` is as the schema made it.
  * `from` is the path of the array whose `validateRows` put the error inside it.
+ * `reads` has the top-level fields that a schema for the whole form was given.
  */
 export type FieldsetIssue =
   | { readonly source: "returned"; readonly path: FieldsetPath; readonly error: FormError; readonly from?: FieldsetPath }
-  | { readonly source: "schema"; readonly path: FieldsetPath; readonly issue: StandardSchemaV1.Issue };
+  | { readonly source: "schema"; readonly path: FieldsetPath; readonly issue: StandardSchemaV1.Issue; readonly reads?: readonly string[] };
 
 /** A check or schema that threw or rejected, which doesn't say whether the value is valid. */
 export interface FieldsetFailure {
@@ -39,6 +40,12 @@ export type FieldsetResult<Output> =
   | { readonly status: "failed"; readonly failures: readonly FieldsetFailure[]; readonly issues: readonly FieldsetIssue[] }
   | { readonly status: "cancelled" };
 
+/** What the checks after one edit share, which run field by field. A schema for the whole form keeps its answer here. */
+export interface CheckBatch {
+  input?: unknown;
+  answer?: unknown;
+}
+
 export interface ValidateFieldsetOptions {
   /** Once it aborts, no other field starts and the result is `cancelled`. Checks from `validateAsync` get it. */
   readonly signal?: PlatformAbortSignal | undefined;
@@ -46,6 +53,7 @@ export interface ValidateFieldsetOptions {
   readonly keys?: undefined;
   readonly signalFor?: undefined;
   readonly waits?: undefined;
+  readonly batch?: undefined;
 }
 
 export interface ValidateScopeOptions<Keys extends readonly string[]> extends Pick<ValidateFieldsetOptions, "signal"> {
@@ -59,6 +67,8 @@ export interface ValidateScopeOptions<Keys extends readonly string[]> extends Pi
   readonly signalFor?: ((key: string) => PlatformAbortSignal) | undefined;
   /** Lets fields with `debounceAsync` wait, which add here what ends their wait. Without it they check at once. */
   readonly waits?: CheckWaits | undefined;
+  /** Not read here, since each field has its own checks and schema. */
+  readonly batch?: CheckBatch | undefined;
 }
 
 /** `K`, or never when it is a union, which doesn't say which of its names is there. */

@@ -580,13 +580,13 @@ export const createForm: {
    * also has `validate`, and its handles have `handleBlur` and `pending`. To track
    * `pending`, set a signal from its `subscribe` and `get`.
    */
-  <V extends object, Props, Result, Timed extends { readonly field: unknown; readonly rows: unknown; readonly validate: unknown }, O = V>(
-    // As below. `Timed` has the form's own `field`, whose handles know more than those of `SolidHeadlessForm`.
+  <V extends object, Props, Result, Members extends { readonly field: unknown }, O = V>(
+    // As below. `Members` has the form's own `field`, whose handles know more than those of `SolidHeadlessForm`.
     definition: DefinedForm<V, O, Props, unknown> & Pick<DefinedForm<V, O, Props, Result>, "resolve"> & {
-      readonly "~mount": (...props: readonly unknown[]) => { readonly form: Timed };
+      readonly "~mount": (...props: readonly unknown[]) => { readonly form: Members };
     },
     ...props: ResolveArgs<NoInfer<Props>>
-  ): Omit<SolidHeadlessForm<V, Awaited<Result>>, "field"> & Timed;
+  ): Omit<SolidHeadlessForm<V, Awaited<Result>>, "field"> & Members;
   /**
    * Takes a definition made with `withRows`, as the next signature does. The form also has `rows`,
    * which `createRows` takes the result of.

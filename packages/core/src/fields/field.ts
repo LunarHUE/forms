@@ -1,7 +1,9 @@
 import type { FormError } from "../errors.js";
 import { isPlainObject, own } from "../internal/equality.js";
+import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { ValidatorResult } from "../validator.js";
 import type { Widened } from "../value.js";
+import type { DefaultSchemaField } from "./schema.js";
 
 /** Checks a field's value. The type leaves out promises, so a check can't be async. */
 export type FieldCheck<V> = (value: V) => ValidatorResult<FormError>;
@@ -87,6 +89,13 @@ export const isField = (value: unknown): value is Field<unknown> => isPlainObjec
  * const workEmail = field(email, limit(40));
  * const extension = field(limit(4));
  * ```
+ *
+ * A Standard Schema right after the default makes a field that it validates,
+ * as `schemaField(schema, defaultValue)` does. The default is the schema's input.
+ *
+ * ```ts
+ * const role = field("user", roleSchema, validate(knownRole));
+ * ```
  */
 export function field<T>(first: T & CheckFirst<T>): Start<T>;
 export function field<T, A extends Field<unknown>>(first: T & CheckFirst<T>, s1: Step<Start<T>, A>): A;
@@ -108,6 +117,26 @@ export function field<
   C extends Field<unknown>,
   D extends Field<unknown>,
 >(first: T & CheckFirst<T>, s1: Step<Start<T>, A>, s2: Step<A, B>, s3: Step<B, C>, s4: Step<C, D>): D;
+// After the others. A schema never matches one of those, but trying these first would fix the types of a generic step.
+export function field<S extends StandardSchemaV1>(first: NoInfer<StandardSchemaV1.InferInput<S>>, schema: S): DefaultSchemaField<S>;
+export function field<S extends StandardSchemaV1, A extends Field<unknown>>(
+  first: NoInfer<StandardSchemaV1.InferInput<S>>,
+  schema: S,
+  s1: Step<DefaultSchemaField<S>, A>,
+): A;
+export function field<S extends StandardSchemaV1, A extends Field<unknown>, B extends Field<unknown>>(
+  first: NoInfer<StandardSchemaV1.InferInput<S>>,
+  schema: S,
+  s1: Step<DefaultSchemaField<S>, A>,
+  s2: Step<A, B>,
+): B;
+export function field<S extends StandardSchemaV1, A extends Field<unknown>, B extends Field<unknown>, C extends Field<unknown>>(
+  first: NoInfer<StandardSchemaV1.InferInput<S>>,
+  schema: S,
+  s1: Step<DefaultSchemaField<S>, A>,
+  s2: Step<A, B>,
+  s3: Step<B, C>,
+): C;
 export function field(first: unknown, ...steps: Step<never, unknown>[]): unknown {
   let current: Field<unknown>;
   if (isField(first)) {
@@ -124,7 +153,7 @@ export function field(first: unknown, ...steps: Step<never, unknown>[]): unknown
   for (const step of steps) {
     // The overloads checked that each step takes what the one before it returned.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    const next = step(current as never);
+    const next = "~standard" in step ? { ...current, schema: step } : step(current as never);
     if (!isField(next)) throw new Error("A field step must return a field.");
     current = next;
   }

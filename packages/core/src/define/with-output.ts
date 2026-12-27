@@ -125,6 +125,7 @@ type LooseForm<F extends Fieldset, Result> = MountedForm<FieldsetInput<F>, Resul
 /**
  * Validates one submission's input and puts the issues on the top-level fields they are in.
  * `place` can swap each error for a copy, once its path is the current one.
+ * `validate` replaces the validation of the fields one by one.
  */
 export function checkOutput<F extends Fieldset>(
   form: Pick<FormState<FieldsetInput<F>>, "get" | "run" | "update">,
@@ -132,6 +133,7 @@ export function checkOutput<F extends Fieldset>(
   { input, signal }: ValidateContext<FieldsetInput<F>>,
   start?: StartSubmit,
   place = (error: FieldsetError) => error,
+  validate = validateFieldset,
 ) {
   // Before the checks, so that an edit from here on counts as newer.
   const claim = start?.();
@@ -155,7 +157,7 @@ export function checkOutput<F extends Fieldset>(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     return result.status === "valid" && { input, output: result.output as FieldsetOutput<F> & Checked };
   };
-  const result = validateFieldset<F>(fields, input, { signal });
+  const result = validate<F>(fields, input, { signal });
   return result instanceof Promise ? result.then(finish) : finish(result);
 }
 

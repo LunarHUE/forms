@@ -477,6 +477,22 @@ for (const [root, entry] of [["core", "plugins/index"], ["react", "plugins"], ["
   }
 }
 
+// Validation without rows ships nothing that tracks them, and only `withSchema` brings what it adds.
+for (const [root, entry] of [["core", "plugins/index"], ["react", "plugins"], ["solid", "plugins"]]) {
+  for (const schema of [false, true]) {
+    const { modules } = await bundle("form-schema", `
+      import { withSchema, withValidation } from "../packages/${root}/dist/esm/${entry}.js";
+      import { define, withFields, withRows } from "../packages/${root}/dist/esm/index.js";
+      export const defineForm = ${schema ? "withSchema()(withValidation(withFields(define)))" : "withValidation(withFields(define))"};
+    `);
+    const core = modules.flatMap((id) => /\/packages\/core\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []);
+    const added = ["define/with-schema", "validation/whole-schema"];
+    assert.deepEqual(core.filter((id) => added.includes(id)).toSorted(), schema ? added : [], `${root}, withSchema`);
+    assert.deepEqual(core.filter((id) => /with-rows|array-rows|field-timing|fieldset-timing/.test(id)), [], `${root}, rows and timings`);
+    assert.deepEqual(modules.filter((id) => /packages\/schema|node_modules\/(zod|valibot)/.test(id)), [], `${root}, schema libraries`);
+  }
+}
+
 // All of these are imported every time. A definition brings the features of only the steps it uses, and a
 // journal or a connection only if one of those needs it. Nothing of the 0.2 plugins with similar names comes along.
 /** @type {[string, string[]][]} */

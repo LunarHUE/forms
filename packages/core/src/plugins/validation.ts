@@ -1,8 +1,9 @@
 // Validation for forms from the standalone `define`: the steps that go after
-// `withRows`, and the steps that put checks on a field. The 0.2 validators
+// `withFields` or `withRows`, and the steps that put checks on a field. The 0.2 validators
 // are in the main entry.
 
 export { fieldTiming } from "../define/field-timing.js";
+export { withSchema } from "../define/with-schema.js";
 export { withTimedValidation, withValidation } from "../define/with-validation.js";
 export { validate } from "../fields/field.js";
 export { schemaField } from "../fields/schema.js";
@@ -16,7 +17,20 @@ export { validateRows } from "../validation/validate-rows.js";
 // fields, definitions and forms names these.
 export type { FieldTimingSource, TimedHandle, TimedMembers } from "../define/field-timing.js";
 export type { FieldsetError } from "../define/with-output.js";
-export type { TimedDefine, TimedDefinition, ValidatedDefine, ValidatedDefinition } from "../define/with-validation.js";
+export type {
+  DefaultOf,
+  FormFields,
+  FormOutput,
+  SchemaDefine,
+  SchemaFields,
+  SchemaFieldset,
+  SchemaFormDefinition,
+  SchemaFormMembers,
+  SchemaOptions,
+  WholeTimedMembers,
+} from "../define/with-schema.js";
+export type { RowsMember, TimedDefine, TimedDefinition, ValidatedDefine, ValidatedDefinition, ValidatedKind } from "../define/with-validation.js";
+export type { DefaultFactory } from "../fields/default-factory.js";
 export type { FieldCheck } from "../fields/field.js";
 export type { FieldsetOutput } from "../fields/fieldset.js";
 export type { DefaultSchemaField, SchemaField } from "../fields/schema.js";

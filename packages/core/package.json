@@ -114,6 +114,22 @@
       "limit": "9 kB"
     },
     {
+      "name": "standalone define + fields + submit validation",
+      "import": {
+        "dist/esm/index.js": "{ define, field, withFields }",
+        "dist/esm/plugins/index.js": "{ validate, withValidation }"
+      },
+      "limit": "6.5 kB"
+    },
+    {
+      "name": "standalone define + fields + submit validation + withSchema",
+      "import": {
+        "dist/esm/index.js": "{ define, field, withFields }",
+        "dist/esm/plugins/index.js": "{ validate, withSchema, withValidation }"
+      },
+      "limit": "7.5 kB"
+    },
+    {
       "name": "0.2 and 0.3 together",
       "path": "dist/esm/index.js",
       "import": "*",
