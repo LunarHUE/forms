@@ -1,0 +1,116 @@
+---
+title: Introduction
+description: Typed forms for React and Solid, built from the steps each form needs.
+section: start
+order: 1
+---
+
+Forms keeps a form's values, errors and submission state outside your components. You define the form once, then bind its fields to your own markup. There are no styled inputs to override.
+
+You start with `define` and add steps with `pipe`. Here `withFields` declares fields and `withValidation` checks them on submit:
+
+```tsx title="sign-up.tsx" framework=react
+import {
+  define,
+  field,
+  handleSubmit,
+  pipe,
+  textProps,
+  useForm,
+  validate,
+  withFields,
+  withValidation,
+} from "@lunarhue/forms-react";
+
+const defineForm = pipe(define, withFields, withValidation);
+
+const required = validate((value: string) => (value.trim() ? undefined : { message: "Required" }));
+
+const signUp = defineForm({
+  fields: { name: field("", required) },
+  onSubmit: (values) => console.log(values),
+});
+
+export function SignUp() {
+  const form = useForm(signUp);
+  return (
+    <form noValidate onSubmit={handleSubmit(form)}>
+      <form.Field name="name">
+        {(name) => (
+          <>
+            <label htmlFor={name.id}>Name</label>
+            <input {...textProps(name)} />
+            {name.errors.length > 0 && <p id={name.errorId}>{name.errors[0]?.message}</p>}
+          </>
+        )}
+      </form.Field>
+      <button type="submit">Sign up</button>
+    </form>
+  );
+}
+```
+
+```tsx title="sign-up.tsx" framework=solid
+import {
+  createForm,
+  define,
+  field,
+  handleSubmit,
+  pipe,
+  textProps,
+  validate,
+  withFields,
+  withValidation,
+} from "@lunarhue/forms-solid";
+import { Show } from "solid-js";
+
+const defineForm = pipe(define, withFields, withValidation);
+
+const required = validate((value: string) => (value.trim() ? undefined : { message: "Required" }));
+
+const signUp = defineForm({
+  fields: { name: field("", required) },
+  onSubmit: (values) => console.log(values),
+});
+
+export function SignUp() {
+  const form = createForm(signUp);
+  return (
+    <form novalidate onSubmit={handleSubmit(form)}>
+      <form.Field name="name">
+        {(name) => (
+          <>
+            <label for={name.id}>Name</label>
+            <input {...textProps(name)} />
+            <Show when={name.errors.length > 0}>
+              <p id={name.errorId}>{name.errors[0]?.message}</p>
+            </Show>
+          </>
+        )}
+      </form.Field>
+      <button type="submit">Sign up</button>
+    </form>
+  );
+}
+```
+
+TypeScript reads the field names and value types from `fields`, so `<form.Field name="nmae">` doesn't compile. Steps you don't import can be left out of your bundle.
+
+## Do you need a form definition?
+
+A search box or a plain contact form often doesn't. If you only read values on submit, the [native form helpers](basics/native) turn `FormData` into a typed object without any form state.
+
+Define a form when your interface reacts to values before submit, shows an error beside each field, or edits a list of rows.
+
+## Where to go next
+
+1. [Install](install) the package for your framework.
+2. Build [your first form](basics/first-form).
+3. Pick when errors appear in [Validation](basics/validation), or validate with [a schema](basics/schema-validation).
+4. Handle server errors and several submit buttons in [Submit](basics/submit).
+
+Once you repeat the same label, input and error markup, move it into [field components](composition/field-components). For nested objects and lists, read [Fieldsets](composition/fieldsets) and [Rows](composition/rows).
+
+For a larger project, start with [where to define a form](best-practices/definitions-and-lifecycle)
+and [how to keep bundles small](best-practices/bundling-and-splitting).
+If you use a coding assistant, [give it the guide for your installed version](integrations/ai).

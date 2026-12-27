@@ -1,0 +1,208 @@
+---
+title: Async validation
+description: Check a value with your server after typing pauses, show progress and handle a failed request.
+section: basics
+order: 5
+---
+
+Use `validateAsync` for a check that returns a promise. Put your cheap checks before it, so the request starts only for values that pass them.
+
+## Check a username
+
+```ts title="sign-up.ts" framework=react
+import {
+  type AsyncCheckContext,
+  debounce,
+  define,
+  field,
+  fieldTiming,
+  pipe,
+  validate,
+  validateAsync,
+  withFields,
+  withReject,
+  withTimedValidation,
+} from "@lunarhue/forms-react";
+
+const defineForm = pipe(define, withFields, withTimedValidation(fieldTiming({ on: "input" })), withReject);
+
+const longEnough = validate((name: string) => (name.length < 3 ? { message: "Use at least 3 characters" } : undefined));
+
+const available = async (name: string, { signal }: AsyncCheckContext) => {
+  const response = await fetch(`/api/usernames/${encodeURIComponent(name)}`, { signal: signal ?? null });
+  // This API answers 404 for a name nobody has.
+  if (response.status === 404) return undefined;
+  if (!response.ok) throw new Error("Could not check the username");
+  return { message: "That username is taken" };
+};
+
+export const signUp = defineForm({
+  fields: { username: field("", longEnough, debounce(300, validateAsync(available))) },
+  onSubmit: async (values, { reject, signal }) => {
+    const response = await fetch("/api/sign-up", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(values),
+      signal,
+    });
+    if (response.status === 409) return reject({ username: { message: "That username is taken" } });
+    if (!response.ok) throw new Error("Could not sign up");
+    return values.username;
+  },
+});
+```
+
+```ts title="sign-up.ts" framework=solid
+import {
+  type AsyncCheckContext,
+  debounce,
+  define,
+  field,
+  fieldTiming,
+  pipe,
+  validate,
+  validateAsync,
+  withFields,
+  withReject,
+  withTimedValidation,
+} from "@lunarhue/forms-solid";
+
+const defineForm = pipe(define, withFields, withTimedValidation(fieldTiming({ on: "input" })), withReject);
+
+const longEnough = validate((name: string) => (name.length < 3 ? { message: "Use at least 3 characters" } : undefined));
+
+const available = async (name: string, { signal }: AsyncCheckContext) => {
+  const response = await fetch(`/api/usernames/${encodeURIComponent(name)}`, { signal: signal ?? null });
+  // This API answers 404 for a name nobody has.
+  if (response.status === 404) return undefined;
+  if (!response.ok) throw new Error("Could not check the username");
+  return { message: "That username is taken" };
+};
+
+export const signUp = defineForm({
+  fields: { username: field("", longEnough, debounce(300, validateAsync(available))) },
+  onSubmit: async (values, { reject, signal }) => {
+    const response = await fetch("/api/sign-up", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(values),
+      signal,
+    });
+    if (response.status === 409) return reject({ username: { message: "That username is taken" } });
+    if (!response.ok) throw new Error("Could not sign up");
+    return values.username;
+  },
+});
+```
+
+`debounce(300, ...)` waits until typing pauses for 300 ms. It delays only the check it wraps, so "Use at least 3 characters" still appears at once. Leaving the field ends the wait.
+
+An edit aborts `signal`, and the form ignores an answer to an older value. Pass the signal to `fetch` to stop the request too.
+
+A submit runs the check again without the delay. Somebody can still take the name between that answer and your insert, so let the server decide and report it with [`reject`](./submit#put-server-errors-on-fields).
+
+## Show that a check is running
+
+```tsx title="sign-up-form.tsx" framework=react
+import { handleSubmit, textProps, useFieldPending, useForm } from "@lunarhue/forms-react";
+import { signUp } from "./sign-up";
+
+export function SignUpForm() {
+  const form = useForm(signUp);
+  const checking = useFieldPending(form.field("username"));
+  return (
+    <form noValidate onSubmit={handleSubmit(form)}>
+      <form.Field name="username">
+        {(username) => (
+          <>
+            <label htmlFor={username.id}>Username</label>
+            <input {...textProps(username)} autoComplete="username" />
+            {username.errors.length > 0 && <p id={username.errorId}>{username.errors[0]?.message}</p>}
+          </>
+        )}
+      </form.Field>
+      <p role="status">{checking ? "Checking availability..." : ""}</p>
+      <button type="submit">Sign up</button>
+    </form>
+  );
+}
+```
+
+```tsx title="sign-up-form.tsx" framework=solid
+import { createFieldPending, createForm, handleSubmit, textProps } from "@lunarhue/forms-solid";
+import { Show } from "solid-js";
+import { signUp } from "./sign-up";
+
+export function SignUpForm() {
+  const form = createForm(signUp);
+  const checking = createFieldPending(form.field("username"));
+  return (
+    <form novalidate onSubmit={handleSubmit(form)}>
+      <form.Field name="username">
+        {(username) => (
+          <>
+            <label for={username.id}>Username</label>
+            <input {...textProps(username)} autocomplete="username" />
+            <Show when={username.errors.length > 0}>
+              <p id={username.errorId}>{username.errors[0]?.message}</p>
+            </Show>
+          </>
+        )}
+      </form.Field>
+      <p role="status">{checking() ? "Checking availability..." : ""}</p>
+      <button type="submit">Sign up</button>
+    </form>
+  );
+}
+```
+
+"Pending" includes the debounce delay. The field keeps its earlier errors until the new answer arrives. Checks that a submit runs don't count as pending, because the form's status is `submitting` then.
+
+## When the request fails
+
+A check that throws says nothing about the value, so the form adds no error to the field. What happens next depends on what ran it:
+
+- After an edit or blur, the error goes to the `onFailure` option of `fieldTiming`. Without that option, the form drops it.
+- During a submit, the submission settles as `failed` and `onSubmit` doesn't run.
+
+To log failed lookups, pass `onFailure`:
+
+```ts title="timing.ts" framework=react
+import { define, fieldTiming, pipe, withFields, withReject, withTimedValidation } from "@lunarhue/forms-react";
+
+export const defineForm = pipe(
+  define,
+  withFields,
+  withTimedValidation(
+    fieldTiming({
+      on: "input",
+      onFailure: (failures) => console.error("A check failed", failures),
+    }),
+  ),
+  withReject,
+);
+```
+
+```ts title="timing.ts" framework=solid
+import { define, fieldTiming, pipe, withFields, withReject, withTimedValidation } from "@lunarhue/forms-solid";
+
+export const defineForm = pipe(
+  define,
+  withFields,
+  withTimedValidation(
+    fieldTiming({
+      on: "input",
+      onFailure: (failures) => console.error("A check failed", failures),
+    }),
+  ),
+  withReject,
+);
+```
+
+Every form made with this `defineForm` shares that callback.
+
+If an outage of the lookup shouldn't block sign-up, return `undefined` from the check instead of throwing. The server still has the final say on submit.
+
+## Without timed validation
+
+`validateAsync` also works with `withValidation`. The check then runs only on submit, `debounce` has no effect, and there is no pending state to read.

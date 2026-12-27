@@ -1,0 +1,187 @@
+---
+title: Live data and external stores
+description: Merge server updates without losing edits, save in the background, and connect a form to your own store.
+section: best-practices
+order: 4
+navTitle: Live data and stores
+---
+
+First decide who owns the values. If the form does, and the server sends newer copies, use [`withRebase`](../recipes/rebase). If a store in your app does, use [`withStore`](../recipes/external-store). If the store has to keep up with one field only, use `bindField`.
+
+The examples share this form:
+
+```ts title="profile.ts"
+interface Profile {
+  name: string;
+  city: string;
+}
+
+const defineForm = pipe(define, withFields);
+
+const profile = defineForm({
+  fields: { name: field(""), city: field("") },
+  onSubmit: (values, { signal }) => saveProfile(values, signal),
+});
+```
+
+## Merge a newer copy from the server
+
+Calling `form.reset({ values: incoming })` on every update erases what the user is typing. Add `withRebase` and decide per field instead:
+
+```ts
+export const liveProfile = withFeatures(profile, withRebase(), withBaselineOnSubmit());
+```
+
+```tsx framework=react
+import { type FormOf } from "@lunarhue/forms-react";
+import { useEffect } from "react";
+
+function useIncoming(form: FormOf<typeof liveProfile>, incoming: Profile) {
+  useEffect(() => {
+    form.rebase(incoming, ({ dirty }) => (dirty ? "keep" : "take"));
+  }, [form, incoming]);
+}
+```
+
+```tsx framework=solid
+import type { FormOf } from "@lunarhue/forms-solid";
+import { createEffect } from "solid-js";
+
+function followIncoming(form: FormOf<typeof liveProfile>, incoming: () => Profile) {
+  createEffect(incoming, (next) => {
+    form.rebase(next, ({ dirty }) => (dirty ? "keep" : "take"));
+  });
+}
+```
+
+<Only framework="solid">
+
+This is a Solid 2 effect. In Solid 1, write it as `createEffect(on(incoming, (next) => { ... }))`.
+
+</Only>
+
+`rebase` makes the incoming copy the new baseline and asks about each place where the form has another value. Edits stay, and stay dirty. Everything else follows the server.
+
+### Ask the user about real conflicts
+
+Keeping an edit can overwrite someone else's change on the next save. It is only a conflict if the server changed the same place, so compare `baseline` with `incoming`:
+
+```ts
+const conflicts: RebaseConflict[] = [];
+
+form.rebase(incoming, (place) => {
+  if (!place.dirty) return "take";
+  if (place.baseline !== place.incoming) conflicts.push(place);
+  return "keep";
+});
+```
+
+Each entry has a `path`, your `value` and the `incoming` one, which is what you need to show both. This comparison fits text, numbers and booleans. For arrays and objects, compare the contents.
+
+With [rows](../composition/rows), give `each` a `keyOf`. Then `rebase` merges row by row, and a row that only one side added or removed is a place of its own. When a merge would be a guess, such as after a reorder, it asks about the whole list.
+
+`withHistory` forgets its undo steps when the baseline changes.
+
+## Save in the background
+
+`withAutosave` submits the form once the user stops typing. Add `withBaselineOnSubmit`, so that saved values stop being dirty:
+
+```ts
+export const autosaved = withFeatures(profile, withAutosave({ wait: 800 }), withBaselineOnSubmit());
+```
+
+Autosaves run your checks and `onSubmit` as usual, but the form's submit status doesn't show them. Read `form.autosave.status`:
+
+```tsx framework=react
+import { useSelector } from "@lunarhue/forms-react";
+
+function SaveState({ form }: { form: FormOf<typeof autosaved> }) {
+  const status = useSelector(form.autosave.status, (autosave) => autosave.status);
+  return <p role="status">{status === "failed" ? "Not saved. Check your connection." : status === "saved" ? "Saved" : ""}</p>;
+}
+```
+
+```tsx framework=solid
+import { createSelection } from "@lunarhue/forms-solid";
+
+function SaveState(props: { form: FormOf<typeof autosaved> }) {
+  const status = createSelection(props.form.autosave.status, (autosave) => autosave.status);
+  return <p role="status">{status() === "failed" ? "Not saved. Check your connection." : status() === "saved" ? "Saved" : ""}</p>;
+}
+```
+
+An unmount drops a save that is still waiting. Before you navigate away, call `await form.autosave.flush()`, which saves at once and resolves to whether it worked.
+
+If a button should publish while autosave only stores a draft, give the form an [intent](../basics/submit) and pass the draft one as `args`.
+
+## Connect a store you own
+
+`withStore` keeps all of a form's values in step with a store, in both directions. It needs three functions. Here the store is Zustand's and holds the profile next to other state:
+
+```ts
+export const syncedProfile = withFeatures(
+  profile,
+  withStore({
+    get: () => appStore.getState().profile,
+    set: (values: Profile) => appStore.setState({ profile: values }),
+    subscribe: appStore.subscribe,
+  }),
+);
+```
+
+- `get` has to return the same object until the value changes. Return a slice as it is stored, and don't build a new object in `get`.
+- `set` should write only the slice that belongs to the form. If drafts are kept by ID, copy the others: `{ drafts: { ...state.drafts, [id]: values } }`.
+- Replace values in the store and never change them in place, since the form shares them.
+
+The form starts with the store's value. Pass `initial: "form"` to start from the form's defaults instead.
+
+A change in the store replaces the form's values, edits included. If the store also gets server updates, use `withStoreRebase` with the same options. It keeps dirty fields and takes the rest.
+
+<Only framework="solid">
+
+A signal works the same way. Read it with `untrack` in `get`, and call the listeners from one effect outside the component.
+
+</Only>
+
+## Connect one field
+
+`bindField` links a single field and returns a function that stops it. Call it once the component has mounted:
+
+```tsx framework=react
+import { bindField, type StateHandle } from "@lunarhue/forms-react";
+
+function useBoundCity(city: StateHandle<string>) {
+  useEffect(
+    () =>
+      bindField(city, {
+        get: () => appStore.getState().city,
+        set: (value) => appStore.setState({ city: value }),
+        subscribe: appStore.subscribe,
+      }),
+    [city],
+  );
+}
+```
+
+```tsx framework=solid
+import { bindField, type StateHandle } from "@lunarhue/forms-solid";
+import { onSettled } from "solid-js";
+
+function bindCity(city: StateHandle<string>) {
+  onSettled(() =>
+    bindField(city, {
+      get: () => appStore.getState().city,
+      set: (value) => appStore.setState({ city: value }),
+      subscribe: appStore.subscribe,
+    }),
+  );
+}
+```
+
+<Only framework="solid">
+
+In Solid 1, use `onMount` and pass the returned function to `onCleanup`.
+
+</Only>
+
+Pass `form.field("city")`. The field takes the store's value first, which makes it dirty if the form's default is different.

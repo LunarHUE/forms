@@ -7,10 +7,7 @@ import { defaultClientConditions, defaultServerConditions } from "vite";
 
 import { cfBeacon } from "./integrations/cf-beacon";
 import { pagefindIndex } from "./integrations/pagefind";
-// Swap for `@astrojs/solid-js` once 8.x (Solid 2) is on npm.
-import solid from "./integrations/solid";
 import { codeFences } from "./src/lib/mdx/code-fences";
-import { demos } from "./src/lib/mdx/demos";
 import { frameworkBlocks } from "./src/lib/mdx/framework-blocks";
 import { docRedirects } from "./src/lib/redirects";
 import { CHANNEL_URLS, type Channel } from "./src/lib/site";
@@ -36,20 +33,15 @@ export default defineConfig({
   integrations: [
     // Fences become <Code> (highlighted by lib/highlight.ts, filtered by
     // framework); framework-blocks records which headings sit in <Only>;
-    // demos imports each <Demo>'s components (lib/mdx/demos.ts).
-    mdx({ processor: satteri({ mdastPlugins: [codeFences, frameworkBlocks, demos] }) }),
-    // Each renderer only takes its own folders. Both compile .tsx, so an
-    // overlap would hand a component to the wrong JSX transform.
+    mdx({ processor: satteri({ mdastPlugins: [codeFences, frameworkBlocks] }) }),
     react({
       // Only JSX files: a bare folder glob also matches CSS imported from
       // these folders, and the dev JSX transform then fails to parse it.
       include: [
         "**/src/components/**/*.{jsx,tsx}",
-        "**/src/demos/react/**/*.{jsx,tsx}",
         "**/src/layouts/**/*.{jsx,tsx}",
       ],
     }),
-    solid({ include: ["**/src/demos/solid/**/*.{jsx,tsx}"] }),
     // Search index, written to dist/pagefind after the build.
     pagefindIndex(),
     // Cloudflare's beacon, copied to dist/_/b.js when there is a token.

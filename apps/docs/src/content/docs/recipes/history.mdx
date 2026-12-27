@@ -1,0 +1,172 @@
+---
+title: History
+description: Undo and redo buttons, keyboard shortcuts, and what counts as one step.
+section: recipes
+order: 3
+---
+
+`withHistory` adds `form.history` with `undo` and `redo`. It works on the whole form, rows included.
+
+## Undo and redo buttons
+
+```ts framework=react title="note-form.ts"
+import { define, field, pipe, withFeatures, withFields, withHistory } from "@lunarhue/forms-react";
+
+const defineForm = pipe(define, withFields);
+
+const note = defineForm({
+  fields: { title: field(""), text: field("") },
+});
+
+export const noteEditor = withFeatures(note, withHistory());
+```
+
+```ts framework=solid title="note-form.ts"
+import { define, field, pipe, withFeatures, withFields, withHistory } from "@lunarhue/forms-solid";
+
+const defineForm = pipe(define, withFields);
+
+const note = defineForm({
+  fields: { title: field(""), text: field("") },
+});
+
+export const noteEditor = withFeatures(note, withHistory());
+```
+
+`form.history.status` tells whether there is a step to take, so the buttons can disable themselves.
+
+```tsx framework=react title="note-editor.tsx"
+import { textProps, useForm, useSelector } from "@lunarhue/forms-react";
+import { noteEditor } from "./note-form.js";
+
+export function NoteEditor() {
+  const form = useForm(noteEditor);
+  const canUndo = useSelector(form.history.status, (status) => status.canUndo);
+  const canRedo = useSelector(form.history.status, (status) => status.canRedo);
+
+  return (
+    <form>
+      <button type="button" disabled={!canUndo} onClick={() => form.history.undo()}>Undo</button>
+      <button type="button" disabled={!canRedo} onClick={() => form.history.redo()}>Redo</button>
+      <form.Field name="title">{(title) => <input {...textProps(title)} aria-label="Title" />}</form.Field>
+      <form.Field name="text">{(text) => <textarea {...textProps(text)} aria-label="Text" />}</form.Field>
+    </form>
+  );
+}
+```
+
+```tsx framework=solid title="note-editor.tsx"
+import { createForm, createSelection, textProps } from "@lunarhue/forms-solid";
+import { noteEditor } from "./note-form.js";
+
+export function NoteEditor() {
+  const form = createForm(noteEditor);
+  const canUndo = createSelection(form.history.status, (status) => status.canUndo);
+  const canRedo = createSelection(form.history.status, (status) => status.canRedo);
+
+  return (
+    <form>
+      <button type="button" disabled={!canUndo()} onClick={() => form.history.undo()}>Undo</button>
+      <button type="button" disabled={!canRedo()} onClick={() => form.history.redo()}>Redo</button>
+      <form.Field name="title">{(title) => <input {...textProps(title)} aria-label="Title" />}</form.Field>
+      <form.Field name="text">{(text) => <textarea {...textProps(text)} aria-label="Text" />}</form.Field>
+    </form>
+  );
+}
+```
+
+## What one step is
+
+Each change is one step, so typing a word makes a step for every letter. The default limit of 100 steps can run out within a paragraph. Raise it with `withHistory(1000)` for a form with long text.
+
+An action that writes several fields should be one step. Wrap it in `form.run`.
+
+```ts
+const fillTemplate = () => {
+  form.run(() => {
+    form.field("title").setValue("Weekly update");
+    form.field("text").setValue("Done:\nNext:\nBlocked:");
+  });
+};
+```
+
+One undo then takes back both.
+
+## Keyboard shortcuts
+
+Browsers have an undo of their own for text inputs. It doesn't know about a value your code wrote, so handle the shortcut yourself. This works for any form with a history.
+
+```ts framework=react title="undo-shortcut.ts"
+import type { History } from "@lunarhue/forms-react";
+
+interface ShortcutEvent {
+  readonly key: string;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly shiftKey: boolean;
+  preventDefault(): void;
+}
+
+export const undoShortcut = (history: Pick<History, "undo" | "redo">) => (event: ShortcutEvent) => {
+  if (!(event.ctrlKey || event.metaKey)) return;
+  const key = event.key.toLowerCase();
+  if (key === "z" && !event.shiftKey) history.undo();
+  else if (key === "y" || (key === "z" && event.shiftKey)) history.redo();
+  else return;
+  event.preventDefault();
+};
+```
+
+```ts framework=solid title="undo-shortcut.ts"
+import type { History } from "@lunarhue/forms-solid";
+
+interface ShortcutEvent {
+  readonly key: string;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly shiftKey: boolean;
+  preventDefault(): void;
+}
+
+export const undoShortcut = (history: Pick<History, "undo" | "redo">) => (event: ShortcutEvent) => {
+  if (!(event.ctrlKey || event.metaKey)) return;
+  const key = event.key.toLowerCase();
+  if (key === "z" && !event.shiftKey) history.undo();
+  else if (key === "y" || (key === "z" && event.shiftKey)) history.redo();
+  else return;
+  event.preventDefault();
+};
+```
+
+Pass it to the form element.
+
+```tsx framework=react
+<form onKeyDown={undoShortcut(form.history)}>...</form>
+```
+
+```tsx framework=solid
+<form onKeyDown={undoShortcut(form.history)}>...</form>
+```
+
+## What clears it
+
+| Action | What happens to the steps |
+| --- | --- |
+| `form.reset()` | Forgets them all. |
+| `form.rebase(...)` with a new baseline | Forgets them all, so an undo can't bring back what the server replaced. |
+| A successful submit, with or without `withBaselineOnSubmit` | Keeps them. |
+| `form.history.clear()` | Forgets them all and leaves the values alone. |
+
+A draft restored by `withPersist` isn't a step. An undo brings back the values and removed rows, but not the `touched` flags.
+
+To let the user undo a discard, write the baseline as an edit instead of calling `reset`.
+
+```ts
+const discard = () => {
+  const { title, text } = form.get().baseline;
+  form.run(() => {
+    form.field("title").setValue(title);
+    form.field("text").setValue(text);
+  });
+};
+```

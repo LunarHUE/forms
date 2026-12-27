@@ -1,0 +1,185 @@
+---
+title: Merging server data
+navTitle: Rebase
+description: Bring newer server data into an open form without losing edits.
+section: recipes
+order: 4
+---
+
+Someone else saves the record while your user edits it. `form.reset({ values })` would throw the edits away. `form.rebase` takes the new data and lets you decide about every place where the two differ.
+
+## Keep edits and take the rest
+
+```ts framework=react title="profile-form.ts"
+import { define, field, pipe, withBaselineOnSubmit, withFeatures, withFields, withRebase } from "@lunarhue/forms-react";
+
+export interface Profile {
+  readonly name: string;
+  readonly city: string;
+}
+
+const defineForm = pipe(define, withFields);
+
+const profile = defineForm((initial: Profile) => ({
+  fields: { name: field(""), city: field("") },
+  defaultValues: initial,
+}));
+
+export const profileEditor = withFeatures(profile, withRebase(), withBaselineOnSubmit());
+```
+
+```ts framework=solid title="profile-form.ts"
+import { define, field, pipe, withBaselineOnSubmit, withFeatures, withFields, withRebase } from "@lunarhue/forms-solid";
+
+export interface Profile {
+  readonly name: string;
+  readonly city: string;
+}
+
+const defineForm = pipe(define, withFields);
+
+const profile = defineForm((initial: Profile) => ({
+  fields: { name: field(""), city: field("") },
+  defaultValues: initial,
+}));
+
+export const profileEditor = withFeatures(profile, withRebase(), withBaselineOnSubmit());
+```
+
+Call `rebase` when newer data arrives. Here the component gets it as a prop, from whatever loads your data.
+
+```tsx framework=react title="profile-editor.tsx"
+import { textProps, useForm } from "@lunarhue/forms-react";
+import { useEffect } from "react";
+import { type Profile, profileEditor } from "./profile-form.js";
+
+export function ProfileEditor({ profile }: { readonly profile: Profile }) {
+  const form = useForm(profileEditor, profile);
+
+  useEffect(() => {
+    form.rebase(profile, ({ dirty }) => (dirty ? "keep" : "take"));
+  }, [form, profile]);
+
+  return (
+    <form>
+      <form.Field name="name">{(name) => <input {...textProps(name)} aria-label="Name" />}</form.Field>
+      <form.Field name="city">{(city) => <input {...textProps(city)} aria-label="City" />}</form.Field>
+    </form>
+  );
+}
+```
+
+```tsx framework=solid title="profile-editor.tsx"
+import { createForm, textProps } from "@lunarhue/forms-solid";
+import { createEffect, untrack } from "solid-js";
+import { type Profile, profileEditor } from "./profile-form.js";
+
+export function ProfileEditor(props: { readonly profile: Profile }) {
+  const form = createForm(profileEditor, untrack(() => props.profile));
+
+  createEffect(
+    () => props.profile,
+    (profile) => {
+      form.rebase(profile, ({ dirty }) => (dirty ? "keep" : "take"));
+    },
+  );
+
+  return (
+    <form>
+      <form.Field name="name">{(name) => <input {...textProps(name)} aria-label="Name" />}</form.Field>
+      <form.Field name="city">{(city) => <input {...textProps(city)} aria-label="City" />}</form.Field>
+    </form>
+  );
+}
+```
+
+<Only framework="solid">
+
+This is for Solid 2. On Solid 1, import from `@lunarhue/forms-solid/v1` and pass the function to `on(() => props.profile, ...)`.
+
+</Only>
+
+The new data becomes the baseline whatever you decide. A kept edit stays dirty, and `form.reset()` now goes back to the server's newest version.
+
+## Tell the user about conflicts
+
+An edit only clashes when the server changed the same place. Compare `baseline` with `incoming` to find those. The rest of the edits are safe to keep without asking.
+
+```ts framework=react title="merge-profile.ts"
+import type { FormOf, RebaseConflict } from "@lunarhue/forms-react";
+import type { Profile, profileEditor } from "./profile-form.js";
+
+type ProfileForm = Pick<FormOf<typeof profileEditor>, "rebase">;
+
+/** Takes the server's news, keeps the user's edits and returns where the two clash. */
+export function mergeProfile(form: ProfileForm, incoming: Profile): readonly RebaseConflict[] {
+  const clashes: RebaseConflict[] = [];
+  form.rebase(incoming, (place) => {
+    if (!place.dirty) return "take";
+    if (JSON.stringify(place.baseline) !== JSON.stringify(place.incoming)) clashes.push(place);
+    return "keep";
+  });
+  return clashes;
+}
+
+/** Takes the server's side of one clash. */
+export function takeTheirs(form: ProfileForm, incoming: Profile, clash: RebaseConflict): void {
+  const target = clash.path.join("/");
+  form.rebase(incoming, ({ path }) => (path.join("/") === target ? "take" : "keep"));
+}
+```
+
+```ts framework=solid title="merge-profile.ts"
+import type { FormOf, RebaseConflict } from "@lunarhue/forms-solid";
+import type { Profile, profileEditor } from "./profile-form.js";
+
+type ProfileForm = Pick<FormOf<typeof profileEditor>, "rebase">;
+
+/** Takes the server's news, keeps the user's edits and returns where the two clash. */
+export function mergeProfile(form: ProfileForm, incoming: Profile): readonly RebaseConflict[] {
+  const clashes: RebaseConflict[] = [];
+  form.rebase(incoming, (place) => {
+    if (!place.dirty) return "take";
+    if (JSON.stringify(place.baseline) !== JSON.stringify(place.incoming)) clashes.push(place);
+    return "keep";
+  });
+  return clashes;
+}
+
+/** Takes the server's side of one clash. */
+export function takeTheirs(form: ProfileForm, incoming: Profile, clash: RebaseConflict): void {
+  const target = clash.path.join("/");
+  form.rebase(incoming, ({ path }) => (path.join("/") === target ? "take" : "keep"));
+}
+```
+
+Show `value` as the user's version and `incoming` as the server's. Choosing the user's version needs no call, since the form already has it. Block the submit until every clash is settled, or a save overwrites the other person's change.
+
+<Callout>
+Collect clashes in a local array as above, and set your component's state once `rebase` returns. The resolver runs before the form changes, so don't write to the form in it.
+</Callout>
+
+## Combine two values
+
+A resolver can return `{ value }` with something new. This keeps both people's text.
+
+```ts
+form.rebase(incoming, (place) => {
+  if (!place.dirty) return "take";
+  if (place.path[0] === "notes") return { value: `${String(place.incoming)}\n\n${String(place.value)}` };
+  return "keep";
+});
+```
+
+## Forms with rows
+
+Add `withRows`, and give each `each` a `keyOf` that returns the record's id. `rebase` then matches rows by that key, so an edit in one row survives when the server adds or removes others.
+
+In a conflict's `path`, a row is its `Row.id` and not an index. A `value`, `baseline` or `incoming` of `undefined` means that side doesn't have the row.
+Sometimes the whole array is one conflict. That happens without `withRows`, when either side moved a row, and when both sides added rows in the same place. Keeping it leaves out the rows the server added, and the next save would remove them there. Ask the user about these.
+
+## Things to watch for
+
+- Pass new data as a new object. Don't change what you gave `rebase` afterwards.
+- A rebase that changes the baseline clears the [history](./history).
+- If your data lives in a client store and not in a request, [`withStoreRebase`](./external-store#a-store-that-changes-during-edits) does this for you.

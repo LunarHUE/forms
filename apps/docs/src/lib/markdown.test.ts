@@ -8,28 +8,18 @@ const page = (body: string, extra: Partial<MarkdownPage> = {}): string =>
     description: "Format input as it is typed.",
     body,
     framework: "react",
-    url: "https://forms.lunarhue.dev/react/plugins/masks",
+    url: "https://forms.lunarhue.dev/react/composition/masks",
     ...extra,
   });
 
 /** The output after the title, description and source lines. */
 const content = (markdown: string): string => markdown.split("\n").slice(6).join("\n");
 
-/** A demo with a component and a stylesheet, whose code names the demo. */
-function demo(name: string) {
-  return [
-    { name: "contact.tsx", code: `// ${name}` },
-    { name: "contact.css", code: "a {}" },
-  ];
-}
-
-/** Stands in for a comparison's sizes table and files. */
-const compare = (app: string): string => `sizes and files of ${app}`;
 
 describe("toMarkdown", () => {
   it("starts with the title, description and source", () => {
     expect(page("Body.")).toBe(
-      "# Masks\n\n> Format input as it is typed.\n\nSource: https://forms.lunarhue.dev/react/plugins/masks\n\nBody.\n",
+      "# Masks\n\n> Format input as it is typed.\n\nSource: https://forms.lunarhue.dev/react/composition/masks\n\nBody.\n",
     );
   });
 
@@ -76,20 +66,6 @@ describe("toMarkdown", () => {
     expect(content(page(body))).toBe('```ts title="a.ts"\nreact();\n```\n');
   });
 
-  it("turns a demo into its files", () => {
-    expect(content(page('<Demo name="masks/contact" />', { demo }))).toBe(
-      '```tsx title="contact.tsx"\n// masks/contact\n```\n\n```css title="contact.css"\na {}\n```\n',
-    );
-  });
-
-  it("fails on a demo with no files", () => {
-    expect(() => page('<Demo name="masks/contact" />')).toThrow(/masks\/contact/);
-  });
-
-  it("turns a comparison into what its source writes", () => {
-    expect(content(page('<Compare app="signup" />', { compare }))).toBe("sizes and files of signup\n");
-  });
-
   it("writes install lines as npm commands", () => {
     expect(content(page('<Install adapter packages="zod" />'))).toBe("```bash\nnpm install @lunarhue/forms-react zod\n```\n");
   });
@@ -100,10 +76,10 @@ describe("toMarkdown", () => {
   });
 
   it("makes links absolute and points docs links at their Markdown", () => {
-    const body = "[a](../plugins/rebase) [b](./rules#store) [c](/errors#core:x) [d](#here) [e](https://example.com)";
+    const body = "[a](../composition/rebase) [b](./rules#store) [c](/errors#core:x) [d](#here) [e](https://example.com)";
     expect(content(page(body))).toBe(
-      "[a](https://forms.lunarhue.dev/react/plugins/rebase.md) " +
-        "[b](https://forms.lunarhue.dev/react/plugins/rules.md#store) " +
+      "[a](https://forms.lunarhue.dev/react/composition/rebase.md) " +
+        "[b](https://forms.lunarhue.dev/react/composition/rules.md#store) " +
         "[c](https://forms.lunarhue.dev/errors.md#core:x) [d](#here) [e](https://example.com)\n",
     );
   });

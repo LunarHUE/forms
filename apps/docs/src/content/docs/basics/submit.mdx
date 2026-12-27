@@ -1,0 +1,296 @@
+---
+title: Submit
+description: Show progress, put server errors on fields, cancel requests and handle several submit buttons.
+section: basics
+order: 7
+---
+
+`onSubmit` gets the values after every check has passed. Return a result, or throw when the request fails.
+
+```ts title="contact.ts" framework=react
+import { define, field, pipe, validate, withFields, withValidation } from "@lunarhue/forms-react";
+
+const defineForm = pipe(define, withFields, withValidation);
+
+const required = validate((value: string) => (value.trim() ? undefined : { message: "Required" }));
+
+export const contact = defineForm({
+  fields: { message: field("", required) },
+  onSubmit: async (values, { signal }) => {
+    const response = await fetch("/api/contact", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(values),
+      signal,
+    });
+    if (!response.ok) throw new Error("Could not send the message");
+    return "Message sent.";
+  },
+});
+```
+
+```ts title="contact.ts" framework=solid
+import { define, field, pipe, validate, withFields, withValidation } from "@lunarhue/forms-solid";
+
+const defineForm = pipe(define, withFields, withValidation);
+
+const required = validate((value: string) => (value.trim() ? undefined : { message: "Required" }));
+
+export const contact = defineForm({
+  fields: { message: field("", required) },
+  onSubmit: async (values, { signal }) => {
+    const response = await fetch("/api/contact", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(values),
+      signal,
+    });
+    if (!response.ok) throw new Error("Could not send the message");
+    return "Message sent.";
+  },
+});
+```
+
+## Show the status
+
+<Only framework="react">
+
+Read the current or last submission with `useSubmitStatus`:
+
+</Only>
+
+<Only framework="solid">
+
+`form.status()` is an accessor of the current or last submission:
+
+</Only>
+
+```tsx title="contact-form.tsx" framework=react
+import { handleSubmit, textProps, useForm, useSubmitStatus } from "@lunarhue/forms-react";
+import { contact } from "./contact";
+
+export function ContactForm() {
+  const form = useForm(contact);
+  const submission = useSubmitStatus(form);
+  const submitting = submission.status === "submitting";
+  return (
+    <form noValidate onSubmit={handleSubmit(form)}>
+      <form.Field name="message">
+        {(message) => (
+          <>
+            <label htmlFor={message.id}>Message</label>
+            <textarea {...textProps(message)} />
+            {message.errors.length > 0 && <p id={message.errorId}>{message.errors[0]?.message}</p>}
+          </>
+        )}
+      </form.Field>
+      <button type="submit" disabled={submitting}>{submitting ? "Sending..." : "Send"}</button>
+      <p role="status">
+        {submission.status === "succeeded" && submission.result}
+        {submission.status === "failed" && "Could not send the message. Try again."}
+      </p>
+    </form>
+  );
+}
+```
+
+```tsx title="contact-form.tsx" framework=solid
+import { createForm, handleSubmit, textProps } from "@lunarhue/forms-solid";
+import { Show } from "solid-js";
+import { contact } from "./contact";
+
+export function ContactForm() {
+  const form = createForm(contact);
+  const submitting = () => form.status().status === "submitting";
+  const outcome = () => {
+    const submission = form.status();
+    if (submission.status === "succeeded") return submission.result;
+    return submission.status === "failed" ? "Could not send the message. Try again." : "";
+  };
+  return (
+    <form novalidate onSubmit={handleSubmit(form)}>
+      <form.Field name="message">
+        {(message) => (
+          <>
+            <label for={message.id}>Message</label>
+            <textarea {...textProps(message)} />
+            <Show when={message.errors.length > 0}>
+              <p id={message.errorId}>{message.errors[0]?.message}</p>
+            </Show>
+          </>
+        )}
+      </form.Field>
+      <button type="submit" disabled={submitting()}>{submitting() ? "Sending..." : "Send"}</button>
+      <p role="status">{outcome()}</p>
+    </form>
+  );
+}
+```
+
+| Status | Meaning |
+| --- | --- |
+| `idle` | Nothing submitted yet, or the last submit was cancelled |
+| `submitting` | Checks or `onSubmit` are running |
+| `invalid` | A check refused the values. `onSubmit` didn't run |
+| `rejected` | `onSubmit` called `reject` |
+| `failed` | A check or `onSubmit` threw. The value is in `error` |
+| `succeeded` | `onSubmit` finished. Its return value is in `result` |
+
+The status stays until the next submit or a `reset()`. The form keeps its values after a success, so call `form.reset()` if you want it empty.
+
+A second submit while one is pending doesn't call `onSubmit` again. It gets the first one's promise.
+
+## Put server errors on fields
+
+Add `withReject` as the last step. `onSubmit` then gets `reject`, which takes errors by field name:
+
+```ts title="register.ts" framework=react
+import { define, field, pipe, withFields, withReject } from "@lunarhue/forms-react";
+
+const defineForm = pipe(define, withFields, withReject);
+
+export const register = defineForm({
+  fields: { email: field(""), password: field("") },
+  onSubmit: async (values, { reject, signal }) => {
+    const response = await fetch("/api/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(values),
+      signal,
+    });
+    if (response.status === 409) return reject({ email: { message: "This email already has an account" } });
+    if (!response.ok) throw new Error("Could not register");
+    return values.email;
+  },
+});
+```
+
+```ts title="register.ts" framework=solid
+import { define, field, pipe, withFields, withReject } from "@lunarhue/forms-solid";
+
+const defineForm = pipe(define, withFields, withReject);
+
+export const register = defineForm({
+  fields: { email: field(""), password: field("") },
+  onSubmit: async (values, { reject, signal }) => {
+    const response = await fetch("/api/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(values),
+      signal,
+    });
+    if (response.status === 409) return reject({ email: { message: "This email already has an account" } });
+    if (!response.ok) throw new Error("Could not register");
+    return values.email;
+  },
+});
+```
+
+The error shows in `field.errors` with the others and clears when the user edits that field. If the user already changed the field while the request ran, `reject` leaves it alone. The errors it couldn't place are in the `unapplied` list it returns.
+
+If the form also has `withValidation`, `withTimedValidation` or a schema step, put `withReject` after it.
+
+## Use several submit buttons
+
+`withIntent` adds an argument to `submit`. Give it the type of that argument, and set `submitDefaults` for a submit that doesn't pass one:
+
+```ts title="post.ts" framework=react
+import { define, field, pipe, withFields, withIntent } from "@lunarhue/forms-react";
+
+interface SaveIntent {
+  action: "draft" | "publish";
+}
+
+const defineForm = pipe(define, withFields, withIntent<SaveIntent>());
+
+export const post = defineForm({
+  fields: { title: field("") },
+  submitDefaults: { action: "draft" },
+  onSubmit: (values, { intent }) => console.log(intent.action, values.title),
+});
+```
+
+```ts title="post.ts" framework=solid
+import { define, field, pipe, withFields, withIntent } from "@lunarhue/forms-solid";
+
+interface SaveIntent {
+  action: "draft" | "publish";
+}
+
+const defineForm = pipe(define, withFields, withIntent<SaveIntent>());
+
+export const post = defineForm({
+  fields: { title: field("") },
+  submitDefaults: { action: "draft" },
+  onSubmit: (values, { intent }) => console.log(intent.action, values.title),
+});
+```
+
+<Only framework="react">
+
+Then give each button its own argument with `useWebSubmit`:
+
+</Only>
+
+<Only framework="solid">
+
+Then give each button its own argument with `createWebSubmit`:
+
+</Only>
+
+```tsx title="post-form.tsx" framework=react
+import { textProps, useForm, useWebSubmit } from "@lunarhue/forms-react";
+import { post } from "./post";
+
+export function PostForm() {
+  const form = useForm(post);
+  const { handleSubmit, submitProps } = useWebSubmit(form);
+  return (
+    <form onSubmit={handleSubmit}>
+      <form.Field name="title">{(title) => <input {...textProps(title)} aria-label="Title" />}</form.Field>
+      <button {...submitProps({ action: "draft" })}>Save draft</button>
+      <button {...submitProps({ action: "publish" })}>Publish</button>
+    </form>
+  );
+}
+```
+
+```tsx title="post-form.tsx" framework=solid
+import { createForm, createWebSubmit, textProps } from "@lunarhue/forms-solid";
+import { post } from "./post";
+
+export function PostForm() {
+  const form = createForm(post);
+  const { handleSubmit, submitProps } = createWebSubmit(form);
+  return (
+    <form onSubmit={handleSubmit}>
+      <form.Field name="title">{(title) => <input {...textProps(title)} aria-label="Title" />}</form.Field>
+      <button {...submitProps({ action: "draft" })}>Save draft</button>
+      <button {...submitProps({ action: "publish" })}>Publish</button>
+    </form>
+  );
+}
+```
+
+This `handleSubmit` is already the event handler, so don't call it with the form. Pressing Enter uses the first submit button.
+
+If `onSubmit` needs both `intent` and `reject`, replace `withIntent<SaveIntent>()` with `withSubmission<SaveIntent>()`. Don't combine either one with `withReject`.
+
+## Cancel a request
+
+The form aborts `signal` when you call `form.reset()` or the component unmounts. Pass it to `fetch`. If `onSubmit` has several steps, call `signal.throwIfAborted()` between them.
+
+Aborting a request doesn't undo work your server has already done.
+
+## Submit from code
+
+`form.submit()` works without a `<form>` element and resolves with the outcome:
+
+```ts
+const outcome = await form.submit();
+if (outcome.status === "succeeded") closeDialog(outcome.result);
+```
+
+It doesn't reject when `onSubmit` throws. Check for `failed` instead. A cancelled submit resolves as `cancelled`.
+
+For values that come from props, and for resetting after a save, see [Definitions and lifecycle](../best-practices/definitions-and-lifecycle).

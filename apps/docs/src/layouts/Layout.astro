@@ -30,7 +30,7 @@
  * load shows the right fonts sooner.
  *
  * The inline boot script (lib/boot.ts) sets html.dark, data-theme, data-pm,
- * data-framework and data-devtools from localStorage before first paint. The server
+ * data-framework from localStorage before first paint. The server
  * markup carries the defaults (data-pm="bun", data-theme="system") so the
  * page also reads right without JavaScript.
  *
@@ -86,7 +86,6 @@ const canonical = absolute(meta.canonical ?? pathname);
   transition:animate="none"
   data-theme={DEFAULT_STATE.theme}
   data-pm={DEFAULT_STATE.pm}
-  data-devtools="on"
   data-framework={framework}
   data-status={status}
 >

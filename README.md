@@ -1,6 +1,8 @@
 # @lunarhue/forms
 
-This branch contains the 0.3 rewrite of Forms. The [published guides](https://forms.lunarhue.dev) still describe 0.2.
+This branch contains the 0.3 rewrite of Forms. Start with the [0.3 introduction](apps/docs/src/content/docs/introduction.mdx), browse the [examples](examples), or read the [best practices](apps/docs/src/content/docs/best-practices). The [published guides](https://forms.lunarhue.dev) still describe 0.2.
+
+For coding assistants, see [using Forms with AI](apps/docs/src/content/docs/integrations/ai.mdx). Each package ships its own guide under `skills/`.
 
 ## Packages
 

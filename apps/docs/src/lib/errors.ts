@@ -10,8 +10,7 @@ export interface ErrorAnchor {
 
 /**
  * Every `<a id="...">` anchor in the errors page's MDX source, in page order.
- * The errors-doc test in core checks the same anchors against the codes in
- * the packages' source.
+ * The docs test checks React anchors against the codes in the adapter.
  */
 export function errorAnchors(source: string): ErrorAnchor[] {
   return [...source.matchAll(/<a id="([^"]+)"><\/a>/g)].map((match) => {

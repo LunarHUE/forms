@@ -1,0 +1,191 @@
+---
+title: Definitions and form lifecycle
+description: Define forms once, pass in what varies, and choose what happens to edits after a save.
+section: best-practices
+order: 1
+navTitle: Definitions and lifecycle
+---
+
+<Only framework="react">
+
+A definition describes a form. `useForm` makes a form from it, which lives as long as the component.
+
+</Only>
+
+<Only framework="solid">
+
+A definition describes a form. `createForm` makes a form from it, which lives as long as the component.
+
+</Only>
+
+## Define outside the component
+
+Name the define function, then call it for each form. Forms that need the same steps can share it:
+
+```ts title="note.ts"
+const defineForm = pipe(define, withFields, withValidation);
+
+export const note = defineForm({
+  fields: { title: field(""), text: field("") },
+  onSubmit: (values, { signal }) => saveNote(values, signal),
+});
+```
+
+<Only framework="react">
+
+A `defineForm` call inside the component makes a new definition on every render. `useForm` then keeps the first form and logs [`form:unstable`](/errors#react:form:unstable) in development. If you memoize the call with `useMemo`, each new definition replaces the form and drops the user's edits.
+
+</Only>
+
+<Only framework="solid">
+
+A `defineForm` call inside the component makes a definition that no other module can reach. Then `useFormContext(note)` can't find the form or give you its types.
+
+</Only>
+
+## Pass in what varies
+
+When a form needs a record, an ID or a callback, give `defineForm` a function of the form's props:
+
+```ts title="edit-profile.ts"
+interface EditProfileProps {
+  id: string;
+  profile: { name: string; city: string };
+}
+
+export const editProfile = defineForm(({ id, profile }: EditProfileProps) => ({
+  fields: { name: field(""), city: field("") },
+  defaultValues: profile,
+  onSubmit: (values, { signal }) => saveProfile(id, values, signal),
+}));
+```
+
+```tsx title="profile-form.tsx" framework=react
+import { handleSubmit, textProps, useForm } from "@lunarhue/forms-react";
+
+export function ProfileForm({ id, profile }: EditProfileProps) {
+  const form = useForm(editProfile, { id, profile });
+  return (
+    <form onSubmit={handleSubmit(form)}>
+      <form.Field name="name">{(name) => <input {...textProps(name)} aria-label="Name" />}</form.Field>
+      <form.Field name="city">{(city) => <input {...textProps(city)} aria-label="City" />}</form.Field>
+      <button type="submit">Save</button>
+    </form>
+  );
+}
+```
+
+```tsx title="profile-form.tsx" framework=solid
+import { createForm, handleSubmit, textProps } from "@lunarhue/forms-solid";
+
+export function ProfileForm(props: EditProfileProps) {
+  const form = createForm(editProfile, { id: props.id, profile: props.profile });
+  return (
+    <form onSubmit={handleSubmit(form)}>
+      <form.Field name="name">{(name) => <input {...textProps(name)} aria-label="Name" />}</form.Field>
+      <form.Field name="city">{(city) => <input {...textProps(city)} aria-label="City" />}</form.Field>
+      <button type="submit">Save</button>
+    </form>
+  );
+}
+```
+
+The form reads these props once, when it is made. What you do about a change depends on what changed.
+
+### Another record
+
+Give each record its own form by keying the component on the record's ID:
+
+```tsx framework=react
+<ProfileForm key={user.id} id={user.id} profile={user.profile} />
+```
+
+```tsx framework=solid
+import { Show } from "solid-js";
+
+<Show when={props.user.id} keyed>
+  {(id) => <ProfileForm id={id} profile={props.user.profile} />}
+</Show>
+```
+
+Key on the ID and not on the record object. A refetch usually returns a new object, which would throw away unsaved edits.
+
+### A newer copy of the same record
+
+Merge it with `rebase`, which can keep the user's edits. See [Live data and external stores](./live-data-and-external-stores).
+
+### A callback
+
+<Only framework="react">
+
+A callback in the form's props stays the one from the first render. Run the follow-up where you submit instead, with the component's current props:
+
+</Only>
+
+<Only framework="solid">
+
+A callback in the form's props is read once too. Run the follow-up where you submit instead, where `props.onSaved` is always current:
+
+</Only>
+
+```tsx framework=react
+async function save() {
+  const submission = await form.submit();
+  if (submission.status === "succeeded") onSaved();
+}
+```
+
+```tsx framework=solid
+async function save() {
+  const submission = await form.submit();
+  if (submission.status === "succeeded") props.onSaved();
+}
+```
+
+## Choose what happens after a save
+
+A successful submit leaves the values alone, and they stay dirty until you say otherwise.
+
+| After a save, the form should | Do this |
+| --- | --- |
+| Stay open and count as clean | Add `withBaselineOnSubmit()` |
+| Start empty again | Call `form.reset()` |
+| Show what the server returned | Call `form.reset({ values: saved })` |
+
+`withBaselineOnSubmit` is a feature, so add it to the finished definition:
+
+```ts
+export const settings = withFeatures(editProfile, withBaselineOnSubmit());
+```
+
+It makes what you sent the new baseline. Text typed during the request stays and is still dirty.
+
+`reset` replaces everything, including text typed during the request. In a chat box, where people keep typing, check that nothing changed before you clear it:
+
+```ts
+async function send() {
+  const sent = form.get().values;
+  const submission = await form.submit();
+  if (submission.status === "succeeded" && form.get().values === sent) form.reset();
+}
+```
+
+This compares by identity, which works because each edit makes a new `values` object. Disable the submit button while a request runs, since a second `submit` joins the pending one instead of sending the newer text.
+
+## Know when the form goes away
+
+<Only framework="react">
+
+An unmount cancels the pending submission and drops the form's values.
+
+</Only>
+
+<Only framework="solid">
+
+When its component is disposed, the form cancels the pending submission and drops its values.
+
+</Only>
+
+- In a wizard, make the form in the component around the steps. A step can then unmount without losing its answers.
+- Cancelling aborts the `signal` that `onSubmit` gets. Pass it to `fetch` if leaving the page should stop the request, and leave it out if the save should finish anyway.
+- To keep a draft across visits, add `withPersist({ key: "note-draft" })`. Give each record its own key, as in `withPersist(({ id }: { id: string }) => ({ key: "note:" + id }))`.

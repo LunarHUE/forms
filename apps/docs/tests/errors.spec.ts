@@ -7,8 +7,8 @@ const source = readFileSync(new URL("../src/content/errors.mdx", import.meta.url
 const anchors = errorAnchors(source);
 
 test("an error link scrolls its entry into view", async ({ page }) => {
-  await page.goto("/errors#core:plugins:name");
-  const anchor = page.locator('[id="core:plugins:name"]');
+  await page.goto("/errors#react:context:missing");
+  const anchor = page.locator('[id="react:context:missing"]');
   await expect(anchor).toBeAttached();
   // The anchor is empty, so check its position rather than its visibility.
   await expect

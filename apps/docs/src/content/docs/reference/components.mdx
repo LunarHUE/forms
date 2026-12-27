@@ -1,0 +1,237 @@
+---
+title: Components
+description: Reading state, binding controls, sharing a form and adding your own components.
+section: reference
+order: 8
+---
+
+## `form.Field`
+
+<Only framework="react">
+
+```tsx framework=react
+<form.Field name="email">{(field) => ...}</form.Field>
+<form.Field field={handle}>{(field) => ...}</form.Field>
+```
+
+Renders one field. Give it the `name` of a top-level field, or the handle of one in a group or a row. Only a change of that field, or of the parent, renders the child again.
+
+</Only>
+
+<Only framework="solid">
+
+```tsx framework=solid
+<form.Field name="email">{(field) => ...}</form.Field>
+<form.Field field={handle}>{(field) => ...}</form.Field>
+```
+
+Renders one field. Give it the `name` of a top-level field, or the handle of one in a group or a row. The child runs once, and only what reads a changed part updates.
+
+</Only>
+
+`field` has everything on the [handle](./form#field-handles), and these.
+
+| Member | What it is |
+| --- | --- |
+| `value`, `errors`, `dirty`, `touched` | The field's current state. |
+| `id` | The control's id. Point the label at it. |
+| `errorId` | The id for the element that shows the errors. |
+| `descriptionId` | The id for a help text. Pass it as `describedBy` to the props helper. |
+| `handle` | The handle itself, for other components and hooks. |
+
+<Only framework="solid">
+
+`value`, `errors`, `dirty` and `touched` are getters. Don't destructure them, or they stop updating.
+
+</Only>
+
+## Props for native controls
+
+```ts
+textProps(field, options?: { id?, describedBy? })
+checkboxProps(field, options?: { id?, describedBy? })
+```
+
+`textProps` binds an `<input>` or `<textarea>` to a text field. `checkboxProps` binds a checkbox to a boolean one, `type="checkbox"` included. Both set the id, the ARIA attributes and the event handlers. A missing value renders as an empty string or an unchecked box.
+
+```tsx framework=react
+<form.Field name="email">
+  {(email) => (
+    <>
+      <label htmlFor={email.id}>Email</label>
+      <input type="email" {...textProps(email, { describedBy: email.descriptionId })} />
+      <p id={email.descriptionId}>We send one email a week at most.</p>
+      {email.errors.length > 0 && <p id={email.errorId}>{email.errors[0]?.message}</p>}
+    </>
+  )}
+</form.Field>
+```
+
+```tsx framework=solid
+<form.Field name="email">
+  {(email) => (
+    <>
+      <label for={email.id}>Email</label>
+      <input type="email" {...textProps(email, { describedBy: email.descriptionId })} />
+      <p id={email.descriptionId}>We send one email a week at most.</p>
+      <Show when={email.errors.length > 0}>
+        <p id={email.errorId}>{email.errors[0]?.message}</p>
+      </Show>
+    </>
+  )}
+</form.Field>
+```
+
+If you pass an `id` of your own, put the errors in an element with the id `errorId(id)`. If you add a `ref`, `onBlur` or input handler after the spread, call the one from the helper too.
+
+For a select, a number or a component library, use `field.value` and `field.setValue`. See [Field components](../composition/field-components).
+
+## Reading state
+
+<Only framework="react">
+
+| Hook | What it returns | When it renders again |
+| --- | --- | --- |
+| `useFieldState(handle)` | `{ value, errors, dirty, touched }` | The field changed. |
+| `useFieldPending(handle)` | `true` while an async check waits or runs. Needs `withTimedValidation`. | That changed. |
+| `useRows(rows)` | The rows, in order. Key each component by `row.id`. | A row was added, removed or moved. |
+| `useSubmitStatus(form)` | The current or last [submission](./submission#results). | The status changed. |
+| `useSelector(source, selector, equals?)` | What `selector` returns. | The selected value changed. |
+
+`source` is anything with `get` and `subscribe`: a form, a handle, `form.status`, `form.history.status` and so on. `equals` defaults to `Object.is`. Pass one when the selector makes a new object each time.
+
+`Subscribe` is `useSelector` as a component. A change renders only its children.
+
+```tsx framework=react
+<Subscribe source={form.status} select={({ status }) => status === "submitting"}>
+  {(saving) => <button type="submit" disabled={saving}>Subscribe</button>}
+</Subscribe>
+```
+
+`useTextRef(handle)` is for a text input that doesn't use `textProps`. Give the result to `ref`, and text the user typed before React hydrated the page isn't lost.
+
+</Only>
+
+<Only framework="solid">
+
+| Function | What its accessor returns | When it updates |
+| --- | --- | --- |
+| `createFieldState(handle)` | `{ value, errors, dirty, touched }` | The field changed. |
+| `createFieldPending(handle)` | `true` while an async check waits or runs. Needs `withTimedValidation`. | That changed. |
+| `createRows(rows)` | The rows, in order. Read it in a `<For>`. | A row was added, removed or moved. |
+| `createSelection(source, selector, equals?)` | What `selector` returns. | The selected value changed. |
+
+Call them in a component body. The submission's status needs none of these, since `form.status` is an accessor.
+
+`source` is an accessor or anything with `get` and `subscribe`: a form, a handle, `form.status`, `form.history.status` and so on. `equals` defaults to `Object.is`. Pass one when the selector makes a new object each time.
+
+`Subscribe` is `createSelection` as a component. It passes its child an accessor.
+
+```tsx framework=solid
+<Subscribe source={form.status} select={({ status }) => status === "submitting"}>
+  {(saving) => <button type="submit" disabled={saving()}>Subscribe</button>}
+</Subscribe>
+```
+
+`createTextRef(handle)` is for a text input that doesn't use `textProps`. Give the result to `ref`, and text the user typed before Solid hydrated the page isn't lost.
+
+</Only>
+
+Outside a component, `select(source, selector, equals?)` returns a new object with `get` and `subscribe`. Its listeners run only when the selected value changes.
+
+```ts
+const dirty = select(form, (state) => Object.keys(state.dirty).length > 0);
+const stop = dirty.subscribe(() => console.log(dirty.get()));
+```
+
+See [Subscriptions](../composition/subscriptions).
+
+## Sharing a form
+
+```tsx
+<FormProvider form={form}>...</FormProvider>
+useFormContext(definition?)
+```
+
+`useFormContext(definition)` returns the form of the closest `FormProvider`, with that definition's types. It throws without a provider, or when the closest form came from another definition. Without an argument it returns whatever form is there, with untyped fields.
+
+To pass a form as a prop, type it as `FormOf<typeof definition>`.
+
+## Your own components
+
+```ts
+withUI(ui?: { fields?, components? })
+```
+
+Puts your components on every form. One in `fields` gets a `field`, and its caller passes `name` or a handle. One in `components` gets the `form`. It is the last step in the `pipe`, and also takes a finished definition.
+
+```tsx framework=react
+import {
+  type AnyMountedForm,
+  createFormUI,
+  define,
+  field,
+  pipe,
+  type TextFieldView,
+  textProps,
+  useSubmitStatus,
+  withFields,
+  withUI,
+} from "@lunarhue/forms-react";
+
+function TextField({ field: text, label }: { readonly field: TextFieldView; readonly label: string }) {
+  return <label>{label} <input {...textProps(text)} /></label>;
+}
+
+function SubmitButton({ form }: { readonly form: Pick<AnyMountedForm, "status"> }) {
+  return <button type="submit" disabled={useSubmitStatus(form).status === "submitting"}>Save</button>;
+}
+
+const appUI = createFormUI({ fields: { TextField }, components: { SubmitButton } });
+
+const defineForm = pipe(define, withFields, withUI(appUI));
+
+export const contact = defineForm({ fields: { name: field("") } });
+```
+
+```tsx framework=solid
+import {
+  type AnyMountedForm,
+  createFormUI,
+  define,
+  field,
+  pipe,
+  type TextFieldView,
+  textProps,
+  withFields,
+  withUI,
+} from "@lunarhue/forms-solid";
+
+function TextField(props: { readonly field: TextFieldView; readonly label: string }) {
+  return <label>{props.label} <input {...textProps(props.field)} /></label>;
+}
+
+function SubmitButton(props: { readonly form: Pick<AnyMountedForm, "status"> }) {
+  return <button type="submit" disabled={props.form.status().status === "submitting"}>Save</button>;
+}
+
+const appUI = createFormUI({ fields: { TextField }, components: { SubmitButton } });
+
+const defineForm = pipe(define, withFields, withUI(appUI));
+
+export const contact = defineForm({ fields: { name: field("") } });
+```
+
+Mount `contact`, and the form has `<form.TextField name="name" label="Name" />` and `<form.SubmitButton />`.
+
+`createFormUI(ui)` returns what you give it and keeps its exact types. `extendFormUI(base, extra)` merges two of them, and the second wins when a name is in both. A component can't have the name of a form member, such as `reset`.
+
+## Ids
+
+| Function | What it returns |
+| --- | --- |
+| `errorId(id)` | The id for the errors of the control `id`. |
+| `optionId(id, option)` | The id for one radio, or one checkbox of a group. |
+| `fieldId(formId, path)` | An id made from a form's id and a field's path. |
+
+`form.Field` makes its own ids, which are unique for each rendered field. You need `optionId` for radios, and `fieldId` only when you build ids without it.

@@ -1,0 +1,208 @@
+---
+title: Reusable field components
+description: Write an input once, put it on your forms with withUI, and use it by field name.
+section: composition
+order: 1
+navTitle: Field components
+---
+
+`form.Field` binds one field to one piece of markup. When the same label, input and error repeat across forms, move them into a component and add it with `withUI`. Each form then has it as `form.TextField`, with a typed `name`.
+
+## Write the component
+
+A field component gets the field's view as `field`. `TextFieldView` fits any text field, and `CheckboxFieldView` fits any boolean one.
+
+```tsx title="fields.tsx" framework=react
+import { type CheckboxFieldView, checkboxProps, type TextFieldView, textProps } from "@lunarhue/forms-react";
+
+interface TextFieldProps {
+  field: TextFieldView;
+  label: string;
+}
+
+export function TextField({ field, label }: TextFieldProps) {
+  return (
+    <div>
+      <label htmlFor={field.id}>{label}</label>
+      <input {...textProps(field)} />
+      {field.errors.length > 0 && <p id={field.errorId}>{field.errors[0]?.message}</p>}
+    </div>
+  );
+}
+
+export function Checkbox({ field, label }: { field: CheckboxFieldView; label: string }) {
+  return <label><input {...checkboxProps(field)} /> {label}</label>;
+}
+```
+
+```tsx title="fields.tsx" framework=solid
+import { type CheckboxFieldView, checkboxProps, type TextFieldView, textProps } from "@lunarhue/forms-solid";
+import { Show } from "solid-js";
+
+interface TextFieldProps {
+  field: TextFieldView;
+  label: string;
+}
+
+export function TextField(props: TextFieldProps) {
+  return (
+    <div>
+      <label for={props.field.id}>{props.label}</label>
+      <input {...textProps(props.field)} />
+      <Show when={props.field.errors.length > 0}>
+        <p id={props.field.errorId}>{props.field.errors[0]?.message}</p>
+      </Show>
+    </div>
+  );
+}
+
+export function Checkbox(props: { field: CheckboxFieldView; label: string }) {
+  return <label><input {...checkboxProps(props.field)} /> {props.label}</label>;
+}
+```
+
+Put the error outside the `<label>`, or a screen reader reads it as part of the field's name. `textProps` points `aria-describedby` at `field.errorId` while there are errors.
+
+## Add it to your forms
+
+`withUI` is a step like any other. Put it last in the pipe:
+
+```tsx title="contact.tsx" framework=react
+import { define, field, handleSubmit, pipe, useForm, withFields, withUI, withValidation } from "@lunarhue/forms-react";
+import { Checkbox, TextField } from "./fields";
+
+const defineForm = pipe(define, withFields, withValidation, withUI({ fields: { TextField, Checkbox } }));
+
+const contact = defineForm({
+  fields: { name: field(""), subscribe: field(false) },
+  onSubmit: (values) => console.log(values),
+});
+
+export function Contact() {
+  const form = useForm(contact);
+  return (
+    <form onSubmit={handleSubmit(form)}>
+      <form.TextField name="name" label="Name" />
+      <form.Checkbox name="subscribe" label="Send me updates" />
+      <button type="submit">Send</button>
+    </form>
+  );
+}
+```
+
+```tsx title="contact.tsx" framework=solid
+import { createForm, define, field, handleSubmit, pipe, withFields, withUI, withValidation } from "@lunarhue/forms-solid";
+import { Checkbox, TextField } from "./fields";
+
+const defineForm = pipe(define, withFields, withValidation, withUI({ fields: { TextField, Checkbox } }));
+
+const contact = defineForm({
+  fields: { name: field(""), subscribe: field(false) },
+  onSubmit: (values) => console.log(values),
+});
+
+export function Contact() {
+  const form = createForm(contact);
+  return (
+    <form onSubmit={handleSubmit(form)}>
+      <form.TextField name="name" label="Name" />
+      <form.Checkbox name="subscribe" label="Send me updates" />
+      <button type="submit">Send</button>
+    </form>
+  );
+}
+```
+
+`name` takes top-level fields whose type fits the component, so `<form.TextField name="subscribe" />` doesn't compile. For a field in a [fieldset](./fieldsets) or a [row](./rows), pass its handle as `field` instead:
+
+```tsx
+<form.TextField field={form.field("address").field("city")} label="City" />
+```
+
+## Add components that read the whole form
+
+A component under `components` gets the `form`. Ask only for the members it uses, so that it fits every form:
+
+```tsx framework=react
+import { type AnyMountedForm, useSubmitStatus } from "@lunarhue/forms-react";
+
+function SubmitButton({ form, label }: { form: Pick<AnyMountedForm, "status">; label: string }) {
+  const { status } = useSubmitStatus(form);
+  return <button type="submit" disabled={status === "submitting"}>{label}</button>;
+}
+```
+
+```tsx framework=solid
+import type { AnyMountedForm } from "@lunarhue/forms-solid";
+
+function SubmitButton(props: { form: Pick<AnyMountedForm, "status">; label: string }) {
+  return <button type="submit" disabled={props.form.status().status === "submitting"}>{props.label}</button>;
+}
+```
+
+To share a set between define functions, name it with `createFormUI`. `extendFormUI` adds to it, and a component with the same name replaces the earlier one:
+
+```ts
+const baseUI = createFormUI({ fields: { TextField, Checkbox } });
+const appUI = extendFormUI(baseUI, { components: { SubmitButton } });
+
+const defineAppForm = pipe(define, withFields, withValidation, withUI(appUI));
+```
+
+Forms from `defineAppForm` have `<form.SubmitButton label="Save" />`, with `form` already filled in.
+
+A component can't take the name of a form member such as `reset` or `field`. The form throws when it mounts.
+
+## Use a component once
+
+A component that only one screen needs doesn't have to go through `withUI`. Render it inside `form.Field`:
+
+```tsx
+<form.Field name="name">{(field) => <TextField field={field} label="Name" />}</form.Field>
+```
+
+Everything you give `withUI` ships with every form that uses it, so this is also the way to keep a heavy editor out of your other forms. See [Bundling and splitting](../best-practices/bundling-and-splitting).
+
+## Read the form in nested components
+
+Wrap the page in `FormProvider`, then call `useFormContext` with the definition below it:
+
+```tsx framework=react
+import { FormProvider, useFormContext } from "@lunarhue/forms-react";
+
+function NameSection() {
+  const form = useFormContext(contact);
+  return <form.TextField name="name" label="Name" />;
+}
+
+function ContactPage() {
+  const form = useForm(contact);
+  return (
+    <FormProvider form={form}>
+      <NameSection />
+    </FormProvider>
+  );
+}
+```
+
+```tsx framework=solid
+import { FormProvider, useFormContext } from "@lunarhue/forms-solid";
+
+function NameSection() {
+  const form = useFormContext(contact);
+  return <form.TextField name="name" label="Name" />;
+}
+
+function ContactPage() {
+  const form = createForm(contact);
+  return (
+    <FormProvider form={form}>
+      <NameSection />
+    </FormProvider>
+  );
+}
+```
+
+The definition gives `form` its types. `useFormContext` throws if the closest form came from another definition. Call it without an argument to accept any form, whose field names and values then aren't typed.
+
+For selects, switches and component libraries, see [Components and refs](../best-practices/components-refs-and-compiler).

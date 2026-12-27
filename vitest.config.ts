@@ -13,6 +13,7 @@ export default defineConfig({
       "packages/solid/vitest.hydrate.config.ts",
       "packages/solid/vitest.solid-*.config.ts",
       "e2e/vitest.config.ts",
+      "apps/docs/vitest.config.ts",
       "scripts/vitest.config.ts",
     ],
   },

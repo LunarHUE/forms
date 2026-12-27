@@ -1,0 +1,221 @@
+---
+title: Components, refs and the compiler
+description: Bind component libraries, keep the form's ref, and write field components that stay live.
+section: best-practices
+order: 5
+navTitle: Components and refs
+---
+
+## Match the binding to the control
+
+`textProps` and `checkboxProps` return props for native elements. Use them on an `<input>`, a `<textarea>`, or a styled component that passes its props straight to one.
+
+A switch, select or date picker from a component library reports values, not DOM events. Give it the field's parts:
+
+```tsx title="switch-field.tsx" framework=react
+import type { CheckboxFieldView } from "@lunarhue/forms-react";
+import { Switch } from "./ui/switch";
+
+export function SwitchField({ field, label }: { field: CheckboxFieldView; label: string }) {
+  return (
+    <div>
+      <label htmlFor={field.id}>{label}</label>
+      <Switch
+        id={field.id}
+        checked={field.value ?? false}
+        onCheckedChange={(checked) => field.setValue(checked)}
+        onBlur={() => (field.handleBlur ? field.handleBlur() : field.setTouched())}
+        aria-invalid={field.errors.length > 0}
+        aria-describedby={field.errors.length > 0 ? field.errorId : undefined}
+      />
+      {field.errors.length > 0 && <p id={field.errorId}>{field.errors[0]?.message}</p>}
+    </div>
+  );
+}
+```
+
+```tsx title="switch-field.tsx" framework=solid
+import type { CheckboxFieldView } from "@lunarhue/forms-solid";
+import { Show } from "solid-js";
+import { Switch } from "./ui/switch";
+
+export function SwitchField(props: { field: CheckboxFieldView; label: string }) {
+  return (
+    <div>
+      <label for={props.field.id}>{props.label}</label>
+      <Switch
+        id={props.field.id}
+        checked={props.field.value ?? false}
+        onCheckedChange={(checked) => props.field.setValue(checked)}
+        onBlur={() => (props.field.handleBlur ? props.field.handleBlur() : props.field.setTouched())}
+        aria-invalid={props.field.errors.length > 0 ? "true" : undefined}
+        aria-describedby={props.field.errors.length > 0 ? props.field.errorId : undefined}
+      />
+      <Show when={props.field.errors.length > 0}>
+        <p id={props.field.errorId}>{props.field.errors[0]?.message}</p>
+      </Show>
+    </div>
+  );
+}
+```
+
+- Wrap `setValue` in a function. Many libraries pass an event as a second argument, and `setValue` would read that as its options.
+- `handleBlur` exists when the form has timed checks, and runs the field's blur check. `setTouched` only marks the field.
+- If the library makes its own IDs and error text, leave out `field.id` and `field.errorId` and pass it the message.
+
+Then use it like any other [field component](../composition/field-components).
+
+## Keep handlers and refs from `textProps`
+
+A prop after the spread replaces the one from `textProps`. If you need your own blur handler, call the original in it:
+
+```tsx framework=react
+import { type TextFieldView, textProps } from "@lunarhue/forms-react";
+
+function SearchField({ field, onLeave }: { field: TextFieldView; onLeave: () => void }) {
+  const input = textProps(field);
+  return (
+    <input
+      {...input}
+      aria-label="Search"
+      onBlur={() => {
+        input.onBlur();
+        onLeave();
+      }}
+    />
+  );
+}
+```
+
+```tsx framework=solid
+import { type TextFieldView, textProps } from "@lunarhue/forms-solid";
+
+function SearchField(props: { field: TextFieldView; onLeave: () => void }) {
+  const input = textProps(props.field);
+  return (
+    <input
+      {...input}
+      aria-label="Search"
+      onBlur={() => {
+        input.onBlur();
+        props.onLeave();
+      }}
+    />
+  );
+}
+```
+
+<Only framework="react">
+
+The same goes for `onChange` and `onCompositionEnd`, which a [mask](../composition/masks) relies on.
+
+</Only>
+
+<Only framework="solid">
+
+The same goes for `onInput` and `onCompositionEnd`, which a [mask](../composition/masks) relies on.
+
+</Only>
+
+`textProps` also returns a `ref`. It keeps text that someone typed into server-rendered HTML before the page hydrated. If you need the element too, call both:
+
+```tsx framework=react
+import { useCallback, useRef } from "react";
+
+function CodeField({ field }: { field: TextFieldView }) {
+  const element = useRef<HTMLInputElement>(null);
+  const { ref: keepTyped, ...input } = textProps(field);
+  const setElement = useCallback((node: HTMLInputElement | null) => {
+    keepTyped(node);
+    element.current = node;
+  }, [keepTyped]);
+  return (
+    <>
+      <input {...input} ref={setElement} aria-label="Code" />
+      <button type="button" onClick={() => element.current?.select()}>Select</button>
+    </>
+  );
+}
+```
+
+```tsx framework=solid
+function CodeField(props: { field: TextFieldView }) {
+  let element: HTMLInputElement | undefined;
+  const input = textProps(props.field);
+  return (
+    <>
+      <input
+        {...input}
+        ref={(node) => {
+          input.ref(node);
+          element = node;
+        }}
+        aria-label="Code"
+      />
+      <button type="button" onClick={() => element?.select()}>Select</button>
+    </>
+  );
+}
+```
+
+If your input component doesn't forward `ref`, everything else works, but text typed before hydration is lost.
+
+<Only framework="react">
+
+## Read state through hooks
+
+React Compiler works with the hooks, `form.Field`, `Subscribe` and components from `withUI`. You don't need `useMemo` around them.
+
+What it can't fix is a component that reads the form without subscribing. `form.get()` and `handle.get()` return the current state, but nothing renders the component again, with or without the compiler:
+
+```tsx
+import { type StateHandle, useFieldState } from "@lunarhue/forms-react";
+
+function Greeting({ name }: { name: StateHandle<string> }) {
+  const { value } = useFieldState(name); // Not name.get()
+  return <p>Hello, {value}</p>;
+}
+```
+
+Use `get()` in event handlers and effects. For the other hooks, see [Subscriptions](../composition/subscriptions).
+
+</Only>
+
+<Only framework="solid">
+
+## Don't destructure what changes
+
+The field's `value`, `errors`, `touched` and `dirty` are getters, and so are the props from `textProps`. Destructuring reads them once, and the page stops updating:
+
+```tsx
+import { createFieldState, type StateHandle } from "@lunarhue/forms-solid";
+
+function Greeting(props: { name: StateHandle<string> }) {
+  const state = createFieldState(props.name); // Not const { value } = state()
+  return <p>Hello, {state().value}</p>;
+}
+```
+
+`createFieldState` keeps the handle it was given. If the component can get another handle, render it under a keyed `<Show>`.
+
+React Compiler has no part in a Solid app. Components run once, so you don't need to memoize anything here.
+
+</Only>
+
+## Declare components outside others
+
+Give `withUI` components from module scope, and don't define a field component inside another component.
+
+<Only framework="react">
+
+A component made during render is a new type each time, so React remounts its input and the user loses focus.
+
+</Only>
+
+<Only framework="solid">
+
+A component made inside another belongs to that instance, so other forms can't share it.
+
+</Only>
+
+Pass handles down, not values and setters. A handle stays the same for the life of the form, and the component that reads it is the only one that updates.

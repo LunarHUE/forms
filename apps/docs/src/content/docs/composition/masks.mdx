@@ -1,0 +1,133 @@
+---
+title: Masks
+description: Format text while the user types, finish it on blur, and submit a different value.
+section: composition
+order: 5
+---
+
+A mask formats what the user types, such as adding the dash in a ZIP+4 code. Add it to the field, and `textProps` applies it and keeps the caret in place.
+
+## Format while typing
+
+`mask` takes a function from the whole text to the formatted text:
+
+```tsx title="delivery.tsx" framework=react
+import { define, field, handleSubmit, mask, pipe, textProps, useForm, validate, withFields, withValidation } from "@lunarhue/forms-react";
+
+const formatZip = mask((text) => text.replace(/\D/g, "").slice(0, 9).replace(/^(\d{5})(\d)/, "$1-$2"));
+const checkZip = validate((text: string) =>
+  /^\d{5}(-\d{4})?$/.test(text) ? undefined : { message: "Enter 5 digits, or 9 for a ZIP+4." },
+);
+
+const defineForm = pipe(define, withFields, withValidation);
+
+const delivery = defineForm({
+  fields: { zip: field("", formatZip, checkZip) },
+  onSubmit: ({ zip }) => console.log(zip),
+});
+
+export function Delivery() {
+  const form = useForm(delivery);
+  return (
+    <form onSubmit={handleSubmit(form)}>
+      <form.Field name="zip">
+        {(zip) => (
+          <>
+            <label htmlFor={zip.id}>ZIP code</label>
+            <input {...textProps(zip)} inputMode="numeric" autoComplete="postal-code" />
+            {zip.errors.length > 0 && <p id={zip.errorId}>{zip.errors[0]?.message}</p>}
+          </>
+        )}
+      </form.Field>
+      <button type="submit">Save</button>
+    </form>
+  );
+}
+```
+
+```tsx title="delivery.tsx" framework=solid
+import { createForm, define, field, handleSubmit, mask, pipe, textProps, validate, withFields, withValidation } from "@lunarhue/forms-solid";
+import { Show } from "solid-js";
+
+const formatZip = mask((text) => text.replace(/\D/g, "").slice(0, 9).replace(/^(\d{5})(\d)/, "$1-$2"));
+const checkZip = validate((text: string) =>
+  /^\d{5}(-\d{4})?$/.test(text) ? undefined : { message: "Enter 5 digits, or 9 for a ZIP+4." },
+);
+
+const defineForm = pipe(define, withFields, withValidation);
+
+const delivery = defineForm({
+  fields: { zip: field("", formatZip, checkZip) },
+  onSubmit: ({ zip }) => console.log(zip),
+});
+
+export function Delivery() {
+  const form = createForm(delivery);
+  return (
+    <form onSubmit={handleSubmit(form)}>
+      <form.Field name="zip">
+        {(zip) => (
+          <>
+            <label for={zip.id}>ZIP code</label>
+            <input {...textProps(zip)} inputmode="numeric" autocomplete="postal-code" />
+            <Show when={zip.errors.length > 0}>
+              <p id={zip.errorId}>{zip.errors[0]?.message}</p>
+            </Show>
+          </>
+        )}
+      </form.Field>
+      <button type="submit">Save</button>
+    </form>
+  );
+}
+```
+
+Typing `021391234` gives `02139-1234`. The field holds the text with the dash, and so does everything that reads it, including checks, `dirty` and `onSubmit`.
+
+A mask only formats. The user can still submit `021`, so keep a check for unfinished text.
+
+## Finish on blur
+
+Some text is only wrong when the user is done. `-` and `12.` are on their way to being numbers, so leave them alone while typing and tidy up on blur. Pass both functions:
+
+```ts
+const decimal = mask({
+  input: (text) => text.replace(",", "."),
+  blur: (text) => (/^-?\d+\.\d$/.test(text) ? `${text}0` : text),
+});
+```
+
+`1,5` becomes `1.5` as the user types it and `1.50` when they leave the field.
+
+## Submit another value
+
+Let a schema turn the text into what your server wants. The field keeps the text, and `onSubmit` gets the schema's output:
+
+```ts
+import { z } from "zod";
+
+const amount = z
+  .string()
+  .regex(/^-?\d+(\.\d{1,2})?$/, "Enter an amount with up to two decimals.")
+  .transform(Number);
+
+const invoice = defineForm({
+  fields: { price: field("", amount, decimal) },
+  onSubmit: ({ price }) => console.log(price.toFixed(2)),
+});
+```
+
+The same works for a phone number whose digits you store without the spaces. A schema on a field needs `withValidation` or `withTimedValidation` in the pipe.
+
+## Know what skips the mask
+
+`setValue`, `reset` and starting values are written as they are. Format saved data yourself before you pass it as `defaultValues`, or the user sees it without the mask until they type.
+
+A control that doesn't use `textProps` has to call the mask too. In a masked field, the handle has `handleInput` for typed text and `formatBlur` for blur:
+
+```ts
+const price = form.field("price");
+
+price.handleInput?.("1,5"); // Writes and returns "1.5"
+price.formatBlur?.(); // Writes "1.50"
+```

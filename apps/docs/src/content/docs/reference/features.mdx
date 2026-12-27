@@ -1,0 +1,162 @@
+---
+title: Features
+description: History, drafts, autosave, rebasing, external stores and features of your own.
+section: reference
+order: 9
+---
+
+A feature adds behavior to the forms of a finished definition. It works with any definition, whatever its steps are.
+
+## `withFeatures`
+
+```ts
+withFeatures(definition, ...steps)
+```
+
+Returns a new definition and leaves the first as it was. It is `pipe` by another name, so it takes up to ten steps.
+
+```ts
+const defineForm = pipe(define, withFields);
+
+const note = defineForm({ fields: { title: field(""), text: field("") } });
+
+export const noteEditor = withFeatures(note, withPersist("note-draft"), withHistory());
+```
+
+Each mounted form has its own features. They start once the component is mounted and stop when it unmounts, so none of them touch storage or subscribe on a server.
+
+Where a step takes options, you can also pass a function of the instance's props, as in `withPersist(({ id }: { id: string }) => id)`. `withStore`, `withStoreRebase` and `withPersist` work this way.
+
+## `withHistory`
+
+```ts
+withHistory(limit = 100)
+```
+
+Adds `form.history`. One change is one step, so group writes with `form.run`.
+
+| Member | What it does |
+| --- | --- |
+| `undo()`, `redo()` | Takes one step. Returns `false` when there is none. |
+| `clear()` | Forgets every step and leaves the values alone. |
+| `status` | `{ canUndo, canRedo }`, with `get` and `subscribe`. |
+
+A reset forgets every step. A rebase does too if it changes the baseline. See the [history recipe](../recipes/history).
+
+## `withPersist`
+
+```ts
+withPersist(key)
+withPersist({ key, storage? })
+```
+
+Saves the values as JSON when the page is idle after an edit, and restores them when the component mounts. `storage` defaults to `localStorage` and can be any object with `getItem`, `setItem` and `removeItem`. See the [persistence recipe](../recipes/persistence).
+
+## `withAutosave`
+
+```ts
+withAutosave({ wait = 800, args? })
+```
+
+Submits the form once the user stops editing for `wait` milliseconds. `args` is what it passes to `submit`, and is required when `submit` needs arguments. An autosave validates and calls `onSubmit` like any submit, but doesn't show in the form's status.
+
+| `form.autosave` | What it does |
+| --- | --- |
+| `flush()` | Saves now. Resolves to whether those values were saved. |
+| `unsaved()` | Whether the form has values that no successful save sent. |
+| `markSaved(values?)` | Says the server already has these values, by default the current ones. |
+| `status` | The state below, with `get` and `subscribe`. |
+
+| `status` | Meaning |
+| --- | --- |
+| `idle` | Nothing to save so far. |
+| `pending` | An edit waits for its delay. |
+| `saving` | A save is on its way. |
+| `saved` | The last save succeeded and nobody edited since. |
+| `refused` | It was invalid or rejected. The errors are on the form. |
+| `failed` | It threw `error`. |
+
+An unmount drops a save that is still waiting. Call `flush()` before you navigate away.
+
+## `withBaselineOnSubmit`
+
+```ts
+withBaselineOnSubmit()
+```
+
+Makes the submitted values the baseline after a successful submit, so the form is clean and `reset()` goes back to them. What the user typed during the submit stays, and is dirty.
+
+## `withRebase`
+
+```ts
+withRebase()
+form.rebase(incoming, resolve): { taken, kept }
+```
+
+Makes `incoming` the new baseline. `resolve` is called for each place where the form has another value, and returns `"keep"`, `"take"` or `{ value }`.
+
+| Conflict | What it is |
+| --- | --- |
+| `path` | Where it is. A row is named by its `Row.id`, not its index. |
+| `value` | What the form has. |
+| `baseline` | What the form was last compared with. |
+| `incoming` | What the server has. |
+| `dirty` | Whether the user changed it. |
+
+`taken` and `kept` list the paths for each outcome. Everything changes in one step, and nothing does if `resolve` throws. An array is one conflict when its rows can't be matched up. See the [rebase recipe](../recipes/rebase).
+
+## `withStore`
+
+```ts
+withStore({ get, set, subscribe, initial? })
+```
+
+Keeps the form's values in step with a store your app owns, both ways.
+
+| Option | What it does |
+| --- | --- |
+| `get()` | Returns the store's values. It must be the same object until they change. |
+| `set(values, patches)` | Takes the form's values after a change. `patches` lists the fields that changed, with `before` and `after`. |
+| `subscribe(listener)` | Calls `listener` after a change. Returns the unsubscribe function. |
+| `initial` | `"outside"`, the default, starts the form with the store's values. `"form"` sends the form's defaults to the store. |
+
+A change in the store replaces the form's values, unsaved edits included.
+
+## `withStoreRebase`
+
+```ts
+withStoreRebase({ get, set, subscribe, initial? }, resolve?)
+```
+
+`withStore` for a store that can change while somebody edits. A change becomes the baseline, and `resolve` decides about conflicts as in `withRebase`. By default edited fields stay and the rest is taken. The form also gets `rebase`.
+
+## `bindField`
+
+```ts
+bindField(field, { get, set, subscribe }, { initial? }): () => void
+```
+
+Syncs a single field until you call the function it returns. It takes a handle and not a definition, so call it after the form is mounted and stop it in the same place's cleanup. `initial` is `"store"` by default, or `"form"`.
+
+The [external store recipe](../recipes/external-store) uses all three.
+
+## `withFeature`
+
+```ts
+withFeature(definition, name, setup: (form, onConnect) => api)
+withFeature(name, setup): Step
+```
+
+Adds an API of your own as `form[name]`. `setup` runs once for each form, during render and on the server too. Put subscriptions and anything that needs the browser in `onConnect`, and return the cleanup.
+
+```ts
+const defineForm = pipe(define, withFields);
+
+const note = defineForm({ fields: { title: field(""), text: field("") } });
+
+export const noteEditor = withFeature(note, "clearTitle", (form) => () => {
+  form.field("title").setValue("");
+});
+```
+
+Without a definition, it returns a step for `withFeatures`. A definition fits when its forms have what the parameter's type asks for. The names `connection` and `journal` are reserved. See the [custom feature recipe](../recipes/custom-features).

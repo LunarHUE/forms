@@ -1,0 +1,143 @@
+---
+title: Validation and server errors
+description: Run cheap checks first, convert values once, and put the server's answer where the user can act on it.
+section: best-practices
+order: 2
+---
+
+[Validation](../basics/validation) and [Submit](../basics/submit) cover the basics. This page is about combining them in a form that talks to a server.
+
+## Run cheap checks before the server
+
+A field runs its checks in order and stops at the first one that fails. Put local rules first and the request last, wrapped in `debounce`:
+
+```ts title="signup.ts"
+const longEnough = validate((name: string) => (name.length < 3 ? { message: "Use at least 3 characters" } : undefined));
+
+const available = async (name: string, { signal }: AsyncCheckContext) =>
+  (await isTaken(name, signal)) ? { message: "Already taken" } : undefined;
+
+const username = field("", longEnough, debounce(300, validateAsync(available)));
+```
+
+`ab` gets its error at once and no request starts. The debounce delays only the server check, and only after an edit. A submit runs the check right away.
+
+Pass `signal` to `fetch`. An edit aborts it, so an old answer can't replace a newer one.
+
+## Pick when to check
+
+`withValidation` checks on submit, which is enough for many short forms. `withTimedValidation` also checks earlier, and `on` sets the first time:
+
+| `on` | A field is first checked | Good for |
+| --- | --- | --- |
+| `"blur"`, the default | When the user leaves it | Most forms |
+| `"submit"` | On the first submit | Lists and forms where early errors distract |
+| `"input"` | On the first edit | Live feedback, such as a username |
+
+After its first check, a field is checked on every edit, so an error goes away as soon as the user fixes it.
+
+```ts
+const defineForm = pipe(
+  define,
+  withFields,
+  withTimedValidation(fieldTiming({ on: "input", onFailure: (failures) => reportFailures(failures) })),
+  withReject,
+);
+```
+
+`onFailure` gets what a check throws after an edit or blur, such as a network error. Without it you don't hear about the failure until a submit. All forms that use this timing share the callback.
+
+## Let the server decide
+
+Someone can take the name between your check and the submit. Treat the early check as a hint, and handle the refusal in `onSubmit` with `reject`:
+
+```ts
+export const signup = defineForm({
+  fields: { username, email: field("") },
+  onSubmit: async (values, { reject, signal }) => {
+    const response = await fetch("/api/signup", { method: "POST", body: JSON.stringify(values), signal });
+    if (response.status === 409) return reject({ username: { message: "Already taken" } });
+    if (!response.ok) throw new Error("Could not sign up");
+  },
+});
+```
+
+`withReject` goes after the validation step. Use `reject` when the user can fix something, and throw when they can't. A plain `return` counts as success, so a handler that ignores `response.ok` tells the user that a refused save worked.
+
+`reject` skips a field that the user edited during the request, since the error is about the old value. It returns those errors under `unapplied`, together with names the form doesn't have. For errors in a list, see [Rows](../composition/rows#put-server-errors-on-rows).
+
+## Show every outcome
+
+Field errors aren't enough on their own. A `failed` submission puts nothing on the fields.
+
+| Status | What happened |
+| --- | --- |
+| `invalid` | A check failed, and `onSubmit` didn't run |
+| `rejected` | `onSubmit` called `reject` |
+| `failed` | `onSubmit` or a check threw, and `error` has the reason |
+| `succeeded` | `onSubmit` returned, and `result` has its value |
+
+```tsx framework=react
+import { type FormOf, useSubmitStatus } from "@lunarhue/forms-react";
+
+function SignupStatus({ form }: { form: FormOf<typeof signup> }) {
+  const { status } = useSubmitStatus(form);
+  return (
+    <p role="status">
+      {status === "submitting" && "Creating your account…"}
+      {status === "invalid" && "Check the fields above."}
+      {status === "rejected" && "We couldn't create this account. Check the fields above."}
+      {status === "failed" && "Something went wrong. Try again."}
+    </p>
+  );
+}
+```
+
+```tsx framework=solid
+import type { FormOf } from "@lunarhue/forms-solid";
+
+function SignupStatus(props: { form: FormOf<typeof signup> }) {
+  const status = () => props.form.status().status;
+  return (
+    <p role="status">
+      {status() === "submitting" && "Creating your account…"}
+      {status() === "invalid" && "Check the fields above."}
+      {status() === "rejected" && "We couldn't create this account. Check the fields above."}
+      {status() === "failed" && "Something went wrong. Try again."}
+    </p>
+  );
+}
+```
+
+If you cancel or reset a pending submission, the form's status goes back to `idle`. The promise from `form.submit()` resolves with `cancelled`.
+
+<Only framework="react">
+
+To show that a debounced check is still running, call `useFieldPending(form.field("username"))`.
+
+</Only>
+
+<Only framework="solid">
+
+To show that a debounced check is still running, call `createFieldPending(form.field("username"))`, which returns an accessor.
+
+</Only>
+
+## Convert values once
+
+An input holds text. Let the field's schema turn it into a number or a date, and use the result in `onSubmit` as it is:
+
+```ts
+import { z } from "zod";
+
+const seats = z.string().regex(/^[1-9]\d*$/, "Enter a whole number above 0").transform(Number);
+
+export const booking = defineForm({
+  fields: { seats: field("1", seats) },
+  onSubmit: (values) => bookSeats(values.seats), // A number
+});
+```
+
+Don't parse the values again in `onSubmit`. A second pass through a schema with transforms gets the output where it expects the input, and fails. If you need the original text, it is in the second argument as `input`.
+
+Still validate on the server. Anyone can call your API without the form.

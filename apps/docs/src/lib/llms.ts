@@ -12,10 +12,10 @@ const item = (page: SitePage) =>
 
 /** Points models at the Best practices section before they write a form. */
 const BEST_PRACTICES = [
-  "Before structuring a form, read the Best practices pages (the `best-practices/` pages for your framework) and follow",
-  "them. They cover choosing `/mini` or the full entry, keeping the shared `createForms` small, where plugins go, defining",
-  "forms at module scope, server errors with `setErrors`, live updates with `rebase()`, external stores, refs under React",
-  "Compiler, and parts that must be active during SSR.",
+  "Before structuring a form, read the Best practices pages for the chosen framework.",
+  "For 0.3, check node_modules/@lunarhue/forms-core/skills/forms-core/SKILL.md and the installed adapter skill.",
+  "Start with native readers for submit-only data. For reactive forms, name the result of pipe(define, ...)",
+  "and reuse it. Subscribe where each value is rendered.",
 ].join("\n");
 
 /**
@@ -38,11 +38,7 @@ export function llmsIndex(pages: readonly SitePage[]): string {
   return [
     `# ${SITE_NAME}`,
     `> ${SITE_DESCRIPTION}`,
-    [
-      "Every docs page exists once per framework adapter. The pages share their prose and differ in code: pick the",
-      "list for the framework you use. Each link is the page's Markdown copy; the HTML page is the same URL",
-      "without `.md`. Demos appear as their source files.",
-    ].join("\n"),
+    "Choose the list for your framework. Each link opens Markdown. Remove the .md suffix to open the HTML page.",
     BEST_PRACTICES,
     ...sections,
     `## Shared\n\n${shared.map(item).join("\n")}`,

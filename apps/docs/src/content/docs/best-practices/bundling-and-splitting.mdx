@@ -1,0 +1,104 @@
+---
+title: Bundling and splitting
+description: Ship each form only the steps, features and components it uses.
+section: best-practices
+order: 3
+---
+
+You pay for the steps you use. A form without `withRows` or `withHistory` doesn't ship their code. The usual way to lose that is one shared module that sets up everything for every form.
+
+## Compose for the form you have
+
+Start small and add a step when a form needs it:
+
+```ts title="forms.ts"
+export const defineForm = pipe(define, withFields, withValidation);
+```
+
+```ts title="invoice/define.ts"
+export const defineInvoice = pipe(define, withFields, withRows, withTimedValidation(fieldTiming()), withReject, withRowErrors);
+```
+
+Keep the two in separate modules, as here. A bundler can remove an export that nobody imports, but it often keeps a `pipe(...)` call next to one that is used, since it can't tell that the call has no side effects.
+
+When two steps would do, pick the smaller one:
+
+| You need | Use | Instead of |
+| --- | --- | --- |
+| Checks on submit | `withValidation` | `withTimedValidation` |
+| Server errors, no submit arguments | `withReject` | `withSubmission` |
+| Submit arguments, no server errors | `withIntent` | `withSubmission` |
+
+A page that only reads a submitted `FormData` or a query string may not need form state at all. See [Native forms](../basics/native).
+
+## Add features to one definition
+
+Undo, saved drafts and rebase go on a finished definition with `withFeatures`. Put them in the module of the form that uses them:
+
+```ts title="editor/document.ts"
+const documentForm = defineForm({ fields: { title: field(""), body: field("") } });
+
+export const documentEditor = withFeatures(documentForm, withHistory(), withPersist({ key: "document" }));
+```
+
+The sign-in form uses the same `defineForm` and ships neither.
+
+## Keep the shared UI small
+
+`withUI` takes an object, and every component in it ships with every form that uses it, rendered or not. Keep to the inputs that nearly all forms have:
+
+```ts title="ui/forms.ts"
+export const baseUI = createFormUI({ fields: { TextField, Checkbox } });
+export const defineAppForm = pipe(define, withFields, withValidation, withUI(baseUI));
+```
+
+For a heavy component there are two options.
+
+**One form needs it.** Add it to that form's config under `ui`:
+
+```ts title="invoice/form.ts"
+export const invoice = defineAppForm({
+  fields: { customer: field(""), due: field("") },
+  ui: { fields: { DatePicker } },
+});
+```
+
+This needs a config object. If your config is a function of props, wrap the definition with `withUI({ fields: { DatePicker } })` instead.
+
+**One screen needs it.** Render it in `form.Field`, and only that screen imports it:
+
+```tsx
+<form.Field name="due">{(due) => <DatePicker field={due} label="Due" />}</form.Field>
+```
+
+## Split at the screen
+
+Put the definition, its schema and its components behind one lazy import:
+
+```tsx title="invoice/route.tsx" framework=react
+import { lazy, Suspense } from "react";
+
+const InvoiceEditor = lazy(() => import("./invoice-editor"));
+
+export function InvoiceRoute() {
+  return <Suspense fallback={<p>Loading…</p>}><InvoiceEditor /></Suspense>;
+}
+```
+
+```tsx title="invoice/route.tsx" framework=solid
+import { lazy } from "solid-js";
+
+const InvoiceEditor = lazy(() => import("./invoice-editor"));
+
+export function InvoiceRoute() {
+  return <InvoiceEditor />;
+}
+```
+
+This only works if nothing outside the route imports the definition. Watch for a barrel file such as `forms/index.ts` that exports every definition in the app. If another module only needs the types, use `import type`.
+
+In a wizard, the steps share one form, so the definition loads with the first step. The components of later steps can still be lazy.
+
+## Check the result
+
+Look at your production build with your bundler's analyzer after you change a shared module. Schema libraries and date pickers are often larger than the form code, so start there.

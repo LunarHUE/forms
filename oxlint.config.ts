@@ -70,6 +70,6 @@ export default defineConfig({
       },
     },
   ],
-  // The docs app is outside the workspace until its 0.3 rewrite.
+  // Astro components use a separate type checker.
   ignorePatterns: ["**/dist/**", "**/coverage/**", "**/.astro/**", "apps/docs/**"],
 });

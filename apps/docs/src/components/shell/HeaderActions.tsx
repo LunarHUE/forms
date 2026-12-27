@@ -2,7 +2,6 @@ import { SearchIcon } from "lucide-react";
 
 import { Hint } from "@/components/ui/tooltip";
 
-import { DevtoolsToggle } from "./DevtoolsToggle";
 import { GITHUB_URL, GitHubIcon } from "./icons";
 import { ThemeMenu } from "./ThemeMenu";
 
@@ -11,7 +10,7 @@ const iconButton =
 
 /**
  * The header's icon buttons: search (phones only), GitHub (desktop only),
- * devtools (hidden at 640px and below) and theme. One island, so their
+ * and theme. One island, so their
  * tooltips hydrate together.
  */
 export function HeaderActions() {
@@ -27,7 +26,6 @@ export function HeaderActions() {
           <GitHubIcon className="size-5" />
         </a>
       </Hint>
-      <DevtoolsToggle />
       <ThemeMenu />
     </>
   );

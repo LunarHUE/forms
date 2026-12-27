@@ -1,0 +1,201 @@
+---
+title: External store
+description: Keep a form or a single field in step with a store your app owns.
+section: recipes
+order: 5
+---
+
+Sometimes another part of the page needs the values as the user types, such as a preview or a map. If those parts already read from a store, `withStore` connects the form to it in both directions.
+
+If only the form's own children need the values, you don't need a store. [Subscribe to the form](../composition/subscriptions) instead.
+
+## Connect a whole form
+
+<Only framework="react">
+
+`withStore` takes `get`, `set` and `subscribe`. A Zustand store has all three.
+
+```tsx framework=react title="profile-editor.tsx"
+import { define, field, pipe, textProps, useForm, withFeatures, withFields, withStore } from "@lunarhue/forms-react";
+
+interface Profile {
+  name: string;
+  city: string;
+}
+
+// What this needs from a Zustand store that holds just the profile.
+interface ProfileStore {
+  getState: () => Profile;
+  setState: (values: Profile) => void;
+  subscribe: (listener: () => void) => () => void;
+}
+
+const defineForm = pipe(define, withFields);
+
+const profile = defineForm({
+  fields: { name: field(""), city: field("") },
+});
+
+// Call this once with your store, outside any component.
+export function makeProfileEditor(store: ProfileStore) {
+  const syncedProfile = withFeatures(
+    profile,
+    withStore({ get: store.getState, set: store.setState, subscribe: store.subscribe }),
+  );
+
+  return function ProfileEditor() {
+    const form = useForm(syncedProfile);
+    return (
+      <form>
+        <form.Field name="name">{(name) => <input {...textProps(name)} aria-label="Name" />}</form.Field>
+        <form.Field name="city">{(city) => <input {...textProps(city)} aria-label="City" />}</form.Field>
+      </form>
+    );
+  };
+}
+```
+
+</Only>
+
+<Only framework="solid">
+
+`withStore` takes `get`, `set` and `subscribe`. A signal has the first two, and one effect tells the forms about changes.
+
+```tsx framework=solid title="profile-editor.tsx"
+import { createForm, define, field, pipe, textProps, withFeatures, withFields, withStore } from "@lunarhue/forms-solid";
+import { createEffect, createRoot, createSignal, untrack } from "solid-js";
+
+interface Profile {
+  name: string;
+  city: string;
+}
+
+export const [profile, setProfile] = createSignal<Profile>({ name: "Ada", city: "London" });
+
+// One effect serves every mounted form.
+const listeners = new Set<() => void>();
+const notify = () => {
+  for (const listener of listeners) listener();
+};
+createRoot(() => {
+  createEffect(profile, notify);
+});
+
+const defineForm = pipe(define, withFields);
+
+const profileForm = defineForm({
+  fields: { name: field(""), city: field("") },
+});
+
+const syncedForm = withFeatures(
+  profileForm,
+  withStore({
+    get: () => untrack(profile),
+    set: (values: Profile) => {
+      setProfile(values);
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  }),
+);
+
+export function ProfileEditor() {
+  const form = createForm(syncedForm);
+  return (
+    <form>
+      <form.Field name="name">{(name) => <input {...textProps(name)} aria-label="Name" />}</form.Field>
+      <form.Field name="city">{(city) => <input {...textProps(city)} aria-label="City" />}</form.Field>
+    </form>
+  );
+}
+```
+
+This is for Solid 2. On Solid 1, import from `@lunarhue/forms-solid/v1` and write the effect as `createEffect(on(profile, notify))`.
+
+</Only>
+
+The form starts with the store's values. Every edit goes to the store, and a change in the store replaces the form's values. Pass `initial: "form"` to start the other way around, with the form's defaults written to the store.
+
+## Rules for `get`
+
+`get` must return the same object until the values change. If it builds a new one on every call, the form can't tell that nothing changed.
+
+The object must have exactly the form's fields. When the profile is one part of a larger store, keep it as an object in there and return that object.
+
+```ts
+withStore({
+  get: () => appStore.getState().profile,
+  set: (profile: Profile) => appStore.setState({ profile }),
+  subscribe: appStore.subscribe,
+});
+```
+
+## A store that changes during edits
+
+`withStore` lets the store win, so a change there replaces unsaved edits. That is right for one user in one tab. For a store fed by a socket or a sync engine, use `withStoreRebase`.
+
+```ts
+export const syncedProfile = withFeatures(profile, withStoreRebase(profileBinding));
+```
+
+`profileBinding` is the same object of `get`, `set` and `subscribe`. A change in the store becomes the form's baseline. Edited fields stay as they are, and the others take the new values.
+
+Pass a resolver as the second argument to decide differently. It works as in [`rebase`](./rebase).
+
+## Connect one field
+
+`bindField` syncs one field of a mounted form and leaves the others alone. It returns the function that stops it.
+
+<Only framework="react">
+
+```tsx framework=react title="theme-editor.tsx"
+import { bindField, define, field, type FieldStore, pipe, useForm, withFields } from "@lunarhue/forms-react";
+import { useEffect } from "react";
+
+const defineForm = pipe(define, withFields);
+
+const theme = defineForm({
+  fields: { name: field(""), color: field("#3366ff") },
+});
+
+export function ThemeEditor({ colorStore }: { readonly colorStore: FieldStore<string> }) {
+  const form = useForm(theme);
+
+  useEffect(() => bindField(form.field("color"), colorStore), [form, colorStore]);
+
+  return (
+    <form>
+      <form.Field name="color">
+        {(color) => (
+          <input
+            type="color"
+            aria-label="Color"
+            value={color.value}
+            onChange={(event) => color.setValue(event.currentTarget.value)}
+          />
+        )}
+      </form.Field>
+    </form>
+  );
+}
+```
+
+</Only>
+
+<Only framework="solid">
+
+Call `bindField(form.field("color"), colorStore)` once the component is mounted, and call the function it returns in the cleanup. `colorStore` has `get`, `set` and `subscribe` for the one value. See [the complete field binding](../best-practices/live-data-and-external-stores#connect-one-field).
+
+</Only>
+
+The field starts with the store's value. Pass `{ initial: "form" }` as the third argument to send the field's value to the store first.
+
+## Things to watch for
+
+- Don't call `set` on the store in your own field handlers. The form already does.
+- Next to `withPersist`, a restored draft wins over the store's first values.
+- For data that comes from a request and not a store, call [`rebase`](./rebase) when it arrives.

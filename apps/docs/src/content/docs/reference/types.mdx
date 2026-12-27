@@ -1,0 +1,139 @@
+---
+title: Types
+description: The exported types, the ones worth writing first.
+section: reference
+order: 11
+---
+
+Most forms need no type annotations. You write one when a component takes a form or a field as a prop, or when a helper works on more than one form.
+
+## For component props
+
+| Type | Use it for |
+| --- | --- |
+| `FormOf<typeof definition>` | A mounted form of a known definition. |
+| `AnyMountedForm` | A form whose fields you don't read. Narrow it, as in `Pick<AnyMountedForm, "status">`. |
+| `TextFieldView`, `CheckboxFieldView` | The `field` of a component that `textProps` or `checkboxProps` binds. |
+| `FieldView<Handle>` | The `field` of any other component, as in `FieldView<StateHandle<number>>`. |
+| `StateHandle<T>` | The handle of a field in the form or in a group. |
+| `TimedHandle<T>` | The same with `handleBlur` and `pending`, after `withTimedValidation`. |
+| `RowFieldHandle<T>` | The handle of a field in a row. |
+| `EachRows<typeof members>` | The rows of an `each` declaration. |
+| `Row` | The identity of one row. |
+
+```ts
+type RoleView = FieldView<StateHandle<"admin" | "viewer">>;
+
+const members = each({ id: field(""), name: field("") }, { keyOf: ({ id }) => id });
+
+interface MemberProps {
+  readonly rows: EachRows<typeof members>;
+  readonly row: Row;
+}
+```
+
+## Values of a definition
+
+| Type | What it is |
+| --- | --- |
+| `InputOf`, `OutputOf`, `PropsOf`, `ResultOf` | The types of a [definition](./definitions#types-from-a-definition). |
+| `FieldsetInput<typeof fields>`, `FieldsetOutput<typeof fields>` | The same for field declarations, before you have a definition. |
+| `SubmitContext`, `IntentContext`, `SubmissionContext`, `RowSubmissionContext` | The second argument of `onSubmit`, by [submission step](./submission). |
+
+## State and results
+
+| Type | What it is |
+| --- | --- |
+| `FormStateSnapshot<Values>` | What `form.get()` returns. |
+| `FieldState<T>`, `RowFieldState<T>` | What a handle's `get()` returns. |
+| `RowList<T>` | What `rows.get()` returns. |
+| `SubmitStatus<Result, Intent>` | The form's submission status. |
+| `Settlement<Intent, Result>` | What `submit` resolves to. |
+| `FieldsetResult<Output>` | What `form.validate` returns, with `FieldsetIssue`, `FieldsetFailure` and `FieldsetPath` inside. |
+| `FieldPending` | A timed handle's `pending`. |
+| `Readable<T>` | Anything with `get` and `subscribe`. |
+| `History`, `HistoryStatus` | `form.history` and its status. |
+| `Autosave`, `AutosaveStatus` | `form.autosave` and its status. |
+
+## Errors
+
+| Type | What it is |
+| --- | --- |
+| `FormError` | `{ message: string }` |
+| `FieldsetError` | A `FormError` with an optional `path`. |
+| `ValidatorResult<E>` | What a check returns. |
+| `Many<T>` | One value or a list. |
+| `RowError<Row>`, `RowPath<Row>` | What `validateRows` returns, and its path. |
+| `SubmittedErrors<Values>`, `ErrorPlacement` | What `reject` takes and returns. |
+| `SubmittedRowErrors<Values>`, `RowErrorPlacement`, `UnappliedRowErrors`, `RowErrorPath` | The same after `withRowErrors`. |
+
+## Options and callbacks
+
+| Type | What it is |
+| --- | --- |
+| `Field`, `FieldCheck`, `EachOptions`, `Mask` | A declared field, a check, the options of `each` and what `mask` takes. |
+| `AsyncFieldCheck`, `AsyncCheckContext` | A check for `validateAsync`, and its second argument. |
+| `FieldsetTimingOptions`, `ValidateTiming` | The options of `fieldTiming`, and its `on`. |
+| `SchemaOptions`, `DefaultOf` | The options of `withSchema`, and its `defaultOf`. |
+| `PersistOptions`, `StorageLike` | The options of `withPersist`, and its storage. |
+| `AutosaveOptions` | The options of `withAutosave`. |
+| `StoreBinding<Values>`, `StorePatch<Values>` | The options of `withStore`, and one entry of its `patches`. |
+| `FieldStore<T>`, `BindFieldOptions`, `BindableField<T>` | The arguments of `bindField`. |
+| `FormRebase<Values>`, `FormRebaseResult`, `RebaseConflict`, `RebaseDecision` | `form.rebase`, what it returns, and what its resolver gets and returns. |
+| `ConfigOption` | The base of an option for `configOption`. |
+| `SubmissionEngine`, `SubmissionHooks`, `SubmissionSnapshot` | A submission engine, what it gets, and what one attempt submits. |
+| `SubmitTarget`, `WebSubmitEvent`, `WebSubmitHandler` | What `handleSubmit` takes, and the handler it returns. |
+| `WebSubmit`, `WebSubmitOptions`, `WebSubmitProps` | What `webSubmit` returns and takes. |
+| `FormResetOptions`, `ResetOptions`, `ResetValues` | What `reset` takes. |
+| `SetValue<T>`, `WriteOptions`, `MergeOptions`, `ReplaceOptions`, `Patch` | A handle's `setValue`, its options and an object's patch. |
+| `FormUI` | What `withUI` takes. |
+| `ControlPropsOptions`, `TextFieldProps`, `CheckboxFieldProps` | What the props helpers take and return. |
+| `SubscribeProps`, `FieldIds` | The props of `Subscribe`, and the ids on a field view. |
+
+<Only framework="react">
+
+`TextHandle` and `TextRef` are what `useTextRef` takes and returns. `FieldSource` is the least a handle needs for `form.Field`. `FieldComponent` is the type of `form.Field`, and `MountedForm` is what `useForm` adds to a form.
+
+</Only>
+
+<Only framework="solid">
+
+`SelectionSource` is what `createSelection` reads. `ViewableHandle` is the least a handle needs for `form.Field`. `FieldComponent` is the type of `form.Field`, and `SolidHeadlessForm` is a mounted form without the members that steps add.
+
+</Only>
+
+## For generic helpers
+
+A feature or define helper of your own can be generic over definitions and forms.
+
+| Type | What it is |
+| --- | --- |
+| `HeadlessForm<Values, Result>` | A form without its adapter. This is what a feature's setup gets. |
+| `MountableDefinition` | Any definition that can be mounted. |
+| `FormFrom<Definition>` | The headless form of a definition. |
+| `CheckFeature<Name, Definition>` | Refuses a definition whose forms already have `Name`. |
+| `FeaturedDefinition<Definition, Added>` | A definition with a feature's API added. |
+| `Define` | The type of `define` and of what `withEngine` returns. |
+| `DefinedForm` | The definition that `define` returns. |
+| `FieldPath<Values>`, `Path`, `PathSegment`, `PathMaxDepth` | The dotted names in a value, a path as segments, one segment, and the depth limit of 8. |
+| `StandardSchemaV1` | The Standard Schema interface. |
+| `DeepReadonly`, `LeafValue`, `ShapeOf`, `KeysOf`, `ChildValue`, `ItemOf`, `Widened` | Describe a form's values. |
+| `PlatformAbortSignal`, `AbortSignalLike`, `PlatformBlob` | Your environment's `AbortSignal` and `Blob`, with a fallback for the signal. |
+
+```ts
+const withValues = <D extends MountableDefinition>(definition: D & CheckFeature<"values", D>) =>
+  withFeature<D, "values", () => InputOf<D>>(definition, "values", (form) => () => form.get().values);
+```
+
+## Types you don't write
+
+If your package emits declarations, `tsc` writes these into them. They are exported so that it can. You'll see them in hovers, and you can ignore the names.
+
+- Definitions: `DefinitionInstance`, `DefinitionTypes`, `ResolveArgs`, `ResolvedDefinition`, `ExtendedDefine`, `ExtendedDefinition`, `OptionStep`, `FieldsDefine`, `FieldsDefinition`, `FieldsOption`, `RowsDefine`, `RowsDefinition`, `ValidatedDefine`, `ValidatedDefinition`, `ValidatedKind`, `TimedDefine`, `TimedDefinition`.
+- Fields and handles: `DefaultField`, `DefaultFactory`, `SchemaField`, `DefaultSchemaField`, `EachField`, `FieldGroup`, `FieldGroupBrand`, `FieldsetDefaults`, `ConditionalField`, `DependentField`, `ReadingField`, `AsyncField`, `AsyncStep`, `MaskMembers`, `FieldHandles`, `FieldsetHandles`, `FieldsetMembers`, `NestedMembers`.
+- Rows: `KeyedRows`, `NestedRows`, `FieldsetRows`, `AppendRow`, `FormRows`, `RowsMember`, `RowFieldsetHandles`, `RowNestedMembers`.
+- Timing: `FieldTimingSource`, `TimedHandles`, `TimedMembers`, `WholeTimedMembers`, `NestedBlur`, `BlurOf`, `ScopedOutput`.
+- Schemas: `SchemaDefine`, `SchemaFields`, `SchemaFieldset`, `SchemaFormDefinition`, `SchemaFormMembers`, `FormFields`, `FormOutput`.
+- Submission: `SubmissionStep`, `SubmissionDefine`, `SubmissionDefinition`, `SubmissionFieldsDefine`, `SubmissionRowsDefine`, `SubmissionSchemaDefine`, `SubmissionValidatedDefine`, `ValidatedSubmissionDefinition`, `ResolvedSubmission`, `SubmissionForm`, `SubmitCall`, `RejectKind`.
+- Features: `CustomFeatureStep`, `HistoryStep`, `PersistStep`, `AutosaveStep`, `BaselineStep`, `StoreStep`, `StoreRebaseStep`, `PerForm`, `FeatureError`, `RawThrownError`.
+- UI: `BoundUI`, `ExtendedUI`, `UIStep`, `WithUI`, `UIValuesFactory`, `UIFieldsFactory`, `UICheckedFactory`, `UISchemaFactory`, `UISubmissionFactory`, `UISubmissionFieldsFactory`, `UISubmissionRowsFactory`, `UISubmissionCheckedFactory`, `UISubmissionSchemaFactory`.

@@ -6,11 +6,8 @@ export const SECTION_IDS = [
   "start",
   "basics",
   "composition",
-  "plugins",
-  "plugin-composition",
-  "writing-plugins",
   "best-practices",
-  "compared",
+  "recipes",
   "integrations",
   "reference",
 ] as const;
@@ -19,13 +16,10 @@ export type Section = (typeof SECTION_IDS)[number];
 
 export const SECTION_LABELS: Record<Section, string> = {
   start: "Start",
-  basics: "Basics",
+  basics: "Guides",
   composition: "Composition",
-  plugins: "Plugins",
-  "plugin-composition": "Plugins with composition",
-  "writing-plugins": "Writing plugins",
   "best-practices": "Best practices",
-  compared: "Compared with TanStack Form",
+  recipes: "Recipes",
   integrations: "Integrations",
   reference: "Reference",
 };

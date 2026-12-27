@@ -1,0 +1,233 @@
+---
+title: Rows
+description: Add, remove, move and validate rows in a list, including lists inside rows.
+section: composition
+order: 3
+---
+
+Use `each` for a list the user can edit, such as team members or invoice lines. Every row has a stable identity, so its text, errors and focus stay with it when it moves.
+
+A list that one control replaces as a whole, such as a set of tags, doesn't need rows. Use `field<string[]>([])`.
+
+## Declare the list
+
+Pass `each` the fields of one row, and add `withRows` right after `withFields`:
+
+```ts title="team.ts"
+const required = validate((value: string) => (value.trim() ? undefined : { message: "Enter a name" }));
+
+const members = each(
+  { id: field(""), name: field("", required), email: field("") },
+  { keyOf: (member) => member.id },
+);
+
+const defineForm = pipe(define, withFields, withRows, withTimedValidation(fieldTiming()));
+
+export const team = defineForm({
+  fields: { members },
+  defaultValues: { members: [{ id: "ada", name: "Ada", email: "ada@example.com" }] },
+  onSubmit: (values) => saveTeam(values.members),
+});
+```
+
+`keyOf` returns something unique that the user can't edit, such as a record ID. The form uses it to match rows when the whole array is replaced, by a server refresh for example. Without `keyOf` you can still add, move and remove rows.
+
+## Render the rows
+
+<Only framework="react">
+
+`form.rows("members")` has the commands, and `useRows` reads the current rows. The component renders again when a row is added, removed or moved, not when someone types in one. Use `row.id` as the key.
+
+</Only>
+
+<Only framework="solid">
+
+`form.rows("members")` has the commands, and `createRows` returns an accessor of the current rows for `<For>`. It updates when a row is added, removed or moved, not when someone types in one.
+
+</Only>
+
+```tsx title="team-form.tsx" framework=react
+import { handleSubmit, textProps, useForm, useRows } from "@lunarhue/forms-react";
+import { team } from "./team";
+
+export function TeamForm() {
+  const form = useForm(team);
+  const members = form.rows("members");
+  const rows = useRows(members);
+  return (
+    <form onSubmit={handleSubmit(form)}>
+      <ol>
+        {rows.map((row, index) => (
+          <li key={row.id}>
+            <form.Field field={members.field(row, "name")}>
+              {(name) => (
+                <>
+                  <label htmlFor={name.id}>Name</label>
+                  <input {...textProps(name)} />
+                  {name.errors.length > 0 && <p id={name.errorId}>{name.errors[0]?.message}</p>}
+                </>
+              )}
+            </form.Field>
+            <button type="button" onClick={() => members.move(row, index - 1)}>Move up</button>
+            <button type="button" onClick={() => members.remove(row)}>Remove</button>
+          </li>
+        ))}
+      </ol>
+      <button type="button" onClick={() => members.append({ id: crypto.randomUUID() })}>Add member</button>
+      <button type="submit">Save</button>
+    </form>
+  );
+}
+```
+
+```tsx title="team-form.tsx" framework=solid
+import { createForm, createRows, handleSubmit, textProps } from "@lunarhue/forms-solid";
+import { For, Show } from "solid-js";
+import { team } from "./team";
+
+export function TeamForm() {
+  const form = createForm(team);
+  const members = form.rows("members");
+  const rows = createRows(members);
+  return (
+    <form onSubmit={handleSubmit(form)}>
+      <ol>
+        <For each={rows()}>
+          {(row, index) => (
+            <li>
+              <form.Field field={members.field(row, "name")}>
+                {(name) => (
+                  <>
+                    <label for={name.id}>Name</label>
+                    <input {...textProps(name)} />
+                    <Show when={name.errors.length > 0}>
+                      <p id={name.errorId}>{name.errors[0]?.message}</p>
+                    </Show>
+                  </>
+                )}
+              </form.Field>
+              <button type="button" onClick={() => members.move(row, index() - 1)}>Move up</button>
+              <button type="button" onClick={() => members.remove(row)}>Remove</button>
+            </li>
+          )}
+        </For>
+      </ol>
+      <button type="button" onClick={() => members.append({ id: crypto.randomUUID() })}>Add member</button>
+      <button type="submit">Save</button>
+    </form>
+  );
+}
+```
+
+Removing a row also removes the button that had focus, so move focus somewhere useful in your handler. The add button works well.
+
+## Change the list
+
+| Command | What it does |
+| --- | --- |
+| `append(defaults?)` | Adds a row at the end. Fields you leave out get their own defaults. |
+| `insert(index, item)` | Adds a complete item at `index`. |
+| `move(row, index)` | Moves the row so that it ends up at `index`, clamped to the list. |
+| `set(row, item)` | Replaces the row's item. |
+| `remove(row)` | Removes the row. |
+
+With `keyOf`, each row needs its own key. A write that gives two rows the same one throws and changes nothing.
+
+## Validate the list
+
+Checks inside the row run for every row. Wrap `each` in `field` to check the list as a whole. `validate` puts its error on the list, and `validateRows` puts errors on rows or their fields:
+
+```ts
+const notEmpty = validate((rows: readonly unknown[]) => (rows.length > 0 ? undefined : { message: "Add at least one member" }));
+
+const uniqueEmails = validateRows<{ email: string }>((rows) =>
+  rows.flatMap(({ email }, index) =>
+    email && rows.findIndex((other) => other.email === email) < index
+      ? [{ message: "This email is already on the team", path: [index, "email"] }]
+      : [],
+  ),
+);
+
+const checkedMembers = field(members, notEmpty, uniqueEmails);
+```
+
+Use `checkedMembers` in `fields` in place of `members`. The list's own field also has the errors of its rows, with longer paths. With timed checks, as here, each error is typed with its `path`. To show only the list's error, look for a path of length 1:
+
+```tsx framework=react
+import { useSelector } from "@lunarhue/forms-react";
+
+const listError = useSelector(form.field("members"), ({ errors }) => errors.find(({ path }) => path?.length === 1)?.message);
+```
+
+```tsx framework=solid
+import { createSelection } from "@lunarhue/forms-solid";
+
+const listError = createSelection(form.field("members"), ({ errors }) => errors.find(({ path }) => path?.length === 1)?.message);
+```
+
+## Put server errors on rows
+
+Add `withRowErrors` after `withReject`. `reject` then takes dotted names, whose indexes are those of the submitted list:
+
+```ts
+const defineTeam = pipe(define, withFields, withRows, withTimedValidation(fieldTiming()), withReject, withRowErrors);
+
+export const invites = defineTeam({
+  fields: { members },
+  onSubmit: async (values, { reject }) => {
+    const taken = await findTakenEmail(values.members);
+    if (taken !== undefined) return reject({ [`members.${taken}.email` as const]: { message: "Already invited" } });
+  },
+});
+```
+
+If the user reorders rows during the request, `keyOf` lets the error find the right one. `reject` returns the errors it couldn't place under `unapplied`, for example because the row is gone.
+
+## Put a list inside a row
+
+A row can have an `each` field of its own. Pass the outer row to `rows` to get the inner list:
+
+```ts
+const line = { id: field(""), product: field("") };
+const order = { id: field(""), lines: each(line, { keyOf: ({ id }) => id }) };
+
+export const orders = defineForm({
+  fields: { orders: each(order, { keyOf: ({ id }) => id }) },
+});
+```
+
+```tsx framework=react
+import type { FormOf, Row } from "@lunarhue/forms-react";
+
+function OrderLines({ form, order }: { form: FormOf<typeof orders>; order: Row }) {
+  const lines = form.rows("orders").rows(order, "lines");
+  const rows = useRows(lines);
+  return rows.map((row) => (
+    <form.Field key={row.id} field={lines.field(row, "product")}>
+      {(product) => <input {...textProps(product)} aria-label="Product" />}
+    </form.Field>
+  ));
+}
+```
+
+```tsx framework=solid
+import type { FormOf, Row } from "@lunarhue/forms-solid";
+
+function OrderLines(props: { form: FormOf<typeof orders>; order: Row }) {
+  // `For` never gives this component another row.
+  const { form, order } = props;
+  const lines = form.rows("orders").rows(order, "lines");
+  const rows = createRows(lines);
+  return (
+    <For each={rows()}>
+      {(row) => (
+        <form.Field field={lines.field(row, "product")}>
+          {(product) => <input {...textProps(product)} aria-label="Product" />}
+        </form.Field>
+      )}
+    </For>
+  );
+}
+```
+
+The inner rows stay with their outer row when it moves.

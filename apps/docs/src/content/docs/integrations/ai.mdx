@@ -1,0 +1,64 @@
+---
+title: Using Forms with AI assistants
+description: Give an assistant the API for your installed version, the right framework examples and a way to check its changes.
+section: integrations
+order: 10
+---
+
+## Start with the installed package
+
+If your assistant can read the project, point it to the skill files shipped with your dependencies.
+They describe the API that came with the version you installed. A development error may already
+include the path to the relevant file.
+
+- Core and native readers use `node_modules/@lunarhue/forms-core/skills/forms-core/SKILL.md`.
+
+<Only framework="react">
+
+- React uses `node_modules/@lunarhue/forms-react/skills/forms-react/SKILL.md`.
+
+</Only>
+
+<Only framework="solid">
+
+- Solid uses `node_modules/@lunarhue/forms-solid/skills/forms-solid/SKILL.md`.
+
+</Only>
+
+In a monorepo, look where the app resolves its dependencies. If the package manager stores
+them outside the app, open the package directory and follow the same path from `skills/`.
+An assistant that cannot read local files can use the Markdown pages below.
+
+## Share the smallest useful reference
+
+Use **Copy page** to share a single guide. For a task that spans several pages,
+choose the file for your adapter.
+
+<Only framework="react">
+
+- [React documentation](/react/llms-full.txt) includes React guides and shared errors.
+
+</Only>
+
+<Only framework="solid">
+
+- [Solid documentation](/solid/llms-full.txt) includes Solid guides and shared errors.
+
+</Only>
+
+The [index](/llms.txt) links to each guide as Markdown. [agents.txt](/agents.txt) serves the same index.
+The [complete text](/llms-full.txt) includes both frameworks. Use it when comparing adapters.
+
+## Give the assistant a concrete task
+
+For example, paste this alongside the component you want to change.
+
+> Read the installed Forms skills for core and the adapter this file imports.
+> Add a username availability check. Show a required error immediately and debounce
+> the network check by 300 ms. Keep the existing submit handler. Show how you verified
+> that a late response for a previous username cannot replace the current result.
+
+Check the diff against the [validation guide](../basics/async-validation).
+Run the app's type check and test the behavior with two edits in quick succession.
+If the assistant suggests an unfamiliar import, verify it in the installed package's
+exports and type declarations before changing dependencies.

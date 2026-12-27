@@ -2,13 +2,6 @@ import { installCommand } from "../components/mdx/install/commands";
 
 import type { Framework } from "./frameworks";
 
-/** One file of a demo, as the page's code tabs show it. */
-export interface DemoSource {
-  /** The path inside the demo folder, like `contact.tsx`. */
-  readonly name: string;
-  readonly code: string;
-}
-
 export interface MarkdownPage {
   readonly title: string;
   readonly description: string;
@@ -18,17 +11,11 @@ export interface MarkdownPage {
   readonly framework?: Framework;
   /** The page's absolute URL. Relative links resolve against it. */
   readonly url: string;
-  /** The files of a `<Demo name>`, entry file first. */
-  readonly demo?: (name: string) => readonly DemoSource[];
-  /** A `<Compare app>` block as Markdown: its sizes table and both libraries' files. */
-  readonly compare?: (app: string) => string;
 }
 
 const FENCE = /^(\s*)(`{3,}|~{3,})(.*)$/;
 const ONLY_OPEN = /^<Only\s+framework="([\w-]+)"\s*>\s*$/;
 const ONLY_CLOSE = /^<\/Only>\s*$/;
-const DEMO = /^<Demo\s+name="([^"]+)"\s*\/>\s*$/;
-const COMPARE = /^<Compare\b(.*?)\/>\s*$/;
 const INSTALL = /^<Install\b(.*?)\/>\s*$/;
 const CALLOUT_OPEN = /^<Callout\b(.*?)>\s*$/;
 const CALLOUT_CLOSE = /^<\/Callout>\s*$/;
@@ -71,18 +58,16 @@ function fence(lang: string, code: string, title?: string): string {
  * The page as plain Markdown, for the `.md` routes and llms-full.txt.
  *
  * Works on the MDX source line by line, the way the docs write it:
- * `<Only>`, `<Demo>`, `<Install>` and `<Callout>` each sit on lines of their
+ * `<Only>`, `<Install>` and `<Callout>` each sit on lines of their
  * own. For `framework`:
  * - `<Only>` blocks and tagged fences for other frameworks are dropped.
- * - `<Demo name>` becomes its files, each in a fence titled with its name.
- * - `<Compare app>` becomes its sizes table and both libraries' files.
  * - `<Install>` becomes an npm command.
  * - `<Callout>` becomes a blockquote.
  * - Links become absolute, and links to docs pages point at their `.md`.
  * The MDX imports go. A `Source:` line with the page's URL follows the
  * description.
  */
-export function toMarkdown({ title, description, body, framework, url, demo, compare }: MarkdownPage): string {
+export function toMarkdown({ title, description, body, framework, url }: MarkdownPage): string {
   const base = new URL(url);
   const out: string[] = [];
   const shown: boolean[] = [];
@@ -128,22 +113,6 @@ export function toMarkdown({ title, description, body, framework, url, demo, com
     if (shown.includes(false)) continue;
 
     if (ESM.test(line)) continue;
-
-    const demoName = DEMO.exec(line)?.[1];
-    if (demoName !== undefined) {
-      const files = demo?.(demoName) ?? [];
-      if (files.length === 0) throw new Error(`${url}: <Demo name="${demoName}"> has no files for ${framework}`);
-      push(files.map((file) => fence(file.name.split(".").at(-1) ?? "", file.code, file.name)).join("\n\n"));
-      continue;
-    }
-
-    const compareTag = COMPARE.exec(line)?.[1];
-    if (compareTag !== undefined) {
-      const app = attribute(compareTag, "app");
-      if (app === undefined || compare === undefined) throw new Error(`${url}: <Compare> needs an app and a compare source`);
-      push(compare(app));
-      continue;
-    }
 
     const install = INSTALL.exec(line)?.[1];
     if (install !== undefined) {

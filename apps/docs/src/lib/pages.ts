@@ -1,6 +1,4 @@
 import { getDocs, getErrors, toNavPage } from "./content";
-import { compareMarkdownFor } from "./compare-sources";
-import { demoSources } from "./demo-sources";
 import { AVAILABLE_FRAMEWORKS, type Framework } from "./frameworks";
 import { lastCommitDate } from "./git";
 import { toMarkdown } from "./markdown";
@@ -14,7 +12,7 @@ export interface SitePage {
   readonly framework?: Framework;
   /** The entry id, or `errors`. */
   readonly slug: string;
-  /** The page's path, as in `/react/plugins/masks`. */
+  /** The page's path, as in `/react/composition/masks`. */
   readonly href: string;
   readonly title: string;
   readonly description: string;
@@ -56,8 +54,6 @@ export async function sitePages(): Promise<SitePage[]> {
                 body: entry.body ?? "",
                 framework,
                 url: deployUrl(item.href),
-                demo: (name) => demoSources(framework, name),
-                compare: compareMarkdownFor,
               }),
           },
         ];

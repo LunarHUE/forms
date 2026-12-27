@@ -1,0 +1,125 @@
+---
+title: Install
+description: Install Forms for React or Solid, and set up older framework versions.
+section: start
+order: 2
+---
+
+import Install from "@/components/mdx/Install.astro";
+
+<Callout type="warning" title="0.3 preview">
+
+These guides target 0.3. Until it is published, use the package links from the same
+preview build for all Forms dependencies. An unversioned install may still give you 0.2.
+
+</Callout>
+
+Install the package for your framework:
+
+<Install adapter />
+
+It includes the core, so import `define`, `pipe`, `field` and the validation steps from the same package as your components.
+
+## Native helpers and schema libraries
+
+The native form helpers and the Zod and Valibot integrations are separate entry points of `@lunarhue/forms-core`. Add it as a direct dependency when you import one of them, at the same version as your framework package.
+
+<Install packages="@lunarhue/forms-core" />
+
+| Import | Use it for | Also install |
+| --- | --- | --- |
+| `@lunarhue/forms-core/native` | [Native forms](basics/native) | Nothing |
+| `@lunarhue/forms-core/zod` | [Zod schemas](basics/schema-validation) | Zod 4 |
+| `@lunarhue/forms-core/valibot` | [Valibot schemas](basics/schema-validation#use-valibot) | Valibot 1 |
+
+A page that only uses the native helpers needs `@lunarhue/forms-core` and nothing else.
+
+## Supported versions
+
+<Only framework="react">
+
+`@lunarhue/forms-react` works with React 16.8 and later. React 18 and 19 need no setup.
+
+### React 16.8 and 17
+
+Have your bundler resolve packages with the `@lunarhue/react-legacy` condition. It selects a build that doesn't need the hooks React 18 added. Without it, a development build throws `react:legacy` when the package loads.
+
+In Vite:
+
+```ts title="vite.config.ts"
+import { defaultClientConditions, defaultServerConditions, defineConfig } from "vite";
+
+export default defineConfig({
+  resolve: { conditions: ["@lunarhue/react-legacy", ...defaultClientConditions] },
+  ssr: {
+    resolve: {
+      conditions: ["@lunarhue/react-legacy", ...defaultServerConditions],
+      externalConditions: ["@lunarhue/react-legacy"],
+    },
+  },
+});
+```
+
+In webpack or Rspack:
+
+```js title="webpack.config.js"
+module.exports = {
+  resolve: { conditionNames: ["@lunarhue/react-legacy", "..."] },
+};
+```
+
+In Next.js with webpack:
+
+```js title="next.config.js"
+module.exports = {
+  webpack(config) {
+    config.resolve.conditionNames = ["@lunarhue/react-legacy", ...(config.resolve.conditionNames ?? ["..."])];
+    return config;
+  },
+};
+```
+
+Next.js with Turbopack has no setting for conditions, so alias the import instead:
+
+```js title="next.config.js"
+module.exports = {
+  turbopack: {
+    resolveAlias: { "#lunarhue/react": "@lunarhue/forms-react/legacy" },
+  },
+};
+```
+
+In esbuild, setting `conditions` drops the default `module` condition, so list it again:
+
+```js title="build.js"
+require("esbuild").build({
+  entryPoints: ["src/index.tsx"],
+  bundle: true,
+  outdir: "dist",
+  conditions: ["@lunarhue/react-legacy", "module"],
+});
+```
+
+If Node loads the package itself, as an unbundled server does, start it with `NODE_OPTIONS=--conditions=@lunarhue/react-legacy`.
+
+React 16.8 and 17 have no `useId`, so field ids are empty in server HTML and in the first render. Pass your own id when the server's HTML must connect a label to its input, as in `textProps(field, { id: "email" })`.
+
+</Only>
+
+<Only framework="solid">
+
+`@lunarhue/forms-solid` works with Solid 2 and `@solidjs/web`.
+
+### Solid 1
+
+On Solid 1.8 or later, import from `@lunarhue/forms-solid/v1`. It has the same functions and types, so moving to Solid 2 changes this import and not your form code.
+
+```ts
+import { createForm, define, field, pipe, withFields } from "@lunarhue/forms-solid/v1";
+```
+
+The `v1` entry doesn't need `@solidjs/web`. The examples in these docs use the Solid 2 entry.
+
+</Only>
+
+Now build [your first form](basics/first-form).

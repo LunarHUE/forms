@@ -1,0 +1,207 @@
+---
+title: API
+description: Every public export, its entry point and the page that covers it.
+section: reference
+order: 1
+---
+
+Import from the adapter you installed. It re-exports all of `@lunarhue/forms-core`, so the define steps, the validators and the hooks come from one place.
+
+## Entry points
+
+<Only framework="react">
+
+| Entry | What it has |
+| --- | --- |
+| `@lunarhue/forms-react` | `useForm`, the hooks and props helpers, and everything from core. |
+| `@lunarhue/forms-react/legacy` | The fallback for React 16.8 and 17. Your bundler points `#lunarhue/react` at it. Don't import it yourself. |
+| `@lunarhue/forms-core/zod` | `withZod` |
+| `@lunarhue/forms-core/valibot` | `withValibot` |
+| `@lunarhue/forms-core/native` | Readers for `FormData` and `URLSearchParams`. |
+
+</Only>
+
+<Only framework="solid">
+
+| Entry | What it has |
+| --- | --- |
+| `@lunarhue/forms-solid` | `createForm`, the accessors and props helpers for Solid 2, and everything from core. |
+| `@lunarhue/forms-solid/v1` | The same exports for Solid 1.8 and later. |
+| `@lunarhue/forms-core/zod` | `withZod` |
+| `@lunarhue/forms-core/valibot` | `withValibot` |
+| `@lunarhue/forms-core/native` | Readers for `FormData` and `URLSearchParams`. |
+
+</Only>
+
+Add `@lunarhue/forms-core` to your own dependencies before you import one of its subpaths. Strict package managers don't expose a dependency of a dependency. `@lunarhue/forms-core/adapter` is for the framework adapters. It can change in any release, so apps shouldn't import it.
+
+## How the pieces fit
+
+Every form goes through the same three stages. `pipe` builds a define function from the steps you need. That function turns a config into a definition. Your component mounts the definition.
+
+```tsx framework=react
+import { define, field, handleSubmit, pipe, textProps, useForm, validate, withFields, withValidation } from "@lunarhue/forms-react";
+
+const required = validate((value: string) => (value ? undefined : { message: "Required" }));
+
+const defineForm = pipe(define, withFields, withValidation);
+
+const contact = defineForm({
+  fields: { name: field("", required) },
+  onSubmit: (values) => console.log(values.name),
+});
+
+export function Contact() {
+  const form = useForm(contact);
+  return (
+    <form onSubmit={handleSubmit(form)}>
+      <form.Field name="name">{(name) => <input {...textProps(name)} aria-label="Name" />}</form.Field>
+      <button type="submit">Send</button>
+    </form>
+  );
+}
+```
+
+```tsx framework=solid
+import { createForm, define, field, handleSubmit, pipe, textProps, validate, withFields, withValidation } from "@lunarhue/forms-solid";
+
+const required = validate((value: string) => (value ? undefined : { message: "Required" }));
+
+const defineForm = pipe(define, withFields, withValidation);
+
+const contact = defineForm({
+  fields: { name: field("", required) },
+  onSubmit: (values) => console.log(values.name),
+});
+
+export function Contact() {
+  const form = createForm(contact);
+  return (
+    <form onSubmit={handleSubmit(form)}>
+      <form.Field name="name">{(name) => <input {...textProps(name)} aria-label="Name" />}</form.Field>
+      <button type="submit">Send</button>
+    </form>
+  );
+}
+```
+
+The signatures in this section leave out most type parameters. Hover a symbol in your editor for the full types.
+
+## Definitions
+
+[Definitions](./definitions) covers the config, instance props and step order.
+
+| Export | What it does |
+| --- | --- |
+| `pipe(value, ...steps)` | Applies up to ten steps from left to right. |
+| `define` | The function every form starts from. |
+| `withEngine(engine)` | Takes the place of `define` when you bring a submission engine. |
+| `configOption<Option>(name)` | A step that adds a config option of your own. |
+
+## Fields
+
+[Fields and rows](./fields) covers declarations and the handles of rows.
+
+| Export | What it does |
+| --- | --- |
+| `withFields` | Lets the config take `fields`. |
+| `field(default, ...steps)` | Declares one field. |
+| `fieldset(fields)` | Groups fields into a nested object. |
+| `each(row, { keyOf }?)` | Declares an array of rows. |
+| `withRows` | Gives the form `rows`, which tracks each row through moves. |
+| `defaultFactory(make)` | Makes a new default for each form. |
+| `mask(format)` | Formats text as the user types. |
+
+## Validation
+
+[Validation](./validation) covers checks and when they run. [Schemas](./schemas) covers Standard Schema, Zod and Valibot.
+
+| Export | What it does |
+| --- | --- |
+| `withValidation` | Runs the checks on submit. |
+| `withTimedValidation(timing)`, `fieldTiming(options?)` | Also runs them on edits and blurs. |
+| `validate(check)` | Adds a synchronous check to a field. |
+| `validateWith(names, check)` | Adds a check that reads other fields. |
+| `validateAsync(check)`, `debounce(ms, step)` | Adds a check that can wait, and delays it while the user types. |
+| `validateRows(check)` | Checks a whole array and puts errors on single rows. |
+| `validateWhen(names, test)` | Runs a field's checks only while `test` is true. |
+| `submitWhen(names, test)` | Submits a field only while `test` is true. |
+| `schemaField(schema, default?)` | Declares a field from a Standard Schema. |
+| `withSchema(options?)`, `withZod(options?)`, `withValibot(options?)` | Takes schemas in `fields`, or one `schema` for the form. |
+
+## Submission
+
+[Submission](./submission) covers results, server errors and submit buttons.
+
+| Export | What it does |
+| --- | --- |
+| `withReject` | Gives `onSubmit` a `reject` for server errors. |
+| `withIntent<Args>()` | Gives `submit` typed arguments. |
+| `withSubmission<Args>()` | Does both. |
+| `withRowErrors` | Lets `reject` name fields inside rows and groups. |
+| `handleSubmit(form, args?)` | Makes the `onSubmit` of a `<form>` element. |
+| `webSubmit(form, options?)` | Gives each submit button its own arguments, without a framework. |
+| `createSubmissionEngine`, `latestWins(engine)` | Decide what a submit does while another is pending. |
+
+## Features
+
+[Features](./features) covers what you add to a finished definition.
+
+| Export | What it does |
+| --- | --- |
+| `withFeatures(definition, ...steps)` | Applies feature steps to a definition. |
+| `withHistory(limit?)` | Undo and redo. |
+| `withPersist(options)` | Saves drafts in storage. |
+| `withAutosave(options?)` | Submits after the user stops editing. |
+| `withBaselineOnSubmit()` | Marks the form clean after a successful submit. |
+| `withRebase()` | Merges newer server data without losing edits. |
+| `withStore(options)`, `withStoreRebase(options, resolve?)` | Sync with a store your app owns. |
+| `bindField(field, store, options?)` | Syncs one field. |
+| `withFeature(...)` | Adds an API of your own. |
+
+## Mounting and rendering
+
+[Form instance](./form) covers what the mounted form can do. [Components](./components) covers the exports that render it.
+
+<Only framework="react">
+
+| Export | What it does |
+| --- | --- |
+| `useForm(definition, props?)` | Makes the form and keeps it for the life of the component. |
+| `useFieldState(handle)` | Reads one field. |
+| `useFieldPending(handle)` | Tells whether an async check of a field is on its way. |
+| `useRows(rows)` | Reads the rows of an array. |
+| `useSubmitStatus(form)` | Reads the current or last submission. |
+| `useSelector(source, selector, equals?)`, `Subscribe` | Read a part of some state. |
+| `useWebSubmit(form, options?)` | Gives each submit button its own arguments. |
+| `useTextRef(handle)` | Keeps text typed before hydration. |
+| `textProps(field, options?)`, `checkboxProps(field, options?)` | Bind native controls. |
+| `FormProvider`, `useFormContext(definition?)` | Share a form with nested components. |
+| `withUI(ui?)`, `createFormUI(ui)`, `extendFormUI(base, extra)` | Put your own components on the form. |
+| `select(source, selector, equals?)` | Selects a part of some state outside a component. |
+| `fieldId`, `errorId`, `optionId` | Make ids for elements. |
+
+</Only>
+
+<Only framework="solid">
+
+| Export | What it does |
+| --- | --- |
+| `createForm(definition, props?)` | Makes the form and disposes it with its owner. |
+| `createFieldState(handle)` | Reads one field. |
+| `createFieldPending(handle)` | Tells whether an async check of a field is on its way. |
+| `createRows(rows)` | Reads the rows of an array. |
+| `createSelection(source, selector, equals?)`, `Subscribe` | Read a part of some state. |
+| `createWebSubmit(form, options?)` | Gives each submit button its own arguments. |
+| `createTextRef(handle)` | Keeps text typed before hydration. |
+| `textProps(field, options?)`, `checkboxProps(field, options?)` | Bind native controls. |
+| `FormProvider`, `useFormContext(definition?)` | Share a form with nested components. |
+| `withUI(ui?)`, `createFormUI(ui)`, `extendFormUI(base, extra)` | Put your own components on the form. |
+| `select(source, selector, equals?)` | Selects a part of some state outside a component. |
+| `fieldId`, `errorId`, `optionId` | Make ids for elements. |
+
+</Only>
+
+## Native forms and types
+
+[Native forms](./native) covers `parseForm`, `handleFormData` and the readers. [Types](./types) lists every exported type.
