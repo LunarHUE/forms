@@ -66,7 +66,10 @@ describe("withStore", () => {
     form.field("name").setValue("Lin");
     expect(store.read()).toEqual({ name: "Lin", city: "London" });
     expect(store.set).toHaveBeenCalledTimes(1);
-    expect(store.set.mock.lastCall?.[1 as never]).toEqual([{ member: "values", key: "name", before: "Ada", after: "Lin" }]);
+    expect(store.set.mock.lastCall).toEqual([
+      { name: "Lin", city: "London" },
+      [{ member: "values", key: "name", before: "Ada", after: "Lin" }],
+    ]);
     expect(heard).toHaveBeenCalledTimes(1);
 
     store.change(grace);
