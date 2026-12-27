@@ -19,5 +19,17 @@ if (typeof process !== "undefined" && process.env.NODE_ENV !== "production" && !
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion
 export const useSyncExternalStore = hooks.useSyncExternalStore as UseSyncExternalStore;
 
+const noStore = () => () => {};
+const nothing = () => {};
+
+/**
+ * Runs `note` while the component first renders over the server's HTML, and
+ * not when it mounts on the client. React asks for the server snapshot only
+ * then, and has no other way to tell. It may run more than once, and on the server too.
+ */
+export const useBeforeHydration = (note: () => void): void => {
+  useSyncExternalStore(noStore, nothing, note);
+};
+
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion
 export const useId = hooks.useId as () => string;

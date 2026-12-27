@@ -1,4 +1,5 @@
-import { useCallback, useState } from "react";
+import { useBeforeHydration } from "#lunarhue/react";
+import { useCallback } from "react";
 
 /** What a text control needs of a field handle whose value is a string, or missing. */
 interface TextHandle {
@@ -46,7 +47,7 @@ function noteTextareas(): void {
  * reload counts as typed.
  */
 export function useTextRef(handle: TextHandle): (element: HTMLInputElement | HTMLTextAreaElement | null) => void {
-  useState(noteTextareas);
+  useBeforeHydration(noteTextareas);
   return useCallback(
     (element) => {
       if (element === null) return;

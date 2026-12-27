@@ -273,3 +273,27 @@ describe("a textarea", () => {
     expect([area().value, mounted().get().values]).toEqual(["Grace", { ...start, name: "Grace" }]);
   });
 });
+
+/** How often the page looked for its textareas while `work` ran. */
+async function scans(work: () => unknown) {
+  const query = vi.spyOn(document, "querySelectorAll");
+  try {
+    await work();
+    return query.mock.calls.filter(([selector]) => selector === "textarea").length;
+  } finally {
+    query.mockRestore();
+  }
+}
+
+describe("the search for textareas", () => {
+  it("doesn't run for fields that mount on the client", async () => {
+    expect(await scans(() => render(<AreaPage />))).toBe(0);
+    expect(await scans(() => render(<Page />))).toBe(0);
+  });
+
+  it("runs while the server's page hydrates, and not for a field that mounts after", async () => {
+    const hydrate = serve(<AreaPage />);
+    expect(await scans(hydrate)).toBeGreaterThan(0);
+    expect(await scans(() => render(<Area label="other" handle={mounted().field("email")} />))).toBe(0);
+  });
+});
