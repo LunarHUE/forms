@@ -4,7 +4,7 @@ import { featurePlan } from "../../features/plan.js";
 import { createSubmissionEngine } from "../../submission/engine.js";
 import { defineForm } from "../definition.js";
 import { configOption, type ConfigOption } from "../extension.js";
-import { mount } from "../mount.js";
+import { mount } from "../../fixtures/mount-plan.js";
 import { pipe } from "../pipe.js";
 
 interface Summary extends ConfigOption {

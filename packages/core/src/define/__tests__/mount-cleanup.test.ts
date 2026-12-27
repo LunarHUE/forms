@@ -4,7 +4,7 @@ import { featurePlan, type FeaturePlan, type OnCleanup } from "../../features/pl
 import { createTransactionState, type TransactionState } from "../../internal/transaction.js";
 import { createSubmissionEngine, type SubmissionEngine } from "../../submission/engine.js";
 import { defineForm } from "../definition.js";
-import { mount } from "../mount.js";
+import { mount } from "../../fixtures/mount-plan.js";
 import { pipe } from "../pipe.js";
 
 interface Form {

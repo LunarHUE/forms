@@ -8,7 +8,7 @@ import { errorList } from "../internal/write.js";
 import type { DeepReadonly } from "../value.js";
 import type { EachField } from "./each.js";
 import type { Fieldset, FieldsetInput } from "./fieldset.js";
-import { createRowTracker, indexOfRow, type Row, type RowList } from "./rows.js";
+import { createRowTracker, indexOfRow, type Row, type RowList, type RowTracker } from "./rows.js";
 
 /** What `RowFieldHandle` reads. It keeps its identity until its contents change. */
 export interface RowFieldState<T> {
@@ -131,7 +131,7 @@ export interface FormAround extends Pick<TransactionState<Snapshot>, "get" | "ru
 export interface TrackedRows extends KeyedRows<Item> {
   readonly rows: (this: void, row: Row, key: string) => TrackedRows | undefined;
   /** As in `ItemRows`, for the array. */
-  readonly "~track": (this: void, items: readonly Item[], undo?: Rollback) => void;
+  readonly "~tracker": RowTracker<Item>;
 }
 
 /** The rows of each array in one item, which is a form's values or a row's. */
@@ -244,7 +244,7 @@ export function createItemRows(
     track(item, undo) {
       // An `each` field's value is an array.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      for (const [key, rows] of made) rows["~track"](item[key] as readonly Item[], undo);
+      for (const [key, rows] of made) rows["~tracker"].track(item[key] as readonly Item[], undo);
     },
   };
 }
@@ -357,7 +357,7 @@ function createKeyedRows(
   return {
     get,
     "~initial": first,
-    "~track": tracker.track,
+    "~tracker": tracker,
     subscribe: array.subscribe,
     field: (row, name) => partsOf(row).field(name),
     rows: (row, name) => partsOf(row).rows(name),

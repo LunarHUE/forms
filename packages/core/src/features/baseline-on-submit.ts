@@ -13,15 +13,10 @@ export interface BaselineForm<S extends AnySnapshot> {
 
 /**
  * Makes the values a successful submission sent the form's baseline, so a form
- * that stays on screen after saving is clean again. It takes the form and the
- * `update` that the `features` option gets:
+ * that stays on screen after saving is clean again.
  *
  * ```ts
- * const { form } = mountForm({
- *   definition,
- *   engine,
- *   features: (plan, form, update) => pipe(plan, baselineOnSubmit(form, update)),
- * });
+ * const enhanced = withBaselineOnSubmit()(definition);
  * ```
  *
  * Only a submission that ends `succeeded` moves the baseline, whether it was

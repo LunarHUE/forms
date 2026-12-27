@@ -6,13 +6,11 @@ import { type History, history } from "../features/history.js";
 import { persist, type PersistOptions } from "../features/persist.js";
 import { type Rebase, rebase } from "../features/rebase.js";
 import type { RebaseConflict, RebaseDecision } from "../features/rebase-plan.js";
-import type { TrackedRows } from "../fields/keyed-rows.js";
-import { own } from "../internal/equality.js";
 import type { DeepReadonly } from "../value.js";
 import type { InputOf, PropsOf } from "./definition.js";
 import { pipe } from "./pipe.js";
 import { connected, journaled, type Plan } from "./plan-steps.js";
-import { type CheckFeature, type FeaturedDefinition, type FeatureForm, type InstallFeature, type MountableDefinition, type SetUpFeature, withFeature } from "./with-feature.js";
+import { type CheckFeature, type FeaturedDefinition, type InstallFeature, type MountableDefinition, type SetUpFeature, withFeature } from "./with-feature.js";
 
 /**
  * Returns a definition whose forms also have the features that `steps` add.
@@ -90,22 +88,7 @@ const boundTo =
     return { values: options.initial === "form" ? undefined : options.get(), install: (...args) => install(options, ...args) };
   };
 
-/** Adds `rebase`, which compares an array of rows as a whole. */
-const rebased = (...[plan, form, update]: Parameters<InstallFeature>) => {
-  // Every form made with `withRows` has them.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const { rows, ...plain } = form as FeatureForm & { readonly rows?: (key: string) => TrackedRows | undefined };
-  if (rows) {
-    // The rows know only arrays that were in the values. One that is only in the new baseline tells which fields are dirty.
-    form.beforeWrite(({ baseline }, current) => {
-      if (baseline === current.baseline) return;
-      // Only an `each` field has rows, and its value is an array.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      for (const key of Object.keys(baseline)) rows(key)?.["~track"](own(baseline, key) as Parameters<TrackedRows["~track"]>[0]);
-    });
-  }
-  return rebase(plain, update)(plan);
-};
+const rebased: InstallFeature = (plan, form, update) => rebase(form, update)(plan);
 
 /**
  * Keeps the values of each form in step with a store your app owns. `get`
@@ -211,7 +194,9 @@ export function withPersist<Props = unknown>(options: PerForm<string | PersistOp
  * form.rebase(fresh, ({ dirty }) => (dirty ? "keep" : "take"));
  * ```
  *
- * Objects are compared key by key, and an array is one place. Everything
+ * Objects are compared key by key. With `withRows`, top-level arrays whose rows
+ * still line up are compared by field using row IDs in conflict paths. A change
+ * to membership or order makes the array one conflict. Everything
  * changes in one commit, and nothing does when `resolve` throws. When the
  * baseline changes, `history` forgets its steps.
  */

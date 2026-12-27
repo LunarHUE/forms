@@ -263,18 +263,11 @@ const watchStatus = ({ status }: AutosaveForm, { started, settled }: AttemptWatc
   });
 
 /**
- * Saves the form `wait` milliseconds after the last edit. `save` submits it,
- * and `quietSaves` keeps that out of the form's submission status:
+ * Saves the form `wait` milliseconds after the last edit.
+ * Use `quietSaves` to keep automatic saves out of the form’s submission status.
  *
  * ```ts
- * const { form } = mountForm({
- *   definition, // Made with `withSubmission<{ auto: boolean }>()`.
- *   engine: quietSaves(createSubmissionEngine, ({ auto }: { auto: boolean }) => auto),
- *   features: (plan, form) =>
- *     pipe(plan, journal(), connection(), autosave(form, () => form.submit({ auto: true }))),
- * });
- * form.connection.connect();
- * await form.autosave.flush();
+ * const enhanced = withAutosave({ wait: 500, args: { auto: true } })(definition);
  * ```
  *
  * It watches every submission of the form, whoever starts it. `quietSaves` tells

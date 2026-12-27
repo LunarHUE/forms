@@ -1,19 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { define } from "../define/define.js";
-import { defineForm } from "../define/definition.js";
-import { fieldRows } from "../define/field-rows.js";
+import { withFeatures, withHistory, withRebase } from "../define/feature-steps.js";
 import { fieldTiming } from "../define/field-timing.js";
-import { withRowErrors } from "../define/output-submission.js";
 import { pipe } from "../define/pipe.js";
 import { withFields } from "../define/with-fields.js";
-import { mountFields, withOutput } from "../define/with-output.js";
+import { withRowErrors } from "../define/with-row-errors.js";
+import { withRows } from "../define/with-rows.js";
 import { withReject } from "../define/with-submission.js";
-import { withTimedValidation } from "../define/with-validation.js";
+import { withTimedValidation, withValidation } from "../define/with-validation.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
 import type { Row } from "../fields/rows.js";
 import { mountDefinition, withPlan } from "../fixtures/mount.js";
-import { createSubmissionEngine } from "../submission/engine.js";
 import { validateWith } from "../validation/dependencies.js";
 import { validateAsync } from "../validation/validate-async.js";
 import { feature } from "./feature.js";
@@ -54,21 +52,19 @@ const member = (id: number, email = `m${id}`): Member => ({ id, email });
 const [a, b, c, d] = [member(1), member(2), member(3), member(4)];
 const start = [a, b, c];
 
-/** Public rows are one conflict. Only `mountFields` with `fieldRows` merges them one by one. */
-const defineRows = pipe(defineForm, withFields, withOutput, withReject, withRowErrors);
+const defineRows = pipe(define, withFields, withRows, withValidation, withReject, withRowErrors);
 
 function team({ keyed = true, members = start }: { keyed?: boolean; members?: Member[] } = {}) {
   const row = { id: field(0), email: field("", validate(required)) };
-  const { form, dispose } = mountFields({
-    definition: defineRows({
+  const { form, dispose } = mountDefinition(withFeatures(
+    defineRows({
       fields: { title: field("", validate(required)), members: keyed ? each(row, { keyOf: ({ id }) => id }) : each(row) },
       defaultValues: { title: "Team", members },
       onSubmit: (_, { reject }) => { reject({ "members.0.email": { message: "Taken" }, "members.1.email": { message: "Taken" } }); },
     }),
-    engine: createSubmissionEngine,
-    rows: fieldRows(),
-    features: (plan, made, update) => pipe(plan, journal(), rebase(made, update)),
-  });
+    withHistory(),
+    withRebase(),
+  ));
   const rows = form.rows("members");
   const rowAt = (index: number): Row => {
     const found = rows.get().rows[index];
@@ -237,6 +233,15 @@ describe("arrays", () => {
     expect(ids()).toBe("k1 k2 k0");
   });
 
+  it.each([["with keys", true], ["without keys", false]])("merge row by row again once a move is undone, %s", (_, keyed) => {
+    const { form, rows, rowAt, server: copy } = team({ keyed });
+    rows.move(rowAt(0), 2);
+    form.history.undo();
+    rows.set(rowAt(0), member(1, "mine"));
+    form.rebase(copy(a, member(2, "theirs"), c), keepDirty);
+    expect(rows.get().items).toEqual([member(1, "mine"), member(2, "theirs"), c]);
+  });
+
   it("keep the rows of a taken array by key, and merge again after it", () => {
     const { form, rows, rowAt, ids, server: copy } = team();
     rows.remove(rowAt(0));
@@ -301,16 +306,14 @@ describe("errors in rows", () => {
 
 it("leaves a kept rejection to the next successful submit", async () => {
   let refuse = true;
-  const { form } = mountFields({
-    definition: defineRows({
+  const { form } = mountDefinition(withFeatures(
+    defineRows({
       fields: { members: each({ id: field(0), email: field("") }, { keyOf: ({ id }) => id }) },
       defaultValues: { members: start },
       onSubmit: (_, { reject }) => { if (refuse) reject({ "members.0.email": { message: "Taken" }, "members.1.email": { message: "Taken" } }); },
     }),
-    engine: createSubmissionEngine,
-    rows: fieldRows(),
-    features: (plan, made, update) => pipe(plan, rebase(made, update)),
-  });
+    withRebase(),
+  ));
   await form.submit();
   form.rebase({ members: [member(1, "new"), b, c] }, take);
   expect(form.get().errors.members).toHaveLength(1);
@@ -390,16 +393,13 @@ describe("timed checks", () => {
   });
 
   it("follow taken rows, and keep the errors of the others in place", () => {
-    const { form } = mountFields({
-      definition: defineRows({
+    const { form } = mountDefinition(withFeatures(
+      pipe(define, withFields, withRows, withTimedValidation(fieldTiming()))({
         fields: { members: each({ id: field(0), email: field("", validate(required)) }, { keyOf: ({ id }) => id }), title: field("") },
         defaultValues: { members: [member(1, ""), b, member(3, "")] },
       }),
-      engine: createSubmissionEngine,
-      rows: fieldRows(),
-      timing: fieldTiming(),
-      features: (plan, made, update) => pipe(plan, rebase(made, update)),
-    });
+      withRebase(),
+    ));
     const members = form.field("members");
     const paths = () => members.get().errors.map(({ path }) => path?.join("."));
     members.handleBlur();
@@ -506,11 +506,9 @@ describe("teardown", () => {
     const releases: { released: number; hooked: number } = { released: 0, hooked: 0 };
     const mount = (fails: boolean) => {
       const broken = feature({ name: "broken", setup: () => { if (fails) throw new Error("setup"); } });
-      return mountFields({
-        definition: defineRows({ fields: { members: each({ id: field(0) }, { keyOf: ({ id }) => id }) }, defaultValues: { members: [{ id: 1 }] } }),
-        engine: createSubmissionEngine,
-        rows: fieldRows(),
-        features: (plan, made, update) => {
+      return mountDefinition(withPlan(
+        defineRows({ fields: { members: each({ id: field(0) }, { keyOf: ({ id }) => id }) }, defaultValues: { members: [{ id: 1 }] } }),
+        (plan, made, update) => {
           const counted: typeof made = {
             ...made,
             beforeWrite(hook) {
@@ -524,7 +522,7 @@ describe("teardown", () => {
           };
           return pipe(plan, rebase(counted, update), broken());
         },
-      });
+      ));
     };
     expect(() => mount(true)).toThrow("setup");
     expect(releases).toEqual({ released: 1, hooked: 1 });

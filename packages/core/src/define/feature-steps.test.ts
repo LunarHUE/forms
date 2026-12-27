@@ -252,6 +252,28 @@ describe("withStore", () => {
 });
 
 describe("withStoreRebase", () => {
+  it("merges store changes into untouched cells of an edited row", () => {
+    const start = { members: [{ id: "a", name: "Ada", city: "London" }] };
+    const store = createStore(start);
+    const team = pipe(define, withFields, withRows)({
+      fields: { members: each({ id: field(""), name: field(""), city: field("") }, { keyOf: ({ id }) => id }) },
+      defaultValues: start,
+    });
+    const { form } = connect(withStoreRebase({ ...store.binding, set: () => {} })(team)["~mount"]());
+    const rows = form.rows("members");
+    const [row] = rows.get().rows;
+    if (!row) throw new Error("No member.");
+    const name = rows.field(row, "name");
+    const city = rows.field(row, "city");
+    name.setValue("Lin");
+    store.change({ members: [{ id: "a", name: "Ann", city: "Paris" }] });
+    expect(name.get()).toMatchObject({ value: "Lin", dirty: true });
+    expect(city.get()).toMatchObject({ value: "Paris", dirty: false });
+    form.reset();
+    expect(rows.get().rows[0]).toBe(row);
+    expect(name.get()).toMatchObject({ value: "Ann", dirty: false });
+  });
+
   it("keeps an unsaved edit and makes the rest of the store's change the baseline", () => {
     const store = createStore<Profile>(ada);
     // The edit stays in the form, as with a store that refuses it.
@@ -371,7 +393,7 @@ describe("withRebase", () => {
     if (!a || !b) throw new Error("No rows.");
     rows.field(a, "name").setValue("Ann");
     const fresh = { title: "Lab", members: [{ id: "a", name: "Ada" }, { id: "b", name: "Bob" }] };
-    expect(form.rebase(fresh, ({ dirty }) => (dirty ? "keep" : "take"))).toEqual({ taken: [["title"]], kept: [["members"]] });
+    expect(form.rebase(fresh, ({ dirty }) => (dirty ? "keep" : "take"))).toEqual({ taken: [["title"]], kept: [["members", a.id, "name"]] });
     expect(form.get().values).toMatchObject({ title: "Lab", members: [{ name: "Ann" }, { name: "Bob" }] });
     expect([rows.field(a, "name").get().dirty, rows.field(b, "name").get().dirty]).toEqual([true, false]);
     expect(form.history.status.get().canUndo).toBe(false);

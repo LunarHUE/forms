@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { define } from "../define/define.js";
 import { fieldTiming } from "../define/field-timing.js";
 import type { HeadlessForm } from "../define/headless.js";
-import { mount } from "../define/mount.js";
+import { mount } from "../fixtures/mount-plan.js";
 import { pipe } from "../define/pipe.js";
 import { withFields } from "../define/with-fields.js";
 import { withRows } from "../define/with-rows.js";
@@ -782,7 +782,7 @@ describe("runAs", () => {
     dispose();
   });
 
-  it("works through the handles and run of a form made by mountForm", () => {
+  it("works through the handles and run of a mounted form", () => {
     type Headless = HeadlessForm<{ name: string; age: number }, undefined>;
     const { form: made, dispose } = mountDefinition(define({ defaultValues: { name: "", age: 1 }, onSubmit: () => undefined }));
     const plan = pipe(
@@ -935,7 +935,7 @@ describe("as a feature", () => {
     expect(form.get().values).toEqual({ name: "Ada", age: 2 });
   });
 
-  it("reads a form made by mountForm, through its handles, run and reset", () => {
+  it("reads a mounted form, through its handles, run and reset", () => {
     type Headless = HeadlessForm<{ name: string; age: number }, undefined>;
     const { form: made, dispose } = mountDefinition(define({ defaultValues: { name: "", age: 1 }, onSubmit: () => undefined }));
     const plan = pipe(

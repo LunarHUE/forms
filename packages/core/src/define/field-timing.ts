@@ -4,7 +4,7 @@ import type { FormKey, FormState } from "../internal/form-state.js";
 import type { CheckSiblings, validateFieldset } from "../validation/fieldset.js";
 import { createFieldsetTiming, type FieldPending, type FieldsetTiming, type FieldsetTimingOptions } from "../validation/fieldset-timing.js";
 import { markChecked } from "../validation/timing.js";
-import type { MountedForm } from "./headless.js";
+import type { HeadlessForm } from "./headless.js";
 import type { FieldsetError } from "./with-output.js";
 
 /** The handle of a field in a form with timed checks. */
@@ -21,12 +21,7 @@ export interface TimedMembers<F extends Fieldset> extends Pick<FieldsetTiming<F>
   readonly field: <K extends FormKey<FieldsetInput<F>>>(key: K) => TimedHandle<FieldsetInput<F>[K]>;
 }
 
-type Mounted<F extends Fieldset, Result, Intent, Call extends readonly unknown[]> = MountedForm<FieldsetInput<F>, Result, FieldsetError, Intent, Call>;
-
-/** `M`, what `mountFields` returns for the other options, with a timed form. Its `dispose` drops the pending checks too. */
-export type Timed<F extends Fieldset, M extends { readonly form: object }> = Omit<M, "form"> & {
-  readonly form: Omit<M["form"], keyof TimedMembers<F>> & TimedMembers<F>;
-};
+type Form<F extends Fieldset, Result, Intent, Call extends readonly unknown[]> = HeadlessForm<FieldsetInput<F>, Result, FieldsetError, Intent, Call>;
 
 /**
  * Called when a submit starts to validate. What it returns is called once,
@@ -35,19 +30,20 @@ export type Timed<F extends Fieldset, M extends { readonly form: object }> = Omi
  */
 export type StartSubmit = () => () => readonly string[];
 
-/** Connects the checks of one form, for `mountFields`. */
+/** Connects the checks of one form, for `withTimedValidation`. */
 export interface FieldTimingConnection<F extends Fieldset> {
   readonly wrapState: (state: FormState<FieldsetInput<F>>) => FormState<FieldsetInput<F>>;
   /** Only for a form whose state went through `wrapState`. */
   readonly startSubmit: StartSubmit;
-  /** The timing's `cancel`, for an adapter that can stop a form and start it again. Only for a form whose state went through `wrapState`. */
-  readonly cancel: () => void;
   /**
-   * With true it also calls `cancel`. Until it is called with false, writes and blurs
-   * don't check and `validate` returns `cancelled`, as after `dispose`. First checks stay.
+   * With true it also aborts the pending checks and drops their results. Until it is called with false, writes and blurs
+   * don't check and `validate` returns `cancelled`. First checks stay.
    */
   readonly pause: (paused: boolean) => void;
-  readonly extend: <Result, Intent, Call extends readonly unknown[]>(mounted: Mounted<F, Result, Intent, Call>) => Timed<F, Mounted<F, Result, Intent, Call>>;
+  /** Returns the form with the members of its timing. Only for a form whose state went through `wrapState`. */
+  readonly extend: <Result, Intent, Call extends readonly unknown[]>(
+    form: Form<F, Result, Intent, Call>,
+  ) => Omit<Form<F, Result, Intent, Call>, keyof TimedMembers<F>> & TimedMembers<F>;
 }
 
 /**
@@ -110,8 +106,7 @@ export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource 
     type Values = FieldsetInput<F>;
     let state: FormState<Values>;
     let timing: FieldsetTiming<F>;
-    let disposed = false;
-    /** Also true while paused. */
+    /** True while paused. */
     let off = false;
 
     const validate = (keys: readonly (keyof F & string)[] = Object.keys(fields)) =>
@@ -120,7 +115,7 @@ export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource 
     return {
       wrapState(given) {
         state = given;
-        // `withOutput` put `CheckSiblings` on the fields of the definition.
+        // The validation steps put `CheckSiblings` on the fields of the definition.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         timing = createFieldsetTiming<F>(given, fields as F & CheckSiblings<F>, options, place, validateValues);
         return {
@@ -129,9 +124,8 @@ export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource 
           update: (change) => { (off ? given.update : timing.update)(change); },
         };
       },
-      cancel: () => { timing.cancel(); },
       pause(paused) {
-        off = disposed || paused;
+        off = paused;
         if (paused) timing.cancel();
       },
       startSubmit() {
@@ -151,7 +145,7 @@ export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource 
           return keys;
         };
       },
-      extend({ form, dispose }) {
+      extend(form) {
         const handles = new Map<string, object>();
         const field = <K extends FormKey<Values>>(key: K) => {
           let handle = handles.get(key);
@@ -164,21 +158,11 @@ export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource 
           return handle as TimedHandle<Values[K]>;
         };
         return {
-          form: {
-            ...form,
-            field,
-            // The overloads give the output of `keys`, which this passes on.
-            // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-            validate: validate as FieldsetTiming<F>["validate"],
-          },
-          dispose() {
-            try {
-              dispose();
-            } finally {
-              disposed = off = true;
-              timing.dispose();
-            }
-          },
+          ...form,
+          field,
+          // The overloads give the output of `keys`, which this passes on.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+          validate: validate as FieldsetTiming<F>["validate"],
         };
       },
     };

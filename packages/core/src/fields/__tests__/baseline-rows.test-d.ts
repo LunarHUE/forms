@@ -1,6 +1,6 @@
 import { expectTypeOf, it } from "vitest";
 import type { FormState } from "../../internal/form-state.js";
-import type { ArrayRows } from "../array-rows.js";
+import type { RowTracker } from "../rows.js";
 import { createBaselineRows, type BaselineRows, type RowSides } from "../baseline-rows.js";
 import type { RowList } from "../rows.js";
 
@@ -17,8 +17,8 @@ interface Team {
 }
 
 declare const form: FormState<Team>;
-declare const members: ArrayRows<Member>;
-declare const tags: ArrayRows<string>;
+declare const members: RowTracker<Member>;
+declare const tags: RowTracker<string>;
 declare const baseline: BaselineRows<Member>;
 
 it("takes an array and its own rows", () => {

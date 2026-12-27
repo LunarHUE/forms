@@ -1,7 +1,7 @@
-// Measures the unexported 0.3 internals: the form state alone, then a whole
-// form without a framework. Vite bundles the built ESM, minified, and the
-// table gives each bundle's brotli size. Each minified bundle is then run, so
-// a size never counts code that lost an operation. From the repo root:
+// Measures the unexported form state alone, then whole forms made from the
+// public entry without a framework. Vite bundles the built ESM, minified, and
+// the table gives each bundle's brotli size. Each minified bundle is then run,
+// so a size never counts code that lost an operation. From the repo root:
 //
 //   bun run build && bun scripts/size-headless.mjs
 //
@@ -17,24 +17,52 @@ const entry = join(import.meta.dirname, "headless-consumer.js");
 
 const stateModules = ["internal/equality.js", "internal/form-state.js", "internal/transaction.js"];
 
-const formModules = ["define/definition.js", "define/headless.js", "define/mount.js", "features/plan.js", ...stateModules, "internal/field-handle.js", "internal/memo.js", "internal/reset-hooks.js", "internal/save-hooks.js", "internal/write.js", "submission/engine.js"];
+const formModules = [
+  ...stateModules,
+  "define/definition.js",
+  "define/headless.js",
+  "define/mount.js",
+  "define/with-engine.js",
+  "internal/field-handle.js",
+  "internal/memo.js",
+  "internal/write.js",
+  "submission/engine.js",
+];
+/** `define` itself, which picks the default engine. */
+const defaultForm = [...formModules, "define/define.js"];
 
-const fieldsetModules = [
-  ...formModules,
+const checkedModules = [
   "define/extension.js",
   "define/pipe.js",
   "define/with-fields.js",
   "define/with-output.js",
-  "fields/each.js",
+  "define/with-validation.js",
   "fields/field.js",
   "fields/fieldset.js",
+  "fields/keyed-rows.js", // Finds the row of an issue, also for a form without rows.
   "fields/schema.js",
   "internal/find-row.js",
   "internal/issues.js",
   "validation/check.js",
   "validation/fieldset-issues.js",
   "validation/fieldset.js",
+  "validation/follow-rows.js",
 ];
+
+const rowModules = ["define/with-rows.js", "fields/each.js", "fields/rows.js"];
+
+// What a definition with a submission step or a feature connects to.
+const stepModules = ["internal/reset-hooks.js", "internal/save-hooks.js"];
+
+const submissionModules = [...stepModules, "define/extension.js", "define/with-submission.js", "submission/arguments.js", "submission/place.js", "submission/rejected.js"];
+
+const rowErrorModules = ["define/with-row-errors.js", "submission/place-rows.js"];
+
+/** The fields of the forms with rows. */
+const memberFields = `
+  const required = validate((value) => (value ? undefined : { message: "Required" }));
+  const fields = { name: field("", required), members: each({ id: field(0), email: field("", required) }, { keyOf: (row) => row.id }) };
+`;
 
 const fixtures = [
   {
@@ -60,34 +88,20 @@ const fixtures = [
   },
   {
     name: "Headless form",
-    source: `
-      import { defineForm } from "../packages/core/dist/esm/define/definition.js";
-      import { mountForm } from "../packages/core/dist/esm/define/headless.js";
-      import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
-      export const define = (config) => {
-        const definition = defineForm(config);
-        return (...props) => mountForm({ definition, engine: createSubmissionEngine }, ...props);
-      };
-    `,
-    modules: formModules,
+    source: `export { define } from "../packages/core/dist/esm/index.js";`,
+    modules: defaultForm,
     deepEquality: true,
     check: checkHeadless,
   },
   {
     name: "Headless form, one sync rule",
     source: `
-      import { defineForm } from "../packages/core/dist/esm/define/definition.js";
-      import { mountForm } from "../packages/core/dist/esm/define/headless.js";
-      import { field, validate } from "../packages/core/dist/esm/fields/field.js";
-      import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
-      import { validateFields } from "../packages/core/dist/esm/validation/run.js";
-      const fields = { name: field("", validate((value) => (value ? undefined : { message: "Required" }))) };
-      export const define = (config) => {
-        const definition = defineForm(config);
-        return (...props) => mountForm({ definition, engine: createSubmissionEngine, validate: (form) => validateFields(form, fields) }, ...props);
-      };
+      import { define as base, field, pipe, validate, withFields, withValidation } from "../packages/core/dist/esm/index.js";
+      const fields = { name: field("", validate((value) => (value ? undefined : { message: "Required" }))), tags: field([]) };
+      const step = pipe(base, withFields, withValidation);
+      export const define = (config) => step((props) => ({ fields, ...config(props) }));
     `,
-    modules: [...formModules, "fields/field.js", "internal/issues.js", "validation/check.js", "validation/run.js"],
+    modules: [...defaultForm, ...checkedModules],
     deepEquality: true,
     check: checkRule,
   },
@@ -95,98 +109,49 @@ const fixtures = [
     name: "Headless form, submit arguments and placed errors",
     over: "Headless form",
     source: `
-      import { defineForm } from "../packages/core/dist/esm/define/definition.js";
-      import { mountForm } from "../packages/core/dist/esm/define/headless.js";
-      import { withSubmission } from "../packages/core/dist/esm/define/with-submission.js";
-      import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
-      const step = withSubmission();
-      export const define = (config) => {
-        const definition = step(defineForm)(config);
-        return (...props) => mountForm({ definition, engine: createSubmissionEngine }, ...props);
-      };
+      import { define as base, withSubmission } from "../packages/core/dist/esm/index.js";
+      export const define = withSubmission()(base);
     `,
-    modules: [...formModules, "define/extension.js", "define/with-engine.js", "define/with-submission.js", "submission/arguments.js", "submission/place.js", "submission/rejected.js"],
+    modules: [...defaultForm, ...submissionModules],
     deepEquality: true,
     check: checkSubmission,
   },
   {
-    name: "Fieldset form",
-    over: "Headless form",
+    name: "Form with rows",
+    over: "Headless form, one sync rule",
     source: `
-      import { defineForm } from "../packages/core/dist/esm/define/definition.js";
-      import { pipe } from "../packages/core/dist/esm/define/pipe.js";
-      import { withFields } from "../packages/core/dist/esm/define/with-fields.js";
-      import { mountFields, withOutput } from "../packages/core/dist/esm/define/with-output.js";
-      import { each } from "../packages/core/dist/esm/fields/each.js";
-      import { field, validate } from "../packages/core/dist/esm/fields/field.js";
-      import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
-      const required = validate((value) => (value ? undefined : { message: "Required" }));
-      const fields = { name: field("", required), members: each({ id: field(0), email: field("", required) }, { keyOf: (row) => row.id }) };
-      const step = pipe(defineForm, withFields, withOutput);
-      export const define = (config) => {
-        const definition = step((props) => ({ fields, ...config(props) }));
-        return (...props) => mountFields({ definition, engine: createSubmissionEngine }, ...props);
-      };
+      import { define as base, each, field, pipe, validate, withFields, withRows, withValidation } from "../packages/core/dist/esm/index.js";
+      ${memberFields}
+      const step = pipe(base, withFields, withRows, withValidation);
+      export const define = (config) => step((props) => ({ fields, ...config(props) }));
     `,
-    modules: fieldsetModules,
+    modules: [...defaultForm, ...checkedModules, ...rowModules],
     deepEquality: true,
-    check: checkFieldset,
+    check: checkRows,
   },
   {
-    name: "Fieldset form, submit arguments and placed errors",
-    over: "Fieldset form",
+    name: "Form with rows, submit arguments and placed errors",
+    over: "Form with rows",
     source: `
-      import { defineForm } from "../packages/core/dist/esm/define/definition.js";
-      import { withSubmission } from "../packages/core/dist/esm/define/with-submission.js";
-      import { pipe } from "../packages/core/dist/esm/define/pipe.js";
-      import { withFields } from "../packages/core/dist/esm/define/with-fields.js";
-      import { mountFields, withOutput } from "../packages/core/dist/esm/define/with-output.js";
-      import { each } from "../packages/core/dist/esm/fields/each.js";
-      import { field, validate } from "../packages/core/dist/esm/fields/field.js";
-      import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
-      const required = validate((value) => (value ? undefined : { message: "Required" }));
-      const fields = { name: field("", required), members: each({ id: field(0), email: field("", required) }, { keyOf: (row) => row.id }) };
-      const step = pipe(defineForm, withFields, withOutput, withSubmission());
-      export const define = (config) => {
-        const definition = step((props) => ({ fields, ...config(props) }));
-        return (...props) => mountFields({ definition, engine: createSubmissionEngine }, ...props);
-      };
+      import { define as base, each, field, pipe, validate, withFields, withRows, withSubmission, withValidation } from "../packages/core/dist/esm/index.js";
+      ${memberFields}
+      const step = pipe(base, withFields, withRows, withValidation, withSubmission());
+      export const define = (config) => step((props) => ({ fields, ...config(props) }));
     `,
-    modules: [...fieldsetModules, "define/with-engine.js", "define/with-submission.js", "submission/arguments.js", "submission/place.js", "submission/rejected.js"],
+    modules: [...defaultForm, ...checkedModules, ...rowModules, ...submissionModules],
     deepEquality: true,
-    check: checkFieldsetSubmission,
+    check: checkRowsSubmission,
   },
   {
-    name: "Fieldset form, the same with row errors",
-    over: "Fieldset form, submit arguments and placed errors",
+    name: "Form with rows, the same with row errors",
+    over: "Form with rows, submit arguments and placed errors",
     source: `
-      import { defineForm } from "../packages/core/dist/esm/define/definition.js";
-      import { withRowErrors } from "../packages/core/dist/esm/define/output-submission.js";
-      import { withSubmission } from "../packages/core/dist/esm/define/with-submission.js";
-      import { pipe } from "../packages/core/dist/esm/define/pipe.js";
-      import { withFields } from "../packages/core/dist/esm/define/with-fields.js";
-      import { mountFields, withOutput } from "../packages/core/dist/esm/define/with-output.js";
-      import { each } from "../packages/core/dist/esm/fields/each.js";
-      import { field, validate } from "../packages/core/dist/esm/fields/field.js";
-      import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
-      const required = validate((value) => (value ? undefined : { message: "Required" }));
-      const fields = { name: field("", required), members: each({ id: field(0), email: field("", required) }, { keyOf: (row) => row.id }) };
-      const step = pipe(defineForm, withFields, withOutput, withSubmission(), withRowErrors);
-      export const define = (config) => {
-        const definition = step((props) => ({ fields, ...config(props) }));
-        return (...props) => mountFields({ definition, engine: createSubmissionEngine }, ...props);
-      };
+      import { define as base, each, field, pipe, validate, withFields, withRowErrors, withRows, withSubmission, withValidation } from "../packages/core/dist/esm/index.js";
+      ${memberFields}
+      const step = pipe(base, withFields, withRows, withValidation, withSubmission(), withRowErrors);
+      export const define = (config) => step((props) => ({ fields, ...config(props) }));
     `,
-    modules: [
-      ...fieldsetModules,
-      "define/output-submission.js",
-      "define/with-engine.js",
-      "define/with-submission.js",
-      "submission/arguments.js",
-      "submission/place.js",
-      "submission/rejected.js",
-      "submission/place-rows.js",
-    ],
+    modules: [...defaultForm, ...checkedModules, ...rowModules, ...submissionModules, ...rowErrorModules],
     deepEquality: true,
     check: checkRowErrors,
   },
@@ -194,45 +159,22 @@ const fixtures = [
     name: "Headless form, latest submit wins",
     over: "Headless form",
     source: `
-      import { defineForm } from "../packages/core/dist/esm/define/definition.js";
-      import { mountForm } from "../packages/core/dist/esm/define/headless.js";
-      import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
-      import { latestWins } from "../packages/core/dist/esm/submission/latest-wins.js";
-      const engine = latestWins(createSubmissionEngine);
-      export const define = (config) => {
-        const definition = defineForm(config);
-        return (...props) => mountForm({ definition, engine }, ...props);
-      };
+      import { createSubmissionEngine, latestWins, withEngine } from "../packages/core/dist/esm/index.js";
+      export const define = withEngine(latestWins(createSubmissionEngine));
     `,
     modules: [...formModules, "submission/latest-wins.js"],
     deepEquality: true,
     check: checkLatestWins,
   },
   {
-    // The composition of packages/core/src/features/fixtures/machine-editor.ts, which its tests cover.
+    // Every step a large editor uses. Its rows need `withRebase` to merge a server copy row by row.
     name: "Machine editor",
-    over: "Fieldset form, the same with row errors",
+    over: "Form with rows, the same with row errors",
     source: `
-      import { defineForm } from "../packages/core/dist/esm/define/definition.js";
-      import { fieldRows } from "../packages/core/dist/esm/define/field-rows.js";
-      import { fieldTiming } from "../packages/core/dist/esm/define/field-timing.js";
-      import { withRowErrors } from "../packages/core/dist/esm/define/output-submission.js";
-      import { withSubmission } from "../packages/core/dist/esm/define/with-submission.js";
-      import { pipe } from "../packages/core/dist/esm/define/pipe.js";
-      import { withFields } from "../packages/core/dist/esm/define/with-fields.js";
-      import { mountFields, withOutput } from "../packages/core/dist/esm/define/with-output.js";
-      import { autosave } from "../packages/core/dist/esm/features/autosave.js";
-      import { baselineOnSubmit } from "../packages/core/dist/esm/features/baseline-on-submit.js";
-      import { connection } from "../packages/core/dist/esm/features/connection.js";
-      import { history } from "../packages/core/dist/esm/features/history.js";
-      import { journal } from "../packages/core/dist/esm/features/journal.js";
-      import { rebase } from "../packages/core/dist/esm/features/rebase.js";
-      import { each } from "../packages/core/dist/esm/fields/each.js";
-      import { field, validate } from "../packages/core/dist/esm/fields/field.js";
-      import { schemaField } from "../packages/core/dist/esm/fields/schema.js";
-      import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
-      import { latestWins } from "../packages/core/dist/esm/submission/latest-wins.js";
-      import { quietSaves } from "../packages/core/dist/esm/submission/quiet-saves.js";
+      import {
+        createSubmissionEngine, each, field, fieldTiming, latestWins, pipe, schemaField, validate, withAutosave, withBaselineOnSubmit, withEngine,
+        withFeatures, withFields, withHistory, withRebase, withRowErrors, withRows, withSubmission, withTimedValidation,
+      } from "../packages/core/dist/esm/index.js";
       const gigabytes = { "~standard": { version: 1, vendor: "machine-editor", validate: (value) => (Number(value) > 0 ? { value: Number(value) } : { issues: [{ message: "Enter a size" }] }) } };
       const required = validate((value) => (value.trim() ? undefined : { message: "Required" }));
       const fields = {
@@ -240,49 +182,48 @@ const fixtures = [
         network: { hostname: field("", required), address: field("") },
         disks: each({ id: field(""), label: field("", required), size: schemaField(gigabytes, "") }, { keyOf: ({ id }) => id }),
       };
-      const step = pipe(defineForm, withFields, withOutput, withSubmission(), withRowErrors);
-      const definition = step(({ machine }) => ({
-        fields,
-        defaultValues: machine,
-        onSubmit: async (values, { props, intent, reject, signal }) => {
-          const errors = await props.save(values, { ...intent, signal });
-          if (errors) reject(errors);
-        },
-      }));
-      export const mount = (props) => mountFields({
-        definition,
-        engine: quietSaves(latestWins(createSubmissionEngine), ({ auto }) => auto),
-        rows: fieldRows(),
-        timing: fieldTiming(),
-        features: (plan, form, update) => pipe(plan, journal(), connection(), history(form), rebase(form, update), baselineOnSubmit(form, update), autosave(form, () => form.submit({ auto: true }), 0)),
-      }, props);
+      const define = pipe(withEngine(latestWins(createSubmissionEngine)), withFields, withRows, withTimedValidation(fieldTiming()), withSubmission(), withRowErrors);
+      export const definition = withFeatures(
+        define(({ machine }) => ({
+          fields,
+          defaultValues: machine,
+          onSubmit: async (values, { props, intent, reject, signal }) => {
+            const errors = await props.save(values, { ...intent, signal });
+            if (errors) reject(errors);
+          },
+        })),
+        withHistory(),
+        withRebase(),
+        withBaselineOnSubmit(),
+        withAutosave({ wait: 0, args: { auto: true } }),
+      );
     `,
     modules: [
-      ...fieldsetModules,
-      "define/field-rows.js",
+      ...formModules,
+      ...checkedModules,
+      ...rowModules,
+      ...submissionModules,
+      ...rowErrorModules,
+      "define/feature-steps.js",
       "define/field-timing.js",
-      "define/output-submission.js",
-      "define/with-engine.js",
-      "define/with-submission.js",
+      "define/plan-steps.js",
+      "define/with-autosave.js",
+      "define/with-baseline-on-submit.js",
+      "define/with-feature.js",
       "features/autosave.js",
       "features/baseline-on-submit.js",
       "features/connection.js",
       "features/feature.js",
       "features/history.js",
       "features/journal.js",
+      "features/plan.js",
       "features/rebase-plan.js",
       "features/rebase.js",
-      "fields/array-rows.js",
       "fields/baseline-rows.js",
-      "fields/keyed-rows.js", // Cell issue indexing shared with timed validation.
-      "fields/rows.js",
       "internal/restore-origin.js",
-      "submission/arguments.js",
+      "submission/autosave-engine.js",
       "submission/latest-wins.js",
-      "submission/place-rows.js",
-      "submission/place.js",
       "submission/quiet-saves.js",
-      "submission/rejected.js",
       "submission/watch.js",
       "validation/dependencies.js",
       "validation/fieldset-timing.js",
@@ -298,7 +239,7 @@ const rows = [];
 for (const { name, over, source, modules, features = false, deepEquality, check } of fixtures) {
   const bundle = await bundleOf(source);
   // The whole list, so a feature, a 0.2 store or another engine can't slip in.
-  assert.deepEqual(bundle.modules, modules.toSorted(), `${name}: retained modules`);
+  assert.deepEqual(bundle.modules, [...new Set(modules)].toSorted(), `${name}: retained modules`);
   // `equalValues` shares its module with helpers the state always needs, so
   // look for its Date comparison.
   assert.equal(bundle.code.includes(".getTime("), deepEquality, `${name}: equalValues`);
@@ -309,7 +250,7 @@ for (const { name, over, source, modules, features = false, deepEquality, check 
   const brotli = brotliCompressSync(bundle.code).length;
   // What it adds to the fixture it builds on, or to the one before it.
   const base = over ? rows.find((row) => row.name === over) : rows.at(-1);
-  rows.push({ name, modules, minified: Buffer.byteLength(bundle.code), brotli, added: base && brotli - base.brotli });
+  rows.push({ name, modules: bundle.modules, minified: Buffer.byteLength(bundle.code), brotli, added: base && brotli - base.brotli });
 }
 
 const bytes = (size) => `${size.toLocaleString("en-US")} B`;
@@ -327,14 +268,13 @@ Included: top-level fields, dirty, touched, errors, reset, transactions and
 whole-state subscriptions. The headless form adds definitions with props,
 lazy field handles, field subscriptions, submission and disposal. One fixture
 adds a field declaration whose check blocks an invalid submit, another adds
-withSubmission and another latestWins. The fieldset forms use mountFields with an array of rows, whose
-checks run on submit. They add withSubmission, then withRowErrors. The machine
-editor also has row operations, timed checks, a schema field written by hand,
-latestWins, quietSaves and the journal, connection, history, rebase,
-baselineOnSubmit and autosave features. Only that one has any of those, except
-latestWins.
-Not included: persist, bind, a schema library and any framework or DOM code. These sizes are
-not comparable with a complete 0.2 form or a native one.`);
+withSubmission and another latestWins. The forms with rows add withRows, and
+their checks run on submit. They add withSubmission, then withRowErrors. The
+machine editor also has timed checks, a schema field written by hand,
+latestWins, withHistory, withRebase, withBaselineOnSubmit and withAutosave.
+Not included: withPersist, withStore, a schema library and any framework or
+DOM code. These sizes are not comparable with a complete 0.2 form or a native
+one.`);
 
 async function bundleOf(source) {
   const { output } = await build({
@@ -357,6 +297,11 @@ async function bundleOf(source) {
     .filter(([id, { renderedLength }]) => id !== entry && renderedLength > 0)
     .map(([id]) => relative(dist, id).split(sep).join("/"));
   return { code: output[0].code, modules: modules.toSorted() };
+}
+
+/** Mounts a definition as the adapters do. */
+function mount(definition, ...props) {
+  return definition["~mount"](...props);
 }
 
 /** Uses every operation of a state made from `{ name: "", tags: ["a"] }`. `copyDirty` is the flag an equal copy of `tags` gets. */
@@ -409,7 +354,7 @@ function upperName({ name }) {
 async function checkHeadless({ define }) {
   const saves = [];
   let respond = upperName;
-  const mountForm = define(({ name }) => ({
+  const definition = define(({ name }) => ({
     defaultValues: { name, tags: ["a"] },
     onSubmit: (values, { input, props }) => {
       saves.push({ values, input, props });
@@ -417,7 +362,7 @@ async function checkHeadless({ define }) {
     },
   }));
 
-  const { form: sample } = mountForm({ name: "" });
+  const { form: sample } = mount(definition, { name: "" });
   checkState({
     ...sample,
     setValue: (key, value, options) => sample.field(key).setValue(value, options),
@@ -426,8 +371,8 @@ async function checkHeadless({ define }) {
   }, undefined);
 
   const props = { name: "Ada" };
-  const { form, dispose } = mountForm(props);
-  const other = mountForm({ name: "Lin" }).form;
+  const { form, dispose } = mount(definition, props);
+  const other = mount(definition, { name: "Lin" }).form;
   const statuses = [];
   form.status.subscribe(({ status }) => statuses.push(status));
 
@@ -474,10 +419,10 @@ async function checkRule({ define }) {
   await checkHeadless({ define });
 
   const saves = [];
-  const { form } = define({ defaultValues: { name: "" }, onSubmit: ({ name }) => saves.push(name) })();
+  const { form } = mount(define(() => ({ defaultValues: { name: "" }, onSubmit: ({ name }) => saves.push(name) })));
   const name = form.field("name");
   assert.deepEqual(await form.submit(), { status: "invalid", reason: "validation", intent: undefined });
-  assert.deepEqual(name.get().errors, [{ message: "Required" }]);
+  assert.deepEqual(name.get().errors, [{ message: "Required", path: ["name"] }]);
   assert.deepEqual(saves, []);
   name.setValue("Ada");
   assert.equal((await form.submit()).status, "succeeded");
@@ -487,14 +432,14 @@ async function checkRule({ define }) {
 
 async function checkSubmission({ define }) {
   const seen = [];
-  const mountForm = define(({ action }) => ({
+  const definition = define(({ action }) => ({
     defaultValues: { name: "Ada" },
     submitDefaults: { action, notify: false },
     onSubmit: (_values, { intent, reject }) => {
       seen.push(intent, reject({ name: { message: "Taken" }, slug: { message: "Taken" } }));
     },
   }));
-  const { form } = mountForm({ action: "draft" });
+  const { form } = mount(definition, { action: "draft" });
   const intent = { action: "draft", notify: true };
   assert.deepEqual(await form.submit({ notify: true }), { status: "rejected", intent });
   assert.deepEqual(seen, [intent, {
@@ -508,22 +453,32 @@ function twoMembers() {
   return [{ id: 1, email: "a@b.c" }, { id: 2, email: "d@e.f" }];
 }
 
-async function checkFieldset({ define }) {
+async function checkRows({ define }) {
   const members = twoMembers();
   const saves = [];
-  const { form } = define(({ name }) => ({ defaultValues: { name, members }, onSubmit: (values) => { saves.push(values); } }))({ name: "" });
+  const { form } = mount(define(({ name }) => ({ defaultValues: { name, members }, onSubmit: (values) => { saves.push(values); } })), { name: "" });
   assert.equal((await form.submit()).status, "invalid");
   assert.deepEqual(form.get().errors, { name: [{ message: "Required", path: ["name"] }] });
   form.field("name").setValue("Ada");
   assert.equal((await form.submit()).status, "succeeded");
   assert.deepEqual(saves, [{ name: "Ada", members }]);
+
+  // A row keeps its identity and its error when it moves.
+  const memberRows = form.rows("members");
+  const [first, second] = memberRows.get().rows;
+  memberRows.field(second, "email").setValue("");
+  assert.equal((await form.submit()).status, "invalid");
+  memberRows.move(second, 0);
+  assert.deepEqual(memberRows.get().rows, [second, first]);
+  assert.deepEqual(form.get().errors.members, [{ message: "Required", path: ["members", 0, "email"] }]);
+  assert.equal(saves.length, 1);
 }
 
-/** Submits a fieldset form whose server refuses the name and the second member's email, and returns what `reject` said. */
-async function rejectFieldset({ define }) {
+/** Submits a form with rows whose server refuses the name and the second member's email, and returns what `reject` said. */
+async function rejectRows({ define }) {
   const members = twoMembers();
   const seen = [];
-  const mountForm = define(({ action }) => ({
+  const definition = define(({ action }) => ({
     defaultValues: { name: "Ada", members },
     submitDefaults: { action, notify: false },
     onSubmit: (_values, { intent, reject }) => {
@@ -531,7 +486,7 @@ async function rejectFieldset({ define }) {
       seen.push(intent, reject({ name: { message: "Taken" }, "members.1.email": { message: "Taken" } }));
     },
   }));
-  const { form } = mountForm({ action: "draft" });
+  const { form } = mount(definition, { action: "draft" });
   const intent = { action: "draft", notify: true };
   assert.deepEqual(await form.submit({ notify: true }), { status: "rejected", intent });
   assert.deepEqual(seen[0], intent);
@@ -539,16 +494,16 @@ async function rejectFieldset({ define }) {
   return { form, report: seen[1] };
 }
 
-async function checkFieldsetSubmission({ define }) {
-  await checkFieldset({ define });
-  const { form, report } = await rejectFieldset({ define });
+async function checkRowsSubmission({ define }) {
+  await checkRows({ define });
+  const { form, report } = await rejectRows({ define });
   assert.deepEqual(report.unapplied, [{ name: "members.1.email", reason: "unknown", errors: [{ message: "Taken" }] }]);
   assert.equal(form.get().errors.members, undefined);
 }
 
 async function checkRowErrors({ define }) {
-  await checkFieldset({ define });
-  const { form, report } = await rejectFieldset({ define });
+  await checkRows({ define });
+  const { form, report } = await rejectRows({ define });
   assert.deepEqual(report.unapplied, []);
   assert.deepEqual(form.get().errors.members, [{ message: "Taken", path: ["members", 0, "email"] }]);
   form.field("members").setValue(form.get().values.members.toReversed());
@@ -557,10 +512,10 @@ async function checkRowErrors({ define }) {
 
 async function checkLatestWins({ define }) {
   const saves = [];
-  const { form } = define({
+  const { form } = mount(define({
     defaultValues: { name: "Ada" },
     onSubmit: ({ name }) => new Promise((resolve) => { saves.push(() => resolve(name)); }),
-  })();
+  }));
   const first = form.submit();
   await Promise.resolve();
   form.field("name").setValue("Grace");
@@ -578,14 +533,14 @@ function disk(id, size) {
   return { id, label: id, size };
 }
 
-async function checkMachineEditor({ mount }) {
+async function checkMachineEditor({ definition }) {
   const machine = { name: "web-1", network: { hostname: "web-1.local", address: "" }, disks: [disk("a", "10"), disk("b", "20")] };
   const requests = [];
-  const { form, dispose } = mount({
+  const { form, connect, dispose } = mount(definition, {
     machine,
     save: (values, { auto, signal }) => new Promise((answer) => { requests.push({ values, auto, signal, answer }); }),
   });
-  form.connection.connect();
+  connect();
   const disks = form.rows("disks");
   const [a, b] = disks.get().rows;
 

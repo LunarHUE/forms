@@ -172,7 +172,7 @@ function validation({ fields, validate, finish = (form) => form }: NonNullable<W
       checkOutput(form as Pick<FormState<FieldsetInput<Fieldset>>, "get" | "run" | "update">, fields, context as never, timed?.startSubmit, placeOnRow, validate),
     ),
     // The instance disposes the plain form itself, and `connectTiming` the timing.
-    finish: (form) => finish(timed ? timed.extend({ form, dispose() {} }).form : form),
+    finish: (form) => finish(timed ? timed.extend(form) : form),
   };
 }
 

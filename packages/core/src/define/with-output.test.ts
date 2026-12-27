@@ -11,7 +11,6 @@ import { define } from "./define.js";
 import { configOption, type ConfigOption } from "./extension.js";
 import { pipe } from "./pipe.js";
 import { withFields } from "./with-fields.js";
-import { withOutput } from "./with-output.js";
 import { withValidation } from "./with-validation.js";
 
 declare function setTimeout(run: () => void, ms: number): unknown;
@@ -470,7 +469,7 @@ describe("mounts", () => {
     interface Summary extends ConfigOption {
       readonly summary: (output: this["~form"]["output"]) => number;
     }
-    const summarized = pipe(define, configOption<Summary>("summary"), withFields, withOutput);
+    const summarized = pipe(define, configOption<Summary>("summary"), withFields, withValidation);
     const definition = summarized({ fields: { count: schemaField(count, "1") }, summary: (output) => output.count });
     expect(definition.resolve().summary({ count: 3 })).toBe(3);
   });

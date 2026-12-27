@@ -206,13 +206,7 @@ const keepDirty = ({ dirty }: RebaseConflict): RebaseDecision => (dirty ? "keep"
  * are copied, both ways. Errors, flags and the rest stay the form's.
  *
  * ```ts
- * const { form } = mountForm({
- *   definition,
- *   engine,
- *   features: (plan, form) =>
- *     pipe(plan, journal(), connection(), bind(form, { get: store.get, set: store.set, subscribe: store.subscribe })),
- * });
- * form.connection.connect();
+ * const enhanced = withStore(store)(definition);
  * ```
  *
  * It finds the journal and the connection by name. Put it before features that

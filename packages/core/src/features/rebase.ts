@@ -1,4 +1,4 @@
-import type { ArrayRows } from "../fields/array-rows.js";
+import type { RowTracker } from "../fields/rows.js";
 import { createBaselineRows, type BaselineRows } from "../fields/baseline-rows.js";
 import { equalValues, own } from "../internal/equality.js";
 import { listAt, putList, type FormState } from "../internal/form-state.js";
@@ -14,7 +14,7 @@ export interface RebaseForm<S extends AnySnapshot> {
   run<T>(this: void, fn: () => T): T;
   subscribe(this: void, listener: (state: S, previous: S) => void): () => void;
   beforeWrite(this: void, hook: (next: S, current: S) => void): () => void;
-  /** From `fieldRows()`. Without it, each array is one conflict. The key is `never`, since a form's own keys are narrower than any wide type here. */
+  /** From `withRows`. Without it, each array is one conflict. The key is `never`, since a form's own keys are narrower than any wide type here. */
   rows?(this: void, key: never): object;
 }
 
@@ -35,7 +35,7 @@ type LooseState = FormState<Record<string, unknown>, unknown>;
 type RowsState = FormState<Record<string, unknown[]>, unknown>;
 
 interface LooseForm extends Pick<LooseState, "get" | "run"> {
-  readonly rows?: (key: string) => ArrayRows<unknown> | undefined;
+  readonly rows?: (key: string) => { readonly "~tracker": RowTracker<unknown> } | undefined;
 }
 
 /** True when one path is the other or leads to it. */
@@ -51,10 +51,10 @@ function createRebase<S extends AnySnapshot>(given: RebaseForm<S>, update: (chan
   let disposed = false;
   onCleanup(() => { disposed = true; });
 
-  const tracked = new Map<string, { readonly current: ArrayRows<unknown>; readonly baseline: BaselineRows<unknown> }>();
+  const tracked = new Map<string, { readonly current: RowTracker<unknown>; readonly baseline: BaselineRows<unknown> }>();
   // Now, since rows without `keyOf` can't be matched after an edit.
   for (const key of Object.keys(form.get().values)) {
-    const current = form.rows?.(key);
+    const current = form.rows?.(key)?.["~tracker"];
     if (!current) continue;
     // Only an `each` field has rows, and its value is an array.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
@@ -136,18 +136,7 @@ function createRebase<S extends AnySnapshot>(given: RebaseForm<S>, update: (chan
 }
 
 /**
- * Moves the form's baseline to a newer copy without losing edits. It takes the
- * form and the `update` that the `features` option gets:
- *
- * ```ts
- * const { form } = mountFields({
- *   definition,
- *   engine,
- *   rows: fieldRows(),
- *   features: (plan, form, update) => pipe(plan, rebase(form, update)),
- * });
- * form.rebase(fresh, ({ dirty }) => (dirty ? "keep" : "take"));
- * ```
+ * Moves the baseline without losing edits. Install with `withRebase()`.
  *
  * Objects are compared key by key. The items of a top-level `each` field are
  * compared one by one when the form has `rows` and nobody moved, added or

@@ -1,16 +1,17 @@
 import { describe, expectTypeOf, it } from "vitest";
 import type { FormError } from "../../errors.js";
 import { field } from "../../fields/field.js";
-import type { Settlement, SubmissionEngine } from "../../submission/engine.js";
+import { mountDefinition } from "../../fixtures/mount.js";
+import type { Settlement } from "../../submission/engine.js";
 import type { ErrorPlacement } from "../../submission/place.js";
-import { defineForm, type InputOf, type OutputOf, type PropsOf, type ResultOf } from "../definition.js";
+import { define as publicDefine } from "../define.js";
+import type { InputOf, OutputOf, PropsOf, ResultOf } from "../definition.js";
 import { configOption, type ConfigOption } from "../extension.js";
-import { mountForm, type SubmitStatus } from "../headless.js";
-import type { OutputSubmissionDefine } from "../output-submission.js";
+import type { SubmitStatus } from "../headless.js";
 import { pipe } from "../pipe.js";
 import { withFields } from "../with-fields.js";
-import { withOutput } from "../with-output.js";
-import { withReject, withSubmission, type SubmissionContext } from "../with-submission.js";
+import { withReject, withSubmission, type SubmissionContext, type SubmissionValidatedDefine } from "../with-submission.js";
+import { withValidation } from "../with-validation.js";
 
 interface SaveArguments {
   action: "draft" | "publish";
@@ -26,10 +27,9 @@ interface Props {
 }
 type Command = { action: "draft" } | { action: "schedule"; at: string };
 
-declare const engine: SubmissionEngine;
 declare const props: Props;
 
-const define = pipe(defineForm, withSubmission<SaveArguments>());
+const define = pipe(publicDefine, withSubmission<SaveArguments>());
 const post = define(({ id, action }: Props) => ({
   defaultValues: { title: id, count: "1" },
   submitDefaults: { action, notify: false },
@@ -47,7 +47,7 @@ describe("withSubmission", () => {
     expectTypeOf<PropsOf<typeof post>>().toEqualTypeOf<Props>();
     expectTypeOf<ResultOf<typeof post>>().toEqualTypeOf<{ saved: string }>();
 
-    const { form } = mountForm({ definition: post, engine }, props);
+    const { form } = mountDefinition(post, props);
     type Settled = Settlement<SaveArguments, { saved: string }>;
     expectTypeOf(form.submit).parameters.toEqualTypeOf<[overrides?: Partial<SaveArguments>]>();
     expectTypeOf(form.submit()).toEqualTypeOf<Promise<Settled>>();
@@ -60,15 +60,13 @@ describe("withSubmission", () => {
     // @ts-expect-error The instance's props aren't arguments.
     void form.submit({ id: "a" });
     // @ts-expect-error The props are required.
-    mountForm({ definition: post, engine });
+    mountDefinition(post);
     // @ts-expect-error The arguments aren't props.
-    mountForm({ definition: post, engine }, { ...props, notify: "yes", action: "delete" });
-    // @ts-expect-error There is no default engine.
-    mountForm({ definition: post }, props);
+    mountDefinition(post, { ...props, notify: "yes", action: "delete" });
   });
 
   it("requires every argument without defaults", () => {
-    const { form } = mountForm({ definition: define({ defaultValues: { title: "" }, onSubmit: (_, { intent }) => intent.action }), engine });
+    const { form } = mountDefinition(define({ defaultValues: { title: "" }, onSubmit: (_, { intent }) => intent.action }));
     expectTypeOf(form.submit).parameters.toEqualTypeOf<[args: SaveArguments]>();
     expectTypeOf(form.submit({ action: "draft", notify: true })).toEqualTypeOf<Promise<Settlement<SaveArguments, "draft" | "publish">>>();
     // @ts-expect-error The arguments are missing.
@@ -79,7 +77,7 @@ describe("withSubmission", () => {
 
   it("refuses wrong defaults", () => {
     const definition = define({ defaultValues: { title: "" }, submitDefaults: { action: "draft", notify: false } });
-    expectTypeOf(mountForm({ definition, engine }).form.submit).parameters.toEqualTypeOf<[overrides?: Partial<SaveArguments>]>();
+    expectTypeOf(mountDefinition(definition).form.submit).parameters.toEqualTypeOf<[overrides?: Partial<SaveArguments>]>();
     // @ts-expect-error `notify` has no default.
     define({ defaultValues: { title: "" }, submitDefaults: { action: "draft" } });
     // @ts-expect-error The action is one of two literals.
@@ -91,8 +89,8 @@ describe("withSubmission", () => {
   });
 
   it("takes a union without defaults", () => {
-    const command = pipe(defineForm, withSubmission<Command>());
-    const { form } = mountForm({ definition: command({ defaultValues: { title: "" } }), engine });
+    const command = pipe(publicDefine, withSubmission<Command>());
+    const { form } = mountDefinition(command({ defaultValues: { title: "" } }));
     expectTypeOf(form.submit({ action: "schedule", at: "09:00" })).toEqualTypeOf<Promise<Settlement<Command, undefined>>>();
     // @ts-expect-error `at` is missing.
     void form.submit({ action: "schedule" });
@@ -131,16 +129,8 @@ describe("withSubmission", () => {
       },
     }));
     expectTypeOf<OutputOf<typeof counted>>().toEqualTypeOf<{ count: number }>();
-    const { form } = mountForm(
-      { definition: counted, engine, validate: (_form, { input }) => ({ input, output: { count: Number(input.count) } }) },
-      { id: "a" },
-    );
-    expectTypeOf(form.submit({ notify: true })).toEqualTypeOf<Promise<Settlement<SaveArguments, number>>>();
-    expectTypeOf(form.get().values.count).toEqualTypeOf<string>();
-    // @ts-expect-error Nothing here makes the output.
-    mountForm({ definition: counted, engine }, { id: "a" });
-    // @ts-expect-error The count is still a string.
-    mountForm({ definition: counted, engine, validate: (_form, { input }) => ({ input, output: input }) }, { id: "a" });
+    // Only a validation step makes the output, so an adapter refuses it.
+    expectTypeOf(counted["~mount"]).not.toBeFunction();
   });
 
   it("needs the arguments' type", () => {
@@ -152,7 +142,7 @@ describe("withSubmission", () => {
 
 describe("withReject", () => {
   it("types reject and keeps submit without arguments", () => {
-    const login = pipe(defineForm, withReject)({
+    const login = pipe(publicDefine, withReject)({
       defaultValues: { email: "" },
       onSubmit: (_values, { intent, reject }) => {
         expectTypeOf(intent).toEqualTypeOf<undefined>();
@@ -160,13 +150,13 @@ describe("withReject", () => {
         return 1;
       },
     });
-    const { form } = mountForm({ definition: login, engine });
+    const { form } = mountDefinition(login);
     expectTypeOf(form.submit).parameters.toEqualTypeOf<[]>();
     expectTypeOf(form.submit()).toEqualTypeOf<Promise<Settlement<undefined, number>>>();
     // @ts-expect-error This form takes no arguments.
     void form.submit({ action: "draft" });
     // @ts-expect-error So it has no defaults for them.
-    pipe(defineForm, withReject)({ defaultValues: { email: "" }, submitDefaults: { action: "draft" } });
+    pipe(publicDefine, withReject)({ defaultValues: { email: "" }, submitDefaults: { action: "draft" } });
   });
 });
 
@@ -176,7 +166,7 @@ describe("other steps", () => {
   }
 
   it("keeps earlier options and fields", () => {
-    const both = pipe(defineForm, configOption<Summary>("summary"), withFields, withSubmission<SaveArguments>());
+    const both = pipe(publicDefine, configOption<Summary>("summary"), withFields, withSubmission<SaveArguments>());
     const definition = both((own: { title: string }) => ({
       fields: { title: field(""), count: field(0) },
       defaultValues: { title: own.title },
@@ -193,40 +183,40 @@ describe("other steps", () => {
       },
     }));
     expectTypeOf(definition.resolve({ title: "" }).fields.count).toEqualTypeOf(field(0));
-    const { form } = mountForm({ definition, engine }, { title: "" });
+    const { form } = mountDefinition(definition, { title: "" });
     expectTypeOf(form.submit({ notify: true })).toEqualTypeOf<Promise<Settlement<SaveArguments, string>>>();
     expectTypeOf(form.field("count").get().value).toEqualTypeOf<number>();
 
     const plain = both({ defaultValues: { name: "" }, onSubmit: (values) => values.name });
-    expectTypeOf(mountForm({ definition: plain, engine }).form.submit).parameters.toEqualTypeOf<[args: SaveArguments]>();
+    expectTypeOf(mountDefinition(plain).form.submit).parameters.toEqualTypeOf<[args: SaveArguments]>();
   });
 
   it("goes last, and only once", () => {
     const step = withSubmission<SaveArguments>();
-    expectTypeOf(pipe(defineForm, step)).toEqualTypeOf<typeof define>();
+    expectTypeOf(pipe(publicDefine, step)).toEqualTypeOf<typeof define>();
     // @ts-expect-error An option after it would lose the arguments.
-    void (() => pipe(defineForm, step, configOption<Summary>("summary")));
+    void (() => pipe(publicDefine, step, configOption<Summary>("summary")));
     // @ts-expect-error So would fields.
-    void (() => pipe(defineForm, step, withFields));
+    void (() => pipe(publicDefine, step, withFields));
     // @ts-expect-error It can't be added twice.
-    void (() => pipe(defineForm, step, withReject));
-    expectTypeOf(pipe(defineForm, withFields, withOutput, step)).toEqualTypeOf<OutputSubmissionDefine<ConfigOption, SaveArguments>>();
+    void (() => pipe(publicDefine, step, withReject));
+    expectTypeOf(pipe(publicDefine, withFields, withValidation, step)).toExtend<SubmissionValidatedDefine<{ options: ConfigOption; rows: false; timed: false }, SaveArguments>>();
     interface Taken extends ConfigOption {
       readonly submitDefaults: string;
     }
     // @ts-expect-error The option's name is taken.
-    void (() => pipe(defineForm, configOption<Taken>("submitDefaults"), step));
+    void (() => pipe(publicDefine, configOption<Taken>("submitDefaults"), step));
   });
 
   it("leaves an ordinary form alone", () => {
-    const plain = defineForm({
+    const plain = publicDefine({
       defaultValues: { title: "" },
       onSubmit: (_values, ctx) => {
         expectTypeOf(ctx).not.toHaveProperty("intent");
         expectTypeOf(ctx).not.toHaveProperty("reject");
       },
     });
-    const { form } = mountForm({ definition: plain, engine });
+    const { form } = mountDefinition(plain);
     expectTypeOf(form.submit).parameters.toEqualTypeOf<[]>();
     // @ts-expect-error This form takes no arguments.
     void form.submit({ action: "draft" });

@@ -146,15 +146,9 @@ function createPersistence(journal: OriginJournal, form: PersistForm, { key, sto
 /**
  * Saves the form's values as JSON in `storage` under a key once the page is
  * idle after a write. On the first `connect` it writes the saved values back.
- * It takes the form, and finds the journal and the connection by name:
  *
  * ```ts
- * const { form } = mountForm({
- *   definition,
- *   engine,
- *   features: (plan, form) => pipe(plan, journal(), connection(), persist(form, "draft")),
- * });
- * form.connection.connect();
+ * const enhanced = withPersist("draft")(definition);
  * ```
  *
  * Pass `{ key: "draft", storage: sessionStorage }` for other storage than

@@ -1032,7 +1032,7 @@ describe("a reset", () => {
     expect(form.history.undo()).toBe(false);
   });
 
-  it("works through mountFields, where a duplicate row key refuses it", () => {
+  it("works on a form with rows, where a duplicate row key refuses it", () => {
     const { form, dispose } = mountDefinition(withPlan(pipe(define, withFields, withRows, withTimedValidation(fieldTiming({ on: "input" })))({
       fields: {
         name: field("", validate(required)),

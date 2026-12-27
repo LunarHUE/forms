@@ -1,26 +1,25 @@
 import { describe, expectTypeOf, it } from "vitest";
-import type { ArrayRows } from "../../fields/array-rows.js";
 import { each } from "../../fields/each.js";
 import { field } from "../../fields/field.js";
-import type { SubmissionEngine } from "../../submission/engine.js";
+import type { EachRows } from "../../fields/keyed-rows.js";
+import { mountDefinition } from "../../fixtures/mount.js";
 import { validateWhen } from "../../validation/conditions.js";
 import { validateWith } from "../../validation/dependencies.js";
 import type { CheckSiblings, FieldsetFailure, FieldsetResult } from "../../validation/fieldset.js";
 import { validateAsync } from "../../validation/validate-async.js";
-import { defineForm } from "../definition.js";
-import { fieldRows } from "../field-rows.js";
+import { define as publicDefine } from "../define.js";
 import { fieldTiming } from "../field-timing.js";
 import { pipe } from "../pipe.js";
 import { withFields } from "../with-fields.js";
-import { mountFields, withOutput } from "../with-output.js";
+import { withRows } from "../with-rows.js";
+import { withTimedValidation } from "../with-validation.js";
 
-declare const engine: SubmissionEngine;
 declare const beside: (value: string, values: { kind: string }) => { message: string } | undefined;
 declare const applies: (value: string, values: { kind: string }) => boolean;
 declare const ask: (value: string) => Promise<{ message: string } | undefined>;
 declare const overLimit: (value: number, values: { range: { max: number }; rows: readonly { value: string }[] }) => { message: string } | undefined;
 
-const define = pipe(defineForm, withFields, withOutput);
+const define = pipe(publicDefine, withFields, withRows, withTimedValidation(fieldTiming()));
 const value = field("", validateWhen(["kind"], applies), validateWith(["kind"], beside), validateAsync(ask));
 const row = { kind: field(""), value, inner: each({ kind: field(""), value }) };
 const rows = each(row);
@@ -34,8 +33,9 @@ type Validated<Output> = FieldsetResult<Output> | Promise<FieldsetResult<Output>
 describe("nested checks in a timed form with rows", () => {
   it("keep the values, rows and scoped output typed", () => {
     const definition = define({ fields: { rows, range, count } });
-    const { form } = mountFields({ definition, engine, rows: fieldRows(), timing: fieldTiming() });
-    expectTypeOf(form.rows("rows")).toEqualTypeOf<ArrayRows<Row>>();
+    const { form } = mountDefinition(definition);
+    expectTypeOf(form.rows("rows")).toEqualTypeOf<EachRows<typeof rows>>();
+    expectTypeOf(form.rows("rows").get().items).toEqualTypeOf<readonly Row[]>();
     expectTypeOf(form.validate(["rows", "range"])).toEqualTypeOf<Validated<{ rows: Row[]; range: { min: number; max: number } }>>();
     // A group's handle merges, so this keeps "min".
     form.field("range").setValue({ max: 1 });

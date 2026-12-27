@@ -134,6 +134,7 @@ export function indexOfRow(rows: readonly Row[], row: Row): number {
 
 /** The rows of one array of a form, whoever writes the array. */
 export interface RowTracker<T> extends Pick<Rows<T>, "replace"> {
+  readonly keyOf: ((item: T) => RowKey) | undefined;
   /** The list of the current array, or the last one read once there is no array. */
   get(this: void): RowList<T>;
   /** The first list tracked. */
@@ -141,9 +142,7 @@ export interface RowTracker<T> extends Pick<Rows<T>, "replace"> {
   /** The list of an array that was tracked, in any state of the form. */
   listOf(this: void, items: unknown): RowList<T> | undefined;
   /** Takes an array that is about to be written, and first the current one. Throws when two items have the same key. */
-  track(this: void, items: readonly T[], undo?: Rollback): void;
-  /** Gives `list.items` the rows of `list`, when they weren't matched by `track`. */
-  keep(this: void, list: RowList<T>): void;
+  track(this: void, items: readonly T[], undo?: Rollback, matched?: RowList<T>): void;
   /** As in `Rows`, on the current list. Each writes the list it makes. */
   readonly write: {
     readonly [Name in "insert" | "set" | "remove" | "move"]: Rows<T>[Name] extends (list: RowList<T>, ...args: infer Args) => unknown
@@ -188,13 +187,15 @@ export function createRowTracker<T>(
     };
   return {
     get,
+    keyOf,
     first: () => first,
     listOf,
-    track(items, undo) {
+    track(items, undo, matched = written) {
       if (listOf(items)) return;
       const before = get();
       // An edit comes with its own rows, so they aren't matched by key.
-      const list = written.items === items ? written : rows.replace(before, items);
+      const list = matched.items === items ? matched : rows.replace(before, items);
+      written = none;
       // Before `inside`, whose rows start with it.
       if (first === none) last = first = list;
       inside?.(list, before, undo);
@@ -202,7 +203,6 @@ export function createRowTracker<T>(
       lists.set(items, list);
       undo?.push(() => { lists.delete(items); });
     },
-    keep: (list) => void lists.set(list.items, list),
     replace: rows.replace,
     write: { insert: edit(rows.insert), set: edit(rows.set), remove: edit(rows.remove), move: edit(rows.move) },
   };
