@@ -14,6 +14,28 @@ const fail = (message: string) => () => {
 };
 
 describe("commits", () => {
+  it("undoes only the effects of refused writes and failed nested transactions", () => {
+    const { beforeWrite, get, run, set } = logged(0);
+    const tracked: number[] = [];
+    beforeWrite((next, _previous, undo) => {
+      tracked.push(next);
+      undo.push(() => { tracked.pop(); });
+      if (next === 2) throw new Error("refused");
+    });
+    run(() => {
+      set(1);
+      expect(() => set(2)).toThrow("refused");
+      expect(() => run(() => {
+        set(3);
+        set(4);
+        throw new Error("abort");
+      })).toThrow("abort");
+      expect(get()).toBe(1);
+    });
+    expect(() => set(2)).toThrow("refused");
+    expect(tracked).toEqual([1]);
+  });
+
   it("replaces the state and notifies before a write returns", () => {
     const first = { a: 1, rows: [1] };
     const { get, set, log } = logged(first);
