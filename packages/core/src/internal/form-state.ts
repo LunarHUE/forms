@@ -118,11 +118,13 @@ function put(record: object, key: string, value: unknown): object {
   return next;
 }
 
+export const emptyList: readonly never[] = [];
+
 /** The list at `key` of an `errors` or `issues` record. Empty when there is none. */
 export function listAt(record: object, key: string): readonly unknown[] {
   // Only lists are ever put in these two records.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return (own(record, key) ?? []) as readonly unknown[];
+  return (own(record, key) ?? emptyList) as readonly unknown[];
 }
 
 /**

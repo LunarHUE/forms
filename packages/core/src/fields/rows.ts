@@ -28,8 +28,6 @@ export interface RowList<T> {
  * nothing to do. One that throws returns no list, so the caller's list stays.
  */
 export interface Rows<T> {
-  /** A list with a new row for every item, for a first value or a reset. */
-  create(this: void, items: readonly T[]): RowList<T>;
   /**
    * Swaps the whole array. An item keeps the row that had its key before, and
    * any other item gets a new one. Without a key function rows stay by index.
@@ -55,7 +53,7 @@ export interface Rows<T> {
  *
  * ```ts
  * const members = createRows((member: Member) => member.id);
- * let list = members.create(initial);
+ * let list = members.replace({ items: [], rows: [] }, initial);
  * const [row] = list.rows;
  * list = members.replace(list, reordered); // `row` still belongs to the same member
  * ```
@@ -92,7 +90,6 @@ export function createRows<T>(keyOf?: (item: T) => RowKey): Rows<T> {
   };
 
   return {
-    create: (items) => replace({ items: [], rows: [] }, items),
     replace,
     insert(list, index, item) {
       const at = Math.max(0, index);
@@ -136,7 +133,7 @@ export function indexOfRow(rows: readonly Row[], row: Row): number {
 }
 
 /** The rows of one array of a form, whoever writes the array. */
-export interface RowTracker<T> extends Omit<Rows<T>, "create" | "insert" | "set" | "remove" | "move"> {
+export interface RowTracker<T> extends Pick<Rows<T>, "replace"> {
   /** The list of the current array, or the last one read once there is no array. */
   get(this: void): RowList<T>;
   /** The first list tracked. */
@@ -149,7 +146,7 @@ export interface RowTracker<T> extends Omit<Rows<T>, "create" | "insert" | "set"
   keep(this: void, list: RowList<T>): void;
   /** As in `Rows`, on the current list. Each writes the list it makes. */
   readonly write: {
-    readonly [Name in "replace" | "insert" | "set" | "remove" | "move"]: Rows<T>[Name] extends (list: RowList<T>, ...args: infer Args) => unknown
+    readonly [Name in "insert" | "set" | "remove" | "move"]: Rows<T>[Name] extends (list: RowList<T>, ...args: infer Args) => unknown
       ? (this: void, ...args: Args) => void
       : never;
   };
@@ -194,7 +191,7 @@ export function createRowTracker<T>(
     first: () => first,
     listOf,
     track(items, undo) {
-      if (lists.has(items)) return;
+      if (listOf(items)) return;
       const before = get();
       // An edit comes with its own rows, so they aren't matched by key.
       const list = written.items === items ? written : rows.replace(before, items);
@@ -207,6 +204,6 @@ export function createRowTracker<T>(
     },
     keep: (list) => void lists.set(list.items, list),
     replace: rows.replace,
-    write: { replace: edit(rows.replace), insert: edit(rows.insert), set: edit(rows.set), remove: edit(rows.remove), move: edit(rows.move) },
+    write: { insert: edit(rows.insert), set: edit(rows.set), remove: edit(rows.remove), move: edit(rows.move) },
   };
 }

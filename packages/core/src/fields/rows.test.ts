@@ -5,6 +5,8 @@ import type { PlatformAbortSignal } from "../value.js";
 import { createAsyncChecks } from "../validation/async.js";
 import { createRows, type Row, type RowList } from "./rows.js";
 
+const empty: RowList<never> = { items: [], rows: [] };
+
 interface Member {
   readonly id: number;
   readonly name: string;
@@ -32,7 +34,7 @@ function frozen<T>(list: RowList<T>): RowList<T> {
 describe.each([["with keys", byId], ["without keys", undefined]])("row operations %s", (_, keyOf) => {
   const make = () => {
     const members = createRows<Member>(keyOf);
-    return { members, list: frozen(members.create([a, b, c])) };
+    return { members, list: frozen(members.replace(empty, [a, b, c])) };
   };
 
   it("keeps each row with its item through insert, move and remove", () => {
@@ -92,7 +94,7 @@ describe.each([["with keys", byId], ["without keys", undefined]])("row operation
 
   it("gives every row a new identity on create", () => {
     const { members, list } = make();
-    const reset = members.create(list.items);
+    const reset = members.replace(empty, list.items);
     expect(ids(reset)).toEqual(["k3", "k4", "k5"]);
     expect(members.set(reset, rowAt(list, 0), d)).toBe(reset);
   });
@@ -101,7 +103,7 @@ describe.each([["with keys", byId], ["without keys", undefined]])("row operation
 describe("replacing the whole array", () => {
   it("matches rows by key, whatever the order and the item objects", () => {
     const members = createRows(byId);
-    const list = frozen(members.create([a, b, c]));
+    const list = frozen(members.replace(empty, [a, b, c]));
     const next = members.replace(list, Object.freeze([member(3), d, member(1, "Ada")]));
     expect(ids(next)).toEqual(["k2", "k3", "k0"]);
     expect(next.rows[2]).toBe(list.rows[0]);
@@ -110,7 +112,7 @@ describe("replacing the whole array", () => {
 
   it("keeps the rows array when only items changed", () => {
     const members = createRows(byId);
-    const list = members.create([a, b]);
+    const list = members.replace(empty, [a, b]);
     const next = members.replace(list, [a, member(2, "Ada")]);
     expect(next.rows).toBe(list.rows);
     expect(next.items[1]).toEqual(member(2, "Ada"));
@@ -119,7 +121,7 @@ describe("replacing the whole array", () => {
 
   it("keeps rows by index without keys", () => {
     const tags = createRows<string>();
-    const list = tags.create(["x", "x"]);
+    const list = tags.replace(empty, ["x", "x"]);
     const shorter = tags.replace(list, ["y"]);
     expect(ids(shorter)).toEqual(["k0"]);
     expect(ids(tags.replace(shorter, ["y", "z"]))).toEqual(["k0", "k2"]);
@@ -127,25 +129,25 @@ describe("replacing the whole array", () => {
 
   it("follows a row whose own edit changed its key", () => {
     const members = createRows(byId);
-    const list = members.create([a, b]);
+    const list = members.replace(empty, [a, b]);
     const saved = members.set(list, rowAt(list, 0), member(9));
     expect(ids(members.replace(saved, [b, member(9)]))).toEqual(["k1", "k0"]);
   });
 
   it("keeps number and string keys apart", () => {
     const values = createRows((value: string | number) => value);
-    expect(ids(values.create([1, "1"]))).toEqual(["k0", "k1"]);
+    expect(ids(values.replace(empty, [1, "1"]))).toEqual(["k0", "k1"]);
   });
 });
 
 it("rejects duplicate keys and changes nothing", () => {
   const members = createRows(byId);
-  const state = createTransactionState(frozen(members.create([a, b])));
+  const state = createTransactionState(frozen(members.replace(empty, [a, b])));
   const before = state.get();
   const listener = vi.fn<() => void>();
   state.subscribe(listener);
   const duplicates = [
-    () => members.create([a, a]),
+    () => members.replace(empty, [a, a]),
     () => members.replace(before, [c, d, c]),
     () => members.insert(before, 0, member(2, "copy")),
     () => members.set(before, rowAt(before, 0), member(2, "copy")),
@@ -161,7 +163,7 @@ it("rejects duplicate keys and changes nothing", () => {
 
 it("gives a moved row the same field id", () => {
   const members = createRows(byId);
-  const list = members.create([a, b]);
+  const list = members.replace(empty, [a, b]);
   const moved = members.move(list, rowAt(list, 1), 0);
   expect(fieldId("f", ["members", rowAt(moved, 0).id, "name"])).toBe("f--members--k1--name");
 });
@@ -169,7 +171,7 @@ it("gives a moved row the same field id", () => {
 describe("in a transaction", () => {
   it("restores the rows with the items, and doesn't reuse the ids of the rolled back rows", () => {
     const members = createRows(byId);
-    const state = createTransactionState(members.create([a, b]));
+    const state = createTransactionState(members.replace(empty, [a, b]));
     const before = state.get();
     const drafts: Row[] = [];
     expect(() => state.run(() => {
@@ -187,7 +189,7 @@ describe("in a transaction", () => {
 
   it("rolls back a nested change alone", () => {
     const members = createRows(byId);
-    const state = createTransactionState(members.create([a, b, c]));
+    const state = createTransactionState(members.replace(empty, [a, b, c]));
     const [first] = state.get().rows;
     state.run(() => {
       state.set(members.replace(state.get(), [c, b, a]));
@@ -206,7 +208,7 @@ function mount() {
   const members = createRows(byId);
   const checks = createAsyncChecks<Row>();
   const state = createTransactionState<{ readonly list: RowList<Member>; readonly messages: ReadonlyMap<Row, string> }>({
-    list: members.create([a, b, c]),
+    list: members.replace(empty, [a, b, c]),
     messages: new Map(),
   });
   state.subscribe(({ list }, previous) => {

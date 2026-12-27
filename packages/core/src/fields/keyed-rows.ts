@@ -1,7 +1,7 @@
 import type { FormError, Many } from "../errors.js";
 import type { WriteOptions } from "../handle.js";
 import { equalValues, own, sameAt, sameEntries } from "../internal/equality.js";
-import { type Cell, cellsOf, type ErrorWriter, type FormStateSnapshot, listAt, sameState } from "../internal/form-state.js";
+import { type Cell, cellsOf, emptyList, type ErrorWriter, type FormStateSnapshot, listAt, sameState } from "../internal/form-state.js";
 import { memo } from "../internal/memo.js";
 import type { Rollback, TransactionState } from "../internal/transaction.js";
 import { errorList } from "../internal/write.js";
@@ -297,13 +297,12 @@ function createKeyedRows(
       };
       const path = () => [...array["~path"](), indexOfRow(get().rows, row), name];
       const isTouched = (state = form.get()) => cellsOf(state).includes(cell);
-      const errorsIn = (state: Snapshot) => byCell(errorsAt(state, root.key)).get(cell) ?? [];
+      const errorsIn = (state: Snapshot) => byCell(errorsAt(state, root.key)).get(cell) ?? emptyList;
       const isOwn = (error: object) => places.get(error) === cell;
       /** Whether this field differs between two states. It runs for every listener on every commit, so it makes no state. */
       const differs = (now: Snapshot, previous: Snapshot): boolean => {
         if (isTouched(now) !== isTouched(previous)) return true;
         const sameErrors = sameAt(now.errors, previous.errors, root.key);
-        if (sameErrors && sameAt(now.values, previous.values, root.key) && sameAt(now.baseline, previous.baseline, root.key)) return false;
         const [is, was] = [item("values", now), item("values", previous)];
         if (!is) return false;
         if (!was || !Object.is(is[name], was[name])) return true;
@@ -362,10 +361,7 @@ function createKeyedRows(
     subscribe: array.subscribe,
     field: (row, name) => partsOf(row).field(name),
     rows: (row, name) => partsOf(row).rows(name),
-    insert: write.insert,
-    set: write.set,
-    remove: write.remove,
-    move: write.move,
+    ...write,
   };
 }
 

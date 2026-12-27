@@ -151,7 +151,7 @@ function planRows(options: {
   resolve: Resolve;
 }) {
   const rows = createRows(options.keyOf);
-  const before = rows.create(options.baseline);
+  const before = rows.replace({ items: [], rows: [] }, options.baseline);
   const now = options.edit?.(before, rows) ?? before;
   const next = rows.replace(now, options.incoming);
   const resolve = vi.fn<Resolve>(options.resolve);
