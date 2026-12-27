@@ -9,10 +9,16 @@ export interface ValidationHooks<V extends object> {
     Partial<Pick<MountHeadlessOptions<V, V, unknown, unknown, object>, "finish">>;
 }
 
+type InstanceOptions<V extends object> = MountHeadlessOptions<V, V, undefined, unknown, object>;
+
+/** What `withFeature` gives `~mount` after the props. It returns `options` with what the form needs for features. */
+export type PrepareMount = <V extends object>(options: InstanceOptions<V>) => InstanceOptions<V>;
+
 /** Mounts a resolved config with `engine`, which `disconnect` turns off and `connect` turns on again. */
 function mountInstance<V extends object>(
   resolved: ResolvedDefinition<V, V, undefined, unknown> & Partial<ValidationHooks<V>>,
   engine: SubmissionEngine,
+  prepare: PrepareMount,
 ): DefinitionInstance {
   let connected = true;
   let cancel: (() => void) | undefined;
@@ -26,7 +32,7 @@ function mountInstance<V extends object>(
     };
   };
   // Not `mountForm`, which brings what only features and submission steps use.
-  const mounted = mountHeadless({ definition: { resolve: () => resolved }, engine: gated, finish: (form) => form, ...resolved["~validation"] });
+  const mounted = mountHeadless(prepare({ definition: { resolve: () => resolved }, engine: gated, finish: (form) => form, ...resolved["~validation"] }));
   return {
     ...mounted,
     connect() {
@@ -60,7 +66,7 @@ export const withEngine = (engine: SubmissionEngine): Define => {
       ...definition,
       // The adapters' types check the values and the props.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      "~mount": (...props) => mountInstance(definition.resolve(...(props as never)) as never, engine),
+      "~mount": (props, prepare = (options: unknown) => options) => mountInstance(definition.resolve(...([props] as never)) as never, engine, prepare as PrepareMount),
     };
   };
   return Object.assign(mountable, { optionNames: [] });
