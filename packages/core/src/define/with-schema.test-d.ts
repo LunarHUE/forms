@@ -218,7 +218,7 @@ describe("the steps before it", () => {
       if (!(all instanceof Promise) && all.status === "valid") expectTypeOf(all.output).toExtend<WithInvite>();
       expectTypeOf(form.validate(["age"])).toExtend<FieldsetResult<WithInvite | undefined> | Promise<FieldsetResult<WithInvite | undefined>>>();
       // @ts-expect-error no such field
-      form.validate(["other"]);
+      void form.validate(["other"]);
       // @ts-expect-error no such field
       form.field("other");
       const some = map["~mount"]().form.validate(["age"]);
