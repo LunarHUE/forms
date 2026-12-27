@@ -55,6 +55,8 @@ export default defineConfig({
         "packages/react/**",
         "e2e/apps/react*/**",
         "scripts/fixtures/react/**",
+        "examples/react/**",
+        "examples/recipes/react/**",
       ],
       // An override's `plugins` replaces the base list.
       plugins: [...basePlugins, "react"],

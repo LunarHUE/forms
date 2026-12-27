@@ -142,6 +142,24 @@
         "vite": "catalog:",
       },
     },
+    "examples": {
+      "name": "@lunarhue/forms-examples",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@lunarhue/forms-core": "workspace:*",
+        "@lunarhue/forms-react": "workspace:*",
+        "@lunarhue/forms-solid": "workspace:*",
+        "@solidjs/vite-plugin": "catalog:",
+        "@solidjs/web": "catalog:",
+        "@types/node": "catalog:",
+        "@types/react": "catalog:",
+        "react": "catalog:",
+        "solid-js": "catalog:",
+        "valibot": "catalog:",
+        "vite": "catalog:",
+        "zod": "catalog:",
+      },
+    },
     "packages/core": {
       "name": "@lunarhue/forms-core",
       "version": "0.2.0",
@@ -493,6 +511,8 @@
     "@lunarhue/forms-e2e-solid1": ["@lunarhue/forms-e2e-solid1@workspace:e2e/apps/solid1"],
 
     "@lunarhue/forms-e2e-solid2": ["@lunarhue/forms-e2e-solid2@workspace:e2e/apps/solid2"],
+
+    "@lunarhue/forms-examples": ["@lunarhue/forms-examples@workspace:examples"],
 
     "@lunarhue/forms-react": ["@lunarhue/forms-react@workspace:packages/react"],
 

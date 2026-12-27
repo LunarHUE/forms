@@ -10,6 +10,7 @@
       "packages/solid/compat/*",
       "e2e",
       "e2e/apps/*",
+      "examples",
       "scripts"
     ],
     "catalog": {
@@ -74,12 +75,13 @@
   },
   "scripts": {
     "build": "bun run --filter './packages/*' build",
-    "typecheck": "tsc -p tsconfig.json && bun run --filter './packages/*' --filter './e2e' --filter './e2e/apps/*' --filter './scripts' typecheck",
+    "typecheck": "tsc -p tsconfig.json && bun run --filter './packages/*' --filter './e2e' --filter './e2e/apps/*' --filter './scripts' --filter './examples' typecheck",
     "lint": "oxlint",
     "test": "vitest run",
     "check:package": "bun run --filter './packages/*' check:package && bun run check:packed",
     "check:packed": "bun scripts/check-packed.ts",
     "check:consumer-types": "bun scripts/check-consumer-types.ts",
+    "examples:size": "node examples/scripts/measure.ts",
     "size": "bun run --filter './packages/*' size",
     "bench": "vitest bench --run",
     "e2e": "bun e2e/run.ts --all",
