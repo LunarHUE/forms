@@ -122,7 +122,7 @@ function LineRow({ form, row, id }: LineRowProps) {
     onText: (text: string) => edit(key, () => text),
     // An edit since the server rendered the cell is newer than the typed text.
     onTyped: (text: string) => edit(key, (now) => (now === item[key] ? text : now)),
-    onBlur: handle.setTouched,
+    onBlur: () => handle.setTouched(),
   });
   /** Alt with an arrow key moves the row and leaves the focus in the input. */
   const onKeyDown = (event: KeyboardEvent) => {

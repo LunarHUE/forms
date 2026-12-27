@@ -120,5 +120,7 @@ test("keeps internal off features, which define may load", () => {
 test.each(dirs)("keeps %s off packages and missing files", (dir) => {
   const paths = ["../missing.js", "react", "solid-js", "preact", "valibot", "zod", "@lunarhue/forms-react", "schema-adapter/zod", "@lunarhue/forms-core"];
   const actual = checkFixture(dir, paths.map((path) => `import "${path}";`).join("\n")).violations;
-  expect(actual.toSorted()).toEqual(paths.map((path) => `${dir}/a.js -> ${path.replace("../", "")}`).toSorted());
+  const expected = paths.map((path) => `${dir}/a.js -> ${path.replace("../", "")}`);
+  expect(actual).toHaveLength(expected.length);
+  expect(actual).toEqual(expect.arrayContaining(expected));
 });
