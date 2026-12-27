@@ -157,6 +157,9 @@ export const quietSaves =
 
     return {
       submit(intent) {
+        // A settlement listener can submit before startWaiting runs. The
+        // visible attempt already owns the next turn, so join it.
+        if (waiting) return waiting.promise;
         const before = pending;
         const attempt = inner.submit(intent);
         // The same attempt is still pending, so this submit joined it.

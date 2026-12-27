@@ -80,6 +80,24 @@ describe("withAutosave", () => {
     expect(statuses).toHaveLength(2);
   });
 
+  it("keeps a queued publish ahead of a submit from a save listener", async () => {
+    const { form, title, calls, sent } = mountPost();
+    title.setValue("two");
+    await pass();
+    const published = form.submit({ action: "publish" });
+    let joined: typeof published | undefined;
+    const stop = form.subscribe(() => {
+      if (!form.get().dirty.title) joined ??= form.submit({ action: "draft" });
+    });
+    calls[0]?.end();
+    await pass(0);
+    stop();
+    expect(sent()).toEqual([[{ title: "two" }, "draft"], [{ title: "two" }, "publish"]]);
+    calls[1]?.end();
+    expect(await published).toMatchObject({ status: "succeeded", intent: { action: "publish" } });
+    expect(await joined).toEqual(await published);
+  });
+
   it("saves edits made during the manual submit afterwards", async () => {
     const { form, title, calls, sent } = mountPost();
     title.setValue("two");
