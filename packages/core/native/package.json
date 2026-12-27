@@ -1,0 +1,5 @@
+{
+  "main": "../dist/cjs/native.js",
+  "module": "../dist/esm/native.js",
+  "types": "../dist/cjs/native.d.ts"
+}

@@ -22,6 +22,17 @@ for (const api of [core, required]) {
 
 // Each schema step comes from its own entry, in both formats, and works with the root entry's steps.
 for (const load of [(entry) => import(entry), createRequire(import.meta.url)]) {
+  const { parseForm, file, multiple, text } = await load("@lunarhue/forms-core/native");
+  const parse = parseForm({ upload: file(), tags: multiple(), q: text() });
+  const data = new FormData();
+  data.append("upload", new Blob(), "");
+  assert.equal(parse(data).upload, undefined);
+  data.set("upload", new Blob(), "empty.txt");
+  data.append("q", new Blob(), "file");
+  data.append("tags", new Blob(), "file");
+  data.append("tags", "text");
+  assert.deepEqual(parse(data), { upload: data.get("upload"), tags: ["text"], q: "" });
+
   const { withZod } = await load("@lunarhue/forms-core/zod");
   const { withValibot } = await load("@lunarhue/forms-core/valibot");
   const { z } = await load("zod");

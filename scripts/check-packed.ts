@@ -22,7 +22,7 @@ const solidPackage = "@lunarhue/forms-solid";
 
 /** Every published package and its public subpaths, besides `./package.json`. */
 const published: Readonly<Record<string, readonly string[]>> = {
-  [corePackage]: [".", "./adapter", "./zod", "./valibot"],
+  [corePackage]: [".", "./adapter", "./native", "./zod", "./valibot"],
   // `./legacy` is what an app aliases `#lunarhue/react` to when its bundler can't set conditions.
   [reactPackage]: [".", "./legacy"],
   [solidPackage]: [".", "./v1"],

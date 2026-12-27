@@ -1,3 +1,4 @@
+import { handleFormData, parseForm, text } from "@lunarhue/forms-core/native";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { type FormEvent, memo, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
@@ -28,6 +29,21 @@ beforeEach(() => {
   document.addEventListener("submit", record);
 });
 afterEach(() => { document.removeEventListener("submit", record); });
+
+it("reads uncontrolled inputs and the clicked submitter from React's wrapped event", () => {
+  const parse = parseForm({ q: text(), scope: text() });
+  const searches: ReturnType<typeof parse>[] = [];
+  render(
+    <form onSubmit={handleFormData((data) => { searches.push(parse(data)); })}>
+      <input name="q" defaultValue="forms" />
+      <button name="scope" value="all">All</button>
+      <button name="scope" value="docs">Docs</button>
+    </form>,
+  );
+  fireEvent.click(screen.getByText("Docs"));
+  expect(searches).toEqual([{ q: "forms", scope: "docs" }]);
+  expect(prevented).toEqual([true]);
+});
 
 /** A form whose `submit` can go without arguments. It keeps its identity for the life of the component. */
 const useTitled = (title: string) => useState(() => ({ submit: async (intent?: SaveArguments) => { saves.push([title, intent]); } }))[0];

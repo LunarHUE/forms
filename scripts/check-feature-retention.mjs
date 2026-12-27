@@ -4,6 +4,16 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { build } from "vite";
 
+// A query parser needs no DOM constructor, other readers, or mounted form.
+{
+  const { code, modules } = await bundle("native-search", `
+    import { parseForm, text, multiple } from "../packages/core/dist/esm/native.js";
+    export const parse = parseForm({ q: text(), tags: multiple() });
+  `);
+  assert.deepEqual(modules.filter(id => id.includes("/dist/esm/")).map(id => id.split("/dist/esm/")[1]), ["native.js"]);
+  assert.doesNotMatch(code, /new FormData|Number\.isSafeInteger|\.has\(|\.name\b/);
+}
+
 // Two custom features and the public `withHistory` all provide `history`, and `timeline` finds it by name.
 // A definition bundles only the one it uses.
 for (const selected of ["original", "replacement", "withHistory()"]) {

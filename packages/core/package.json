@@ -16,6 +16,7 @@
   "files": [
     "adapter",
     "dist",
+    "native",
     "valibot",
     "zod"
   ],
@@ -43,6 +44,17 @@
       "require": {
         "types": "./dist/cjs/adapter.d.ts",
         "default": "./dist/cjs/adapter.js"
+      }
+    },
+    "./native": {
+      "@lunarhue/source": "./src/native.ts",
+      "import": {
+        "types": "./dist/esm/native.d.ts",
+        "default": "./dist/esm/native.js"
+      },
+      "require": {
+        "types": "./dist/cjs/native.d.ts",
+        "default": "./dist/cjs/native.js"
       }
     },
     "./valibot": {
@@ -95,6 +107,24 @@
     "zod": "catalog:"
   },
   "size-limit": [
+    {
+      "name": "native: handleFormData",
+      "path": "dist/esm/native.js",
+      "import": "{ handleFormData }",
+      "limit": "500 B"
+    },
+    {
+      "name": "native: search",
+      "path": "dist/esm/native.js",
+      "import": "{ parseForm, text, multiple, handleFormData }",
+      "limit": "500 B"
+    },
+    {
+      "name": "native: all readers and submission",
+      "path": "dist/esm/native.js",
+      "import": "{ parseForm, text, multiple, checkbox, integer, file, handleFormData }",
+      "limit": "750 B"
+    },
     {
       "name": "define",
       "path": "dist/esm/index.js",
