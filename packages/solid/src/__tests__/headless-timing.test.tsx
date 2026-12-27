@@ -1,20 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { defineForm } from "../../../core/src/define/definition.js";
-import { fieldTiming, type Timed, type TimedHandle } from "../../../core/src/define/field-timing.js";
-import { pipe } from "../../../core/src/define/pipe.js";
-import { withFields } from "../../../core/src/define/with-fields.js";
-import { withOutput, type FieldsetError } from "../../../core/src/define/with-output.js";
-import { field, validate } from "../../../core/src/fields/field.js";
-import type { FieldsetInput, FieldsetOutput } from "../../../core/src/fields/fieldset.js";
-import { schemaField } from "../../../core/src/fields/schema.js";
-import type { StandardSchemaV1 } from "../../../core/src/standard-schema.js";
-import { createSubmissionEngine } from "../../../core/src/submission/engine.js";
-import { validateWith } from "../../../core/src/validation/dependencies.js";
+import {
+  createFieldState,
+  createForm,
+  define,
+  field,
+  type FieldsetOutput,
+  fieldTiming,
+  pipe,
+  schemaField,
+  type StandardSchemaV1,
+  type TimedHandle,
+  validate,
+  validateWith,
+  withFields,
+  withTimedValidation,
+} from "../index.js";
 import { get, getAs, mount, settle, typeText } from "./dom.js";
-import { createFieldsForm, createSource, type SolidForm } from "./headless-form.js";
 import { createEffect } from "./solid.js";
 
-// The timed checks of `mountFields`, through the adapter in headless-form.ts.
+// The timed checks of `createForm`.
 
 const ageSchema: StandardSchemaV1<string, number> = {
   "~standard": {
@@ -35,13 +39,11 @@ const fields = {
     ),
   ),
 };
-type Fields = typeof fields;
-type SignupForm = Timed<Fields, { readonly form: SolidForm<FieldsetInput<Fields>, string, FieldsetError> }>["form"];
 
-const onSubmit = vi.fn<(values: FieldsetOutput<Fields>) => Promise<string>>();
+const onSubmit = vi.fn<(values: FieldsetOutput<typeof fields>) => Promise<string>>();
 const onNext = vi.fn<(output: { name: string; age: number }) => void>();
-const signup = pipe(defineForm, withFields, withOutput)({ fields, onSubmit });
-const timing = fieldTiming();
+const signup = pipe(define, withFields, withTimedValidation(fieldTiming()))({ fields, onSubmit });
+const createSignup = () => createForm(signup);
 
 beforeEach(() => {
   required.mockReset().mockImplementation((value) => (value ? undefined : { message: "Required" }));
@@ -50,7 +52,7 @@ beforeEach(() => {
 });
 
 function TextField(props: { readonly handle: TimedHandle<string> }) {
-  const state = createSource(props.handle);
+  const state = createFieldState(props.handle);
   return (
     <>
       <input
@@ -65,14 +67,14 @@ function TextField(props: { readonly handle: TimedHandle<string> }) {
 }
 
 function mountSignup() {
-  let made: SignupForm | undefined;
+  let made: ReturnType<typeof createSignup> | undefined;
   /** What an effect that reads two fields saw. */
   const seen: string[] = [];
   const { host, dispose } = mount(() => {
-    const form = createFieldsForm({ definition: signup, engine: createSubmissionEngine, timing });
+    const form = createSignup();
     made = form;
-    const password = createSource(form.field("password"));
-    const confirm = createSource(form.field("confirm"));
+    const password = createFieldState(form.field("password"));
+    const confirm = createFieldState(form.field("confirm"));
     createEffect(
       () => `${password().value}/${confirm().value} ${confirm().errors.map(({ message }) => message).join()}`.trim(),
       (text) => void seen.push(text),

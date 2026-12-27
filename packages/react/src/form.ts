@@ -1,11 +1,15 @@
 import type { DefinedForm, DefinitionInstance, HeadlessForm, ResolveArgs } from "@lunarhue/forms-core";
 import { useEffect, useLayoutEffect, useState } from "react";
-import { problem } from "./problem.js";
+import { problem, warn } from "./problem.js";
 
 /** What `useForm` keeps for the form it made. */
 interface MadeForm {
   readonly definition: object;
   readonly instance: DefinitionInstance;
+  /** Another definition that the last render pass got. The form is replaced once a second pass gets the same one. */
+  readonly next?: object;
+  /** Every render makes its own definition, so none replaces the form. */
+  readonly unstable?: boolean;
 }
 
 /** The part of a definition with features that `useForm` reads its types from. Its `~mount` has the type of the whole form. */
@@ -26,6 +30,9 @@ const useBrowserLayoutEffect = typeof document === "undefined" ? useEffect : use
  * later render passes a different definition, as a hot reload does, `useForm`
  * makes a new form from it with the current props and returns that one from
  * then on. The old form's values are dropped.
+ *
+ * Call `define` outside the component. When every render makes a definition of
+ * its own, `useForm` keeps the first form and warns in development.
  */
 export const useForm: {
   /**
@@ -39,8 +46,7 @@ export const useForm: {
   ): Form;
   /**
    * Takes a definition whose fields are also checked on edits and blurs, as the next signature does. The form
-   * also has `validate`, and its handles have `handleBlur` and `pending`. Pass the
-   * `subscribe` and `get` of `pending` to `useSyncExternalStore`.
+   * also has `validate`, and its handles have `handleBlur` and `pending`, which `useFieldPending` reads.
    */
   <V extends object, Props, Result, Members extends { readonly field: unknown }, O = V>(
     // As below. `Members` has the form's own `field`, whose handles know more than those of `HeadlessForm`.
@@ -64,8 +70,10 @@ export const useForm: {
   /**
    * Takes a definition from `define` and the props its config
    * callback asks for, read on the first render only. The form's members don't
-   * subscribe the component. Read a field with `useFieldState`. Pass the
-   * `subscribe` and `get` of `form` or `form.status` to `useSyncExternalStore`.
+   * subscribe the component. Read a field with `useFieldState` and the
+   * submission with `useSubmitStatus`. For the whole form, use
+   * `useSyncExternalStore(form.subscribe, form.get, form.get)`. React needs the
+   * third argument to render on a server.
    *
    * An unmount cancels the pending submission and refuses later ones. So does
    * an `Activity` that hides the component, until it is shown again. The
@@ -85,7 +93,16 @@ export const useForm: {
   const [made, setMade] = useState(make);
   // A hot reload runs the module again and passes a new definition while React keeps the old form.
   // Swap in a form from the new definition. React renders again at once, before any child sees the old one.
-  if (made.definition !== definition) setMade(make());
+  // A `define` call in the component gives that render another definition again, and swapping would never end.
+  // So the first pass only notes the definition, and the second one swaps if it is still the same.
+  if (made.definition !== definition && !made.unstable) {
+    if (made.next === undefined) setMade({ ...made, next: definition });
+    else if (made.next === definition) setMade(make());
+    else {
+      warn("form:unstable");
+      setMade({ ...made, unstable: true });
+    }
+  }
   const { instance } = made;
   // React also runs the cleanup below when an `Activity` hides the component and when StrictMode mounts it
   // twice, so it must not dispose the form. A layout effect connects before the children's effects may submit.

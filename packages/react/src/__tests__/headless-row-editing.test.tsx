@@ -1,23 +1,30 @@
 import { act, fireEvent } from "@testing-library/react";
-import { type KeyboardEvent, type ReactNode, StrictMode, Suspense, use, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, StrictMode, Suspense, use, useEffect, useId, useState } from "react";
 import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineForm } from "../../../core/src/define/definition.js";
-import { fieldRows, type RowsForm } from "../../../core/src/define/field-rows.js";
-import { fieldTiming, type Timed } from "../../../core/src/define/field-timing.js";
-import { pipe } from "../../../core/src/define/pipe.js";
-import { withFields } from "../../../core/src/define/with-fields.js";
-import { withOutput } from "../../../core/src/define/with-output.js";
-import { each } from "../../../core/src/fields/each.js";
-import { field, validate } from "../../../core/src/fields/field.js";
-import type { Row } from "../../../core/src/fields/rows.js";
-import { createSubmissionEngine } from "../../../core/src/submission/engine.js";
-import { useFieldsForm, useFieldState, useRows, useSubmitStatus, useTypedText } from "./headless.js";
+import {
+  define,
+  each,
+  field,
+  fieldTiming,
+  pipe,
+  type Row,
+  type RowFieldHandle,
+  useFieldState,
+  useForm,
+  useRows,
+  useSubmitStatus,
+  useTextRef,
+  validate,
+  withFields,
+  withRows,
+  withTimedValidation,
+} from "../index.js";
 import { settle } from "./helpers.js";
 
 // Editing keyed rows in a page that the server rendered. The form comes from
-// the adapter in test/headless.tsx, and its labels and errors are written out
+// `useForm`, and its labels and errors are written out
 // here as an app would. Everything hydrates under StrictMode.
 
 const required = validate((value: string) => (value.trim() ? undefined : { message: "Required" }));
@@ -32,22 +39,21 @@ const start = {
   ],
 };
 type Line = (typeof start.lines)[number];
-type OrderForm = Timed<typeof fields, RowsForm<typeof fields, string>>["form"];
 
 const onSubmit = vi.fn<(values: typeof start) => Promise<string>>();
-const onStale = vi.fn<(row: Row) => void>();
-const order = pipe(defineForm, withFields, withOutput)({ fields, defaultValues: start, onSubmit });
+const order = pipe(define, withFields, withRows, withTimedValidation(fieldTiming()))({ fields, defaultValues: start, onSubmit });
+const useOrder = () => useForm(order);
+type OrderForm = ReturnType<typeof useOrder>;
 
 /** The form of each order on the page, by title. */
 const forms = new Map<string, OrderForm>();
-/** Live subscriptions of `LineRow`s to the array. */
+/** Live subscriptions of `LineRow`s to their names, one each. */
 let live = 0;
 /** Set by a test to hold back the hydration of the rows and the status. */
 let held: Promise<void> | undefined;
 
-/** The lines' handle, counting its subscriptions in `live`. */
-function countSubscriptions(form: OrderForm): ReturnType<typeof form.field<"lines">> {
-  const source = form.field("lines");
+/** `source`, counting its subscriptions in `live`. */
+function countSubscriptions(source: RowFieldHandle<string>): RowFieldHandle<string> {
   return {
     ...source,
     subscribe(listener) {
@@ -64,31 +70,25 @@ function countSubscriptions(form: OrderForm): ReturnType<typeof form.field<"line
 interface CellProps {
   readonly id: string;
   readonly label: string;
-  readonly value: string;
-  readonly errors: readonly string[];
-  readonly onText: (text: string) => void;
-  /** Gets the text that was in the input before it hydrated, if that isn't `value`. */
-  readonly onTyped: (text: string) => void;
-  readonly onBlur: () => void;
+  readonly handle: RowFieldHandle<string>;
 }
 
-function Cell({ id, label, value, errors, onText, onTyped, onBlur }: CellProps) {
-  const input = useRef<HTMLInputElement>(null);
-  useTypedText(input, value, onTyped);
+function Cell({ id, label, handle }: CellProps) {
+  const { value, errors } = useFieldState(handle);
   const invalid = errors.length > 0 || undefined;
   return (
     <>
       <label htmlFor={id}>{label}</label>
       <input
-        ref={input}
+        ref={useTextRef(handle)}
         id={id}
         value={value}
         aria-invalid={invalid}
         aria-describedby={invalid && `${id}-error`}
-        onChange={(event) => onText(event.target.value)}
-        onBlur={onBlur}
+        onChange={(event) => handle.setValue(event.target.value)}
+        onBlur={() => handle.setTouched()}
       />
-      {invalid && <p id={`${id}-error`}>{errors.join(", ")}</p>}
+      {invalid && <p id={`${id}-error`}>{errors.map(({ message }) => message).join(", ")}</p>}
     </>
   );
 }
@@ -96,34 +96,13 @@ function Cell({ id, label, value, errors, onText, onTyped, onBlur }: CellProps) 
 interface LineRowProps {
   readonly form: OrderForm;
   readonly row: Row;
+  readonly index: number;
   readonly id: string;
 }
 
-/** Finds its own item, so it also renders on commits its parent hasn't rendered yet. */
-function LineRow({ form, row, id }: LineRowProps) {
-  const [handle] = useState(() => countSubscriptions(form));
+function LineRow({ form, row, index, id }: LineRowProps) {
   const rows = form.rows("lines");
-  const list = useRows(form.field("lines"), rows);
-  const { errors } = useFieldState(handle);
-  const index = list.rows.indexOf(row);
-  const item = list.items[index];
-  if (!item) return null;
-
-  /** Changes one cell of the row as it is now, which may be newer than what this rendered. */
-  const edit = (key: "name" | "quantity", change: (text: string) => string) => {
-    const now = rows.get();
-    const line = now.items[now.rows.indexOf(row)];
-    if (line) rows.set(row, { ...line, [key]: change(line[key]) });
-  };
-  const cell = (key: "name" | "quantity") => ({
-    id: `${id}-${key}`,
-    value: item[key],
-    errors: errors.flatMap(({ message, path }) => (path?.[1] === index && path[2] === key ? [message] : [])),
-    onText: (text: string) => edit(key, () => text),
-    // An edit since the server rendered the cell is newer than the typed text.
-    onTyped: (text: string) => edit(key, (now) => (now === item[key] ? text : now)),
-    onBlur: () => handle.setTouched(),
-  });
+  const [name] = useState(() => countSubscriptions(rows.field(row, "name")));
   /** Alt with an arrow key moves the row and leaves the focus in the input. */
   const onKeyDown = (event: KeyboardEvent) => {
     if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
@@ -132,17 +111,17 @@ function LineRow({ form, row, id }: LineRowProps) {
   };
   return (
     <li onKeyDown={onKeyDown}>
-      <Cell label={`Name of line ${index + 1}`} {...cell("name")} />
-      <Cell label={`Quantity of line ${index + 1}`} {...cell("quantity")} />
+      <Cell label={`Name of line ${index + 1}`} id={`${id}-name`} handle={name} />
+      <Cell label={`Quantity of line ${index + 1}`} id={`${id}-quantity`} handle={rows.field(row, "quantity")} />
       <button type="button" onClick={() => rows.remove(row)}>{`Remove line ${index + 1}`}</button>
     </li>
   );
 }
 
-function Lines({ form, id }: Omit<LineRowProps, "row">) {
+function Lines({ form, id }: Pick<LineRowProps, "form" | "id">) {
   if (held) use(held);
-  const { rows } = useRows(form.field("lines"), form.rows("lines"));
-  return <ol>{rows.map((row) => <LineRow key={row.id} form={form} row={row} id={`${id}-${row.id}`} />)}</ol>;
+  const rows = useRows(form.rows("lines"));
+  return <ol>{rows.map((row, index) => <LineRow key={row.id} form={form} row={row} index={index} id={`${id}-${row.id}`} />)}</ol>;
 }
 
 function Status({ form }: Pick<LineRowProps, "form">) {
@@ -151,7 +130,7 @@ function Status({ form }: Pick<LineRowProps, "form">) {
 
 function Order({ title }: { readonly title: string }) {
   const id = useId();
-  const form = useFieldsForm({ definition: order, engine: createSubmissionEngine, rows: fieldRows({ onStale }), timing: fieldTiming() });
+  const form = useOrder();
   useEffect(() => {
     forms.set(title, form);
   }, [form, title]);
@@ -174,7 +153,6 @@ let root: Root | undefined;
 
 beforeEach(() => {
   onSubmit.mockReset().mockResolvedValue("saved");
-  onStale.mockReset();
   recoverable.mockReset();
   consoleError.mockReset().mockImplementation(() => {});
   forms.clear();
@@ -452,7 +430,8 @@ describe("a focused input", () => {
     expect(caret()).toEqual([element, 1, 3]);
     expect(labelOf(element)).toBe(`Name of line ${to}`);
     // The move isn't a blur.
-    expect(current().field("lines").get().touched).toBe(false);
+    const rows = current().rows("lines");
+    expect(rows.get().rows.map((row) => rows.field(row, "name").get().touched)).toEqual([false, false, false]);
 
     type("o");
     type("p");
@@ -546,7 +525,6 @@ describe("cleanup", () => {
     expect(document.activeElement).toBe(document.body);
     expect(section().querySelector(`[for="${id}"], [id^="${id}"]`)).toBeNull();
     expect(live).toBe(5);
-    expect(onStale.mock.calls).toEqual([[row]]);
 
     act(() => {
       rows.set(row, { sku: "ink", name: "late", quantity: "" });
@@ -574,7 +552,7 @@ describe("cleanup", () => {
     expect(container.innerHTML).toBe("");
     expect(await pending).toMatchObject({ status: "cancelled" });
     expect(await form.submit()).toMatchObject({ status: "cancelled" });
-    act(() => form.rows("lines").replace([]));
+    act(() => form.field("lines").setValue([]));
 
     // A later request starts from the definition's values.
     serve();

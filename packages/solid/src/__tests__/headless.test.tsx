@@ -1,13 +1,19 @@
 import { createSignal, Show } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
-import { defineForm } from "../../../core/src/define/definition.js";
-import type { MountFormOptions } from "../../../core/src/define/headless.js";
-import { field as declareField, validate } from "../../../core/src/fields/field.js";
-import type { StateHandle } from "../../../core/src/internal/field-handle.js";
-import { createSubmissionEngine } from "../../../core/src/submission/engine.js";
-import { validateFields } from "../../../core/src/validation/run.js";
+import {
+  createFieldState,
+  createForm,
+  define,
+  type DefinedForm,
+  field as declareField,
+  pipe,
+  type SolidHeadlessForm,
+  type StateHandle,
+  validate,
+  withFields,
+  withValidation,
+} from "../index.js";
 import { get, getAs, mount, settle, typeText } from "./dom.js";
-import { createHeadlessForm, createSource, type SolidForm } from "./headless-form.js";
 import { createEffect } from "./solid.js";
 
 interface Values {
@@ -21,27 +27,38 @@ interface Save {
   readonly fail: (error: unknown) => void;
 }
 
+interface ContactDefinition {
+  readonly definition: DefinedForm<Values, Values, { name: string }, Promise<string>>;
+  readonly saves: Save[];
+}
+
+const saveIn = (saves: Save[]) => (values: Values) => new Promise<string>((done, fail) => void saves.push({ values, done, fail }));
+
 /** A definition whose saves are settled by hand, in `saves`. */
-function defineContact() {
+function defineContact(): ContactDefinition {
   const saves: Save[] = [];
-  const definition = defineForm(({ name }: { name: string }) => ({
-    defaultValues: { name, age: 36 },
-    onSubmit: (values) => new Promise<string>((done, fail) => void saves.push({ values, done, fail })),
+  return { definition: define(({ name }: { name: string }) => ({ defaultValues: { name, age: 36 }, onSubmit: saveIn(saves) })), saves };
+}
+
+const required = (value: string) => (value ? undefined : { message: "Required" });
+
+/** `defineContact` that checks the name on a submit. */
+function defineChecked(check = required): ContactDefinition {
+  const saves: Save[] = [];
+  const definition = pipe(define, withFields, withValidation)(({ name }: { name: string }) => ({
+    fields: { name: declareField("", validate(check)), age: declareField(36) },
+    defaultValues: { name },
+    onSubmit: saveIn(saves),
   }));
   return { definition, saves };
 }
-
-type Check = MountFormOptions<Values, { name: string }, string>["validate"];
-
-const fields = { name: declareField("", validate((value: string) => (value ? undefined : { message: "Required" }))) };
-const checkName: Check = (form) => validateFields(form, fields);
 
 interface TextFieldProps {
   readonly handle: StateHandle<string>;
 }
 
 function TextField(props: TextFieldProps) {
-  const field = createSource(props.handle);
+  const field = createFieldState(props.handle);
   return (
     <>
       <input
@@ -61,7 +78,7 @@ interface NumberFieldProps {
 }
 
 function NumberField(props: NumberFieldProps) {
-  const field = createSource(props.handle);
+  const field = createFieldState(props.handle);
   return (
     <input
       name={props.handle.key}
@@ -73,17 +90,13 @@ function NumberField(props: NumberFieldProps) {
 }
 
 interface ContactProps {
-  readonly definition: ReturnType<typeof defineContact>["definition"];
+  readonly definition: ContactDefinition["definition"];
   readonly name: string;
-  readonly check: Check;
-  readonly onForm: (form: SolidForm<Values, string>) => void;
+  readonly onForm: (form: SolidHeadlessForm<Values, string>) => void;
 }
 
 function Contact(props: ContactProps) {
-  const form = createHeadlessForm(
-    { definition: props.definition, engine: createSubmissionEngine, validate: props.check },
-    { name: props.name },
-  );
+  const form = createForm(props.definition, { name: props.name });
   props.onForm(form);
   const result = () => {
     const status = form.status();
@@ -120,10 +133,10 @@ async function submitThrough(host: ParentNode, saves: readonly Save[]) {
   await settle();
 }
 
-function mountContact(name = "Ada", contact = defineContact(), check?: Check) {
-  let form: SolidForm<Values, string> | undefined;
+function mountContact(name = "Ada", contact = defineContact()) {
+  let form: SolidHeadlessForm<Values, string> | undefined;
   const { host, dispose } = mount(() => (
-    <Contact definition={contact.definition} name={name} check={check} onForm={(made) => (form = made)} />
+    <Contact definition={contact.definition} name={name} onForm={(made) => (form = made)} />
   ));
   if (!form) throw new Error("The form was not created.");
   return { host, dispose, form, saves: contact.saves };
@@ -152,11 +165,11 @@ describe("fields", () => {
   it("wakes only the readers of what changed", async () => {
     const { definition, saves } = defineContact();
     const runs = { name: 0, age: 0, status: 0 };
-    let form: SolidForm<Values, string> | undefined;
+    let form: SolidHeadlessForm<Values, string> | undefined;
     mount(() => {
-      const made = createHeadlessForm({ definition, engine: createSubmissionEngine }, { name: "Ada" });
+      const made = createForm(definition, { name: "Ada" });
       form = made;
-      const readers = { name: createSource(made.field("name")), age: createSource(made.field("age")), status: made.status };
+      const readers = { name: createFieldState(made.field("name")), age: createFieldState(made.field("age")), status: made.status };
       for (const key of ["name", "age", "status"] as const) {
         createEffect(
           () => {
@@ -187,12 +200,12 @@ describe("fields", () => {
   it("shows an effect that reads two fields each commit whole", async () => {
     const { definition } = defineContact();
     const seen: string[] = [];
-    let form: SolidForm<Values, string> | undefined;
+    let form: SolidHeadlessForm<Values, string> | undefined;
     mount(() => {
-      const made = createHeadlessForm({ definition, engine: createSubmissionEngine }, { name: "Ada" });
+      const made = createForm(definition, { name: "Ada" });
       form = made;
-      const name = createSource(made.field("name"));
-      const age = createSource(made.field("age"));
+      const name = createFieldState(made.field("name"));
+      const age = createFieldState(made.field("age"));
       createEffect(() => `${name().value} ${age().value}`, (value) => void seen.push(value));
       return null;
     });
@@ -211,9 +224,9 @@ describe("fields", () => {
     const { definition } = defineContact();
     const [shown, setShown] = createSignal(true);
     let live = 0;
-    let form: SolidForm<Values, string> | undefined;
+    let form: SolidHeadlessForm<Values, string> | undefined;
     const { host } = mount(() => {
-      const made = createHeadlessForm({ definition, engine: createSubmissionEngine }, { name: "Ada" });
+      const made = createForm(definition, { name: "Ada" });
       form = made;
       const name = made.field("name");
       const counted: StateHandle<string> = {
@@ -278,7 +291,7 @@ describe("submit", () => {
 
 describe("validation", () => {
   it("shows the issue instead of saving, then saves the corrected values", async () => {
-    const { host, saves } = mountContact("", defineContact(), checkName);
+    const { host, saves } = mountContact("", defineChecked());
     press(host);
     await vi.waitFor(() => expect(text(host, "output")).toBe("invalid"));
     expect(text(host, ".errors")).toBe("Required");
@@ -295,9 +308,9 @@ describe("validation", () => {
   });
 
   it("keeps the issues of two forms apart, also when one unmounts", async () => {
-    const contact = defineContact();
-    const first = mountContact("", contact, checkName);
-    const second = mountContact("", contact, checkName);
+    const contact = defineChecked();
+    const first = mountContact("", contact);
+    const second = mountContact("", contact);
     press(first.host);
     await vi.waitFor(() => expect(text(first.host, "output")).toBe("invalid"));
     expect(text(first.host, ".errors")).toBe("Required");
@@ -314,8 +327,8 @@ describe("validation", () => {
   });
 
   it("doesn't check a form that has unmounted", async () => {
-    const check = vi.fn<NonNullable<Check>>(checkName);
-    const { dispose, form } = mountContact("", defineContact(), check);
+    const check = vi.fn<typeof required>(required);
+    const { dispose, form } = mountContact("", defineChecked(check));
     dispose();
     expect(await form.submit()).toMatchObject({ status: "cancelled" });
     expect(check).not.toHaveBeenCalled();

@@ -1,19 +1,25 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Activity, useEffect, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { defineForm } from "../../../core/src/define/definition.js";
-import { fieldRows, type RowsForm } from "../../../core/src/define/field-rows.js";
-import { pipe } from "../../../core/src/define/pipe.js";
-import { withFields } from "../../../core/src/define/with-fields.js";
-import { withOutput } from "../../../core/src/define/with-output.js";
-import { each } from "../../../core/src/fields/each.js";
-import { field, validate } from "../../../core/src/fields/field.js";
-import type { Row } from "../../../core/src/fields/rows.js";
-import { createSubmissionEngine } from "../../../core/src/submission/engine.js";
-import { useFieldsForm, useFieldState, useRows, useSubmitStatus } from "./headless.js";
+import {
+  define,
+  each,
+  field,
+  pipe,
+  type Row,
+  type RowFieldHandle,
+  useFieldState,
+  useForm,
+  useRows,
+  useSubmitStatus,
+  validate,
+  withFields,
+  withRows,
+  withValidation,
+} from "../index.js";
 import { type Commits, settle, useCommits } from "./helpers.js";
 
-// The rows of `mountFields`, through the adapter in test/headless.tsx.
+// The rows of `useForm`, checked on a submit.
 // Testing Library renders everything here under StrictMode.
 
 const members = each(
@@ -24,19 +30,18 @@ const fields = { title: field(""), members };
 const start = { title: "Team", members: [{ id: 1, email: "a" }, { id: 2, email: "" }, { id: 3, email: "c" }] };
 
 const onSubmit = vi.fn<(values: typeof start) => Promise<string>>();
-const onStale = vi.fn<(row: Row) => void>();
 const commits: Commits = new Map();
 /** The form of each team, by label. */
 const forms = new Map<string, TeamForm>();
-/** Live subscriptions of `MemberRow`s to the array. */
+/** Live subscriptions of `MemberRow`s, one each. */
 let live = 0;
 
-const team = pipe(defineForm, withFields, withOutput)({ fields, defaultValues: start, onSubmit });
-type TeamForm = RowsForm<typeof fields, string>["form"];
+const team = pipe(define, withFields, withRows, withValidation)({ fields, defaultValues: start, onSubmit });
+const useTeam = () => useForm(team);
+type TeamForm = ReturnType<typeof useTeam>;
 
 beforeEach(() => {
   onSubmit.mockReset().mockResolvedValue("saved");
-  onStale.mockReset();
   commits.clear();
   forms.clear();
   live = 0;
@@ -47,9 +52,8 @@ interface MemberRowProps {
   readonly row: Row;
 }
 
-/** The members' handle, counting its subscriptions in `live`. */
-function countSubscriptions(form: TeamForm): ReturnType<typeof form.field<"members">> {
-  const source = form.field("members");
+/** `source`, counting its subscriptions in `live`. */
+function countSubscriptions(source: RowFieldHandle<string>): RowFieldHandle<string> {
   return {
     ...source,
     subscribe(listener) {
@@ -63,38 +67,34 @@ function countSubscriptions(form: TeamForm): ReturnType<typeof form.field<"membe
   };
 }
 
-/** Finds its own item and errors, so it also renders on commits its parent hasn't rendered yet. */
 function MemberRow({ form, row }: MemberRowProps) {
-  const [handle] = useState(() => countSubscriptions(form));
   const rows = form.rows("members");
-  const list = useRows(form.field("members"), rows);
-  const { errors } = useFieldState(handle);
-  const index = list.rows.indexOf(row);
-  const item = list.items[index];
-  if (!item) return null;
+  const [email] = useState(() => countSubscriptions(rows.field(row, "email")));
+  const { value, errors } = useFieldState(email);
+  const { value: id } = useFieldState(rows.field(row, "id"));
   return (
     <li>
       <input
-        aria-label={`email ${item.id}`}
-        data-errors={errors.flatMap(({ message, path }) => (path?.[1] === index ? [message] : [])).join(", ")}
-        value={item.email}
-        onChange={(event) => rows.set(row, { ...item, email: event.target.value })}
+        aria-label={`email ${id}`}
+        data-errors={errors.map(({ message }) => message).join(", ")}
+        value={value}
+        onChange={(event) => email.setValue(event.target.value)}
       />
-      <button type="button" onClick={() => rows.move(row, 0)}>{`first ${item.id}`}</button>
-      <button type="button" onClick={() => rows.remove(row)}>{`remove ${item.id}`}</button>
+      <button type="button" onClick={() => rows.move(row, 0)}>{`first ${id}`}</button>
+      <button type="button" onClick={() => rows.remove(row)}>{`remove ${id}`}</button>
     </li>
   );
 }
 
 function Members({ form, label }: { readonly form: TeamForm; readonly label: string }) {
   useCommits(commits, `${label} members`);
-  const { rows } = useRows(form.field("members"), form.rows("members"));
+  const rows = useRows(form.rows("members"));
   return <ul>{rows.map((row) => <MemberRow key={row.id} form={form} row={row} />)}</ul>;
 }
 
 function Team(props: { readonly label?: string }) {
   const label = props.label ?? "team";
-  const form = useFieldsForm({ definition: team, engine: createSubmissionEngine, rows: fieldRows({ onStale }) });
+  const form = useTeam();
   const { status } = useSubmitStatus(form);
   useEffect(() => {
     forms.set(label, form);
@@ -154,15 +154,17 @@ describe("rows", () => {
     expect(view().inputs).toEqual([c, a, b]);
     expect(view().inputs[0]).toBe(c);
     expect(live).toBe(3);
-    expect(onStale).not.toHaveBeenCalled();
 
-    const removed = current().rows("members").get().rows[1];
+    const rows = current().rows("members");
+    const removed = rows.get().rows[1];
+    if (!removed) throw new Error("The row is missing.");
     view().click("remove 1");
     expect(view().inputs[0]).toBe(c);
     expect(view().inputs[1]).toBe(b);
     expect(view().inputs).toHaveLength(2);
     expect(live).toBe(2);
-    expect(onStale.mock.calls).toEqual([[removed]]);
+    act(() => rows.set(removed, { id: 1, email: "late" }));
+    expect(view().rows).toEqual(["email 3=c", "email 2="]);
 
     fireEvent.change(screen.getByLabelText("email 2"), { target: { value: "b" } });
     expect(view().rows).toEqual(["email 3=c", "email 2=b"]);
@@ -306,6 +308,5 @@ describe("lifecycle", () => {
     expect(view().rows).toEqual(["email 2= Required", "email 1=a", "email 3=c"]);
     expect(view().inputs[0]).toBe(invalid);
     expect(rows.get().rows[0]).toBe(row);
-    expect(onStale).not.toHaveBeenCalled();
   });
 });

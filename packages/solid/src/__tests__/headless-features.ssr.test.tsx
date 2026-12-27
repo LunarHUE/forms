@@ -20,7 +20,7 @@ it("renders keyed rows with their labels, and starts no resource or submission",
   expect(render()).toBe(rosterHtml);
   // Each request has a form of its own, whose row ids start over.
   const [first] = forms;
-  first?.rows("people").replace([]);
+  first?.field("people").setValue([]);
   expect(render()).toBe(rosterHtml);
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   expect(log.filter((entry) => entry === "setup")).toHaveLength(2);

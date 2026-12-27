@@ -1,9 +1,7 @@
 import { expect, it } from "vitest";
 import * as core from "@lunarhue/forms-core";
-import { mountForm } from "../../core/src/define/headless.js";
-import { createSubmissionEngine } from "../../core/src/submission/engine.js";
 import * as solid from "./index.js";
-import { configOption, define, field, withFields, type ConfigOption } from "./index.js";
+import { configOption, define, field, withFeature, withFields, type ConfigOption } from "./index.js";
 
 interface Label extends ConfigOption {
   readonly label: (values: this["~form"]["input"]) => string;
@@ -19,7 +17,8 @@ it("re-exports core's define and its custom definitions, which mount", async () 
     label: (values) => values.name,
   }));
   expect(contact.resolve({ name: "Ada" }).label({ name: "Grace", city: "" })).toBe("Grace");
-  const { form } = mountForm({ definition: contact, engine: createSubmissionEngine }, { name: "Ada" });
+  // The step gives `~mount` the type of the whole form.
+  const { form } = withFeature(contact, "ready", () => true)["~mount"]({ name: "Ada" });
   expect(await form.submit()).toMatchObject({ status: "succeeded", result: "Ada, Oslo" });
 });
 

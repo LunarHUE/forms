@@ -8,7 +8,7 @@
 import type { Owner } from "solid-js";
 
 export { isServer } from "@solidjs/web";
-export { createSignal, isHydrating } from "solid-js";
+export { createMemo, createSignal, isHydrating } from "solid-js";
 import { createEffect, isDisposed } from "solid-js";
 
 /** Returns a check that is true once `owner` is disposed. */
@@ -26,4 +26,9 @@ export const batch = <T>(fn: () => T): T => fn();
  */
 export const onMounted = (fn: () => void): void => {
   createEffect(() => {}, fn);
+};
+
+/** Runs `fn` after each change of `source` is in the DOM, in the flush that made it. Takes a hydration id, as `onMounted` does. */
+export const onRendered = (source: () => unknown, fn: () => void): void => {
+  createEffect(source, () => fn());
 };

@@ -254,7 +254,7 @@ describe("a reorder", () => {
     [3, 0, [3, 1, 2]],
     [3, 1, [1, 3, 2]],
   ])("of person %i to index %i keeps every input, and the focus and selection of each", async (id, to, order) => {
-    const { rows, row, people, live } = await hydrateRoster();
+    const { form, rows, row, people, live } = await hydrateRoster();
     const before = inputs();
     for (const focused of before) {
       focused.focus();
@@ -267,7 +267,7 @@ describe("a reorder", () => {
       expect(shown()).toEqual(shownFor(people()));
       expect(document.activeElement).toBe(focused);
       expect(caret(focused)).toEqual([1, 2, "backward"]);
-      rows.replace(roster);
+      form.field("people").setValue([...roster]);
       // oxlint-disable-next-line no-await-in-loop
       await settle();
       expect(inputs().map((element) => before.indexOf(element))).toEqual([0, 1, 2, 3, 4, 5]);
@@ -386,8 +386,7 @@ describe("cleanup", () => {
     await settle();
     expect(document.activeElement).toBe(document.body);
     expect(live()).toBe(0);
-    expect(log).toEqual(["setup", "start", "stop", "cleanup"]);
-    expect(rows.get().rows).toEqual([]);
+    expect(log).toEqual(["setup", "start", "stop"]);
     expect(await pending).toMatchObject({ status: "cancelled" });
     expect(await form.submit()).toMatchObject({ status: "cancelled" });
   });

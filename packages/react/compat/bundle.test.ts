@@ -28,7 +28,8 @@ interface Bundle {
   useFieldState(handle: unknown): { readonly value: string };
 }
 
-it("bundles for React 17 with no warning and loads in Node's ESM loader", async () => {
+// A whole Vite build, which can take longer than the default 5 seconds while the other projects run.
+it("bundles for React 17 with no warning and loads in Node's ESM loader", { timeout: 60_000 }, async () => {
   expect(version.startsWith("17.")).toBe(true);
   const logs: Log[] = [];
   await build({

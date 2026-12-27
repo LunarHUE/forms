@@ -250,7 +250,7 @@ it("takes a text input's ref from the handle of a string field", () => {
   });
   const mounted = () => {
     const form = createForm(texts);
-    expectTypeOf(createTextRef(form.field("name"))).toEqualTypeOf<(element: HTMLInputElement) => void>();
+    expectTypeOf(createTextRef(form.field("name"))).toEqualTypeOf<(element: HTMLInputElement | HTMLTextAreaElement) => void>();
     createTextRef(form.field("note"));
     // @ts-expect-error typed text isn't a number
     createTextRef(form.field("age"));

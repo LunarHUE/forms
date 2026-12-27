@@ -1,24 +1,26 @@
 import { beforeEach, expect, it } from "vitest";
-import { defineForm } from "../../../core/src/define/definition.js";
-import { fieldTiming, type TimedHandle } from "../../../core/src/define/field-timing.js";
-import { pipe } from "../../../core/src/define/pipe.js";
-import { withFields } from "../../../core/src/define/with-fields.js";
-import { withOutput } from "../../../core/src/define/with-output.js";
-import { field } from "../../../core/src/fields/field.js";
-import { createSubmissionEngine } from "../../../core/src/submission/engine.js";
-import { validateAsync } from "../../../core/src/validation/validate-async.js";
-import { createFieldPending } from "../index.js";
+import {
+  createFieldPending,
+  createFieldState,
+  createForm,
+  define,
+  field,
+  fieldTiming,
+  pipe,
+  type TimedHandle,
+  validateAsync,
+  withFields,
+  withTimedValidation,
+} from "../index.js";
 import { get, getAs, mount, settle, typeText } from "./dom.js";
-import { createFieldsForm, createSource } from "./headless-form.js";
 import { createEffect } from "./solid.js";
 
-// The pending state of timed checks, through `createFieldPending` and the adapter in headless-form.ts.
+// The pending state of timed checks, through `createFieldPending`.
 
 const answers: (() => void)[] = [];
 const ask = validateAsync((_value: string) =>
   new Promise<{ message: string }>((resolve) => { answers.push(() => { resolve({ message: "Taken" }); }); }));
-const definition = pipe(defineForm, withFields, withOutput)({ fields: { name: field("", ask), email: field("", ask) } });
-const timing = fieldTiming({ on: "input" });
+const definition = pipe(define, withFields, withTimedValidation(fieldTiming({ on: "input" })))({ fields: { name: field("", ask), email: field("", ask) } });
 /** What an effect that reads only a field's pending state saw. */
 const spins: string[] = [];
 /** What an effect that also reads its errors saw. */
@@ -32,7 +34,7 @@ beforeEach(() => {
 
 function TextField(props: { readonly handle: TimedHandle<string> }) {
   const { handle } = props;
-  const state = createSource(handle);
+  const state = createFieldState(handle);
   const pending = createFieldPending(handle);
   createEffect(pending, (now) => void spins.push(`${handle.key} ${String(now)}`));
   createEffect(
@@ -49,7 +51,7 @@ function TextField(props: { readonly handle: TimedHandle<string> }) {
 
 function mountSignup() {
   const { host, dispose } = mount(() => {
-    const form = createFieldsForm({ definition, engine: createSubmissionEngine, timing });
+    const form = createForm(definition);
     return (
       <>
         <TextField handle={form.field("name")} />

@@ -1,191 +1,246 @@
-import type { Accessor } from "solid-js";
-import { expectTypeOf, it } from "vitest";
-import { defineForm } from "../../../core/src/define/definition.js";
-import { fieldRows } from "../../../core/src/define/field-rows.js";
-import { fieldTiming, type TimedHandle } from "../../../core/src/define/field-timing.js";
-import type { HeadlessForm, SubmitStatus } from "../../../core/src/define/headless.js";
-import { pipe } from "../../../core/src/define/pipe.js";
-import { withFields } from "../../../core/src/define/with-fields.js";
-import { type FieldsetError, withOutput } from "../../../core/src/define/with-output.js";
-import { type Connection, connection } from "../../../core/src/features/connection.js";
-import { feature, type FeatureContext } from "../../../core/src/features/feature.js";
-import type { ArrayRows } from "../../../core/src/fields/array-rows.js";
-import { each } from "../../../core/src/fields/each.js";
-import { field } from "../../../core/src/fields/field.js";
-import { schemaField } from "../../../core/src/fields/schema.js";
-import type { FieldState } from "../../../core/src/internal/field-handle.js";
-import type { StandardSchemaV1 } from "../../../core/src/standard-schema.js";
-import { createSubmissionEngine, type Settlement } from "../../../core/src/submission/engine.js";
-import type { FieldsetResult } from "../../../core/src/validation/fieldset.js";
-import { createFieldsForm, createHeadlessForm, createRowsSource, createSource, type RowsState, type SolidForm } from "./headless-form.js";
+import { expectTypeOf, test } from "vitest";
+import {
+  createFieldState,
+  createForm,
+  createRows,
+  createTextRef,
+  createWebSubmit,
+  define,
+  each,
+  field,
+  type FieldsetError,
+  type FieldsetResult,
+  type FieldState,
+  fieldTiming,
+  type KeyedRows,
+  pipe,
+  type Row,
+  schemaField,
+  type Settlement,
+  type StandardSchemaV1,
+  type SubmitStatus,
+  type TimedHandle,
+  withFeature,
+  withFields,
+  withReject,
+  withRows,
+  withSubmission,
+  withTimedValidation,
+  withValidation,
+} from "../index.js";
 
-const engine = createSubmissionEngine;
-
-const contact = defineForm(({ name }: { name: string }) => ({
-  defaultValues: { name, age: 36 },
-  onSubmit: async (values) => values.name.length,
-}));
-
-const define = pipe(defineForm, withFields, withOutput);
-const fields = { title: field(""), members: each({ id: field(0), email: field("") }, { keyOf: ({ id }) => id }) };
-const team = define(({ title }: { readonly title: string }) => ({
-  fields,
-  defaultValues: { title },
-  onSubmit: (values) => Promise.resolve(values.members.length),
-}));
-declare const toNumber: StandardSchemaV1<string, number>;
-const signup = define(({ name }: { readonly name: string }) => ({
-  fields: { name: field(""), age: schemaField(toNumber, ""), members: fields.members },
-  defaultValues: { name },
+const contact = define(({ name }: { readonly name: string }) => ({
+  defaultValues: { name, age: 1 },
   onSubmit: (values) => Promise.resolve(values.age),
 }));
+// `fetch` takes the signal as it is where the DOM's types are loaded.
+const saved = define({
+  defaultValues: { name: "" },
+  onSubmit: async (values, { signal }) => {
+    const response = await fetch("/contact", { method: "POST", body: values.name, signal });
+    return response.status;
+  },
+});
+const plain = define({ defaultValues: { name: "" } });
+
+const fields = { title: field(""), members: each({ id: field(0), email: field("") }, { keyOf: ({ id }) => id }) };
+const teamConfig = ({ title }: { readonly title: string }) => ({
+  fields,
+  defaultValues: { title },
+  onSubmit: (values: { members: Member[] }) => Promise.resolve(values.members.length),
+});
+const team = pipe(define, withFields, withRows)(teamConfig);
+const unkeyed = pipe(define, withFields, withValidation)(teamConfig);
+declare const toNumber: StandardSchemaV1<string, number>;
+const signupConfig = ({ name }: { readonly name: string }) => ({
+  fields: { name: field(""), age: schemaField(toNumber, ""), members: fields.members },
+  defaultValues: { name },
+  onSubmit: (values: { age: number }) => Promise.resolve(values.age),
+});
+const signup = pipe(define, withFields, withTimedValidation(fieldTiming()))(signupConfig);
+const both = pipe(define, withFields, withRows, withTimedValidation(fieldTiming()))(signupConfig);
 type Validated<Output> = FieldsetResult<Output> | Promise<FieldsetResult<Output>>;
 interface Member {
   id: number;
   email: string;
 }
 
-it("infers the fields, status and result from the definition", () => {
-  const form = createHeadlessForm({ definition: contact, engine }, { name: "Ada" });
-  expectTypeOf(createSource(form.field("name"))).toEqualTypeOf<Accessor<FieldState<string>>>();
-  expectTypeOf(createSource(form.field("age"))().value).toEqualTypeOf<number>();
-  expectTypeOf(form.status).toEqualTypeOf<Accessor<SubmitStatus<number>>>();
+interface SaveArguments {
+  action: "draft" | "publish";
+  notify: boolean;
+}
+const post = pipe(define, withFields, withRows, withTimedValidation(fieldTiming()), withSubmission<SaveArguments>())(
+  ({ action }: { readonly action: SaveArguments["action"] }) => ({
+    fields: { title: field(""), age: schemaField(toNumber, ""), members: fields.members },
+    submitDefaults: { action, notify: false },
+    onSubmit: async (values, { intent, reject }) => {
+      expectTypeOf(values.age).toEqualTypeOf<number>();
+      expectTypeOf(intent).toEqualTypeOf<SaveArguments>();
+      reject({ title: { message: "Taken" } });
+      return values.age;
+    },
+  }),
+);
+const strict = pipe(define, withSubmission<SaveArguments>())({ defaultValues: { title: "" }, onSubmit: (_values, { intent }) => intent.action });
+const rejecting = pipe(define, withReject)({
+  defaultValues: { title: "" },
+  onSubmit: (_values, { reject }) => {
+    // @ts-expect-error There is no such field.
+    reject({ titel: { message: "Taken" } });
+    return 1;
+  },
+});
+
+function Contact() {
+  const form = createForm(contact, { name: "Ada" });
+  expectTypeOf(createFieldState(form.field("name"))().value).toEqualTypeOf<string>();
+  expectTypeOf(createFieldState(form.field("age"))().value).toEqualTypeOf<number>();
+  expectTypeOf(form.status()).toEqualTypeOf<SubmitStatus<number>>();
   expectTypeOf(form.submit()).toEqualTypeOf<Promise<Settlement<undefined, number>>>();
   expectTypeOf(form.run(() => 1)).toEqualTypeOf<number>();
   form.reset({ values: { name: "", age: 1 } });
-  // @ts-expect-error No such field.
-  form.field("nmae");
-  // @ts-expect-error The age is a number.
-  form.field("age").setValue("37");
   // @ts-expect-error The age is missing.
   form.reset({ values: { name: "" } });
-});
+  // @ts-expect-error The form has no such field.
+  form.field("missing");
+  // @ts-expect-error The field holds a number.
+  form.field("age").setValue("2");
+  // @ts-expect-error A text field needs a string field.
+  createTextRef(form.field("age"));
+  // @ts-expect-error A submit of this form takes nothing.
+  void form.submit({});
+  return null;
+}
 
-it("takes the definition's props", () => {
-  expectTypeOf(createHeadlessForm({ definition: contact, engine }, { name: "Ada" }).get().values.name).toEqualTypeOf<string>();
-  // @ts-expect-error The props are required.
-  createHeadlessForm({ definition: contact, engine });
+function Saved() {
+  expectTypeOf(createForm(saved).status()).toEqualTypeOf<SubmitStatus<number>>();
+  return null;
+}
+
+function Plain() {
+  createForm(plain);
+  // @ts-expect-error The definition needs its props.
+  createForm(contact);
   // @ts-expect-error The name is a string.
-  createHeadlessForm({ definition: contact, engine }, { name: 1 });
-});
+  createForm(contact, { name: 1 });
+  // @ts-expect-error The definition takes no props.
+  createForm(plain, { name: "Ada" });
+  return null;
+}
 
-it("infers the rows, errors and result of a fields form", () => {
-  const form = createFieldsForm({ definition: team, engine, rows: fieldRows() }, { title: "Team" });
+function Team() {
+  const form = createForm(team, { title: "Team" });
   const rows = form.rows("members");
-  expectTypeOf(rows).toEqualTypeOf<ArrayRows<Member>>();
-  expectTypeOf(createRowsSource(form.field("members"), rows)).toEqualTypeOf<Accessor<RowsState<Member, FieldsetError>>>();
-  expectTypeOf(createSource(form.field("title"))).toEqualTypeOf<Accessor<FieldState<string, FieldsetError>>>();
-  expectTypeOf(form.status).toEqualTypeOf<Accessor<SubmitStatus<number>>>();
+  expectTypeOf(rows).toEqualTypeOf<KeyedRows<Member>>();
+  expectTypeOf(createRows(rows)()).toEqualTypeOf<readonly Row[]>();
+  expectTypeOf(createFieldState(form.field("members"))()).toEqualTypeOf<FieldState<Member[]>>();
+  expectTypeOf(form.status()).toEqualTypeOf<SubmitStatus<number>>();
   // @ts-expect-error The title has no rows.
   form.rows("title");
   // @ts-expect-error The email is missing.
   rows.insert(0, { id: 1 });
-  const unkeyed = createFieldsForm({ definition: team, engine }, { title: "Team" });
-  expectTypeOf(unkeyed.field("title").get().value).toEqualTypeOf<string>();
-  // @ts-expect-error The form was mounted without rows.
-  void unkeyed.rows;
+  const without = createForm(unkeyed, { title: "Team" });
+  expectTypeOf(without.field("title").get().value).toEqualTypeOf<string>();
+  // @ts-expect-error The define function has no `withRows`.
+  void without.rows;
   // @ts-expect-error The definition needs its props.
-  createFieldsForm({ definition: team, engine, rows: fieldRows() });
-});
+  createForm(team);
+  return null;
+}
 
-it("infers the handles, scoped output and result of a timed form", () => {
-  const form = createFieldsForm({ definition: signup, engine, timing: fieldTiming() }, { name: "Ada" });
+function Signup() {
+  const form = createForm(signup, { name: "Ada" });
   expectTypeOf(form.field("age")).toEqualTypeOf<TimedHandle<string>>();
-  expectTypeOf(createSource(form.field("age"))).toEqualTypeOf<Accessor<FieldState<string, FieldsetError>>>();
-  expectTypeOf(form.status).toEqualTypeOf<Accessor<SubmitStatus<number>>>();
+  expectTypeOf(createFieldState(form.field("age"))()).toEqualTypeOf<FieldState<string, FieldsetError>>();
+  expectTypeOf(form.status()).toEqualTypeOf<SubmitStatus<number>>();
   expectTypeOf(form.validate(["age"])).toEqualTypeOf<Validated<{ age: number }>>();
   // @ts-expect-error There is no such field.
   void form.validate(["agee"]);
   // @ts-expect-error The age is edited as a string.
   form.field("age").setValue(1);
-  // @ts-expect-error The form was mounted without rows.
+  // @ts-expect-error The define function has no `withRows`.
   void form.rows;
-  const both = createFieldsForm({ definition: signup, engine, rows: fieldRows(), timing: fieldTiming() }, { name: "Ada" });
-  expectTypeOf(both.rows("members")).toEqualTypeOf<ArrayRows<Member>>();
-  expectTypeOf(both.field("name")).toEqualTypeOf<TimedHandle<string>>();
-  expectTypeOf(both.validate(["name"])).toEqualTypeOf<Validated<{ name: string }>>();
-  const untimed = createFieldsForm({ definition: signup, engine }, { name: "Ada" });
+  const rowed = createForm(both, { name: "Ada" });
+  expectTypeOf(rowed.rows("members")).toEqualTypeOf<KeyedRows<Member>>();
+  expectTypeOf(rowed.field("name")).toEqualTypeOf<TimedHandle<string>>();
+  expectTypeOf(rowed.validate(["name"])).toEqualTypeOf<Validated<{ name: string }>>();
+  const untimed = createForm(unkeyed, { title: "Team" });
   expectTypeOf(untimed).not.toHaveProperty("validate");
-  expectTypeOf(untimed.field("name")).not.toHaveProperty("handleBlur");
+  expectTypeOf(untimed.field("title")).not.toHaveProperty("handleBlur");
   // @ts-expect-error The definition needs its props.
-  createFieldsForm({ definition: signup, engine, timing: fieldTiming() });
-});
+  createForm(signup);
+  return null;
+}
 
-const limit = feature({ name: "limit", setup: (_context, count: number) => ({ count }) });
-const socket = feature({
-  name: "socket",
-  requires: ["connection"],
-  setup: ({ form, onCleanup }: FeatureContext<{ connection: Connection }>, url: string) => {
-    onCleanup(form.connection.add(() => () => {}));
-    return { url };
-  },
-});
-const unrelated = feature({ name: "connection", setup: () => ({ online: true }) });
-const switchable = feature({ name: "connection", setup: () => ({ connect: () => {}, disconnect: () => {}, online: true }) });
-
-it("adds each feature's API to the form", () => {
-  const props = { name: "Ada" };
-  const form = createHeadlessForm({
-    definition: contact,
-    engine,
-    features: (plan, given) => {
-      expectTypeOf(given).toEqualTypeOf<HeadlessForm<{ name: string; age: number }, number>>();
-      return pipe(plan, limit(given.get().values.age), connection(), socket("/"));
-    },
-  }, props);
+function Featured() {
+  const limited = withFeature(contact, "limit", (form) => ({ count: form.get().values.age }));
+  const form = createForm(withFeature(limited, "socket", (given, onConnect) => {
+    expectTypeOf(given.limit).toEqualTypeOf<{ count: number }>();
+    onConnect(() => () => {});
+    return { url: "/" };
+  }), { name: "Ada" });
   expectTypeOf(form.limit).toEqualTypeOf<{ count: number }>();
-  expectTypeOf(form.connection).toEqualTypeOf<Connection>();
   expectTypeOf(form.socket).toEqualTypeOf<{ url: string }>();
-  expectTypeOf(form.status).toEqualTypeOf<Accessor<SubmitStatus<number>>>();
-  expectTypeOf(createSource(form.field("age"))().value).toEqualTypeOf<number>();
+  expectTypeOf(createFieldState(form.field("age"))().value).toEqualTypeOf<number>();
+  expectTypeOf(form.status()).toEqualTypeOf<SubmitStatus<number>>();
   // @ts-expect-error Nothing installed it.
   void form.history;
-  const plain = createHeadlessForm({ definition: contact, engine }, props);
-  expectTypeOf(plain).toEqualTypeOf<SolidForm<{ name: string; age: number }, number>>();
-  const switched = createHeadlessForm({ definition: contact, engine, features: (plan) => pipe(plan, switchable()) }, props);
-  expectTypeOf(switched.connection.online).toEqualTypeOf<boolean>();
-});
-
-it("refuses a connection it can't turn on and off, and one that is missing", () => {
-  const props = { name: "Ada" };
-  const form = createHeadlessForm({ definition: contact, engine, features: (plan) => pipe(plan, limit(1)) }, props);
-  expectTypeOf(form).not.toHaveProperty("connection");
-  // @ts-expect-error The connection is missing.
-  createHeadlessForm({ definition: contact, engine, features: (plan) => pipe(plan, socket("/")) }, props);
-  // @ts-expect-error The adapter can't turn this connection on and off.
-  createHeadlessForm({ definition: contact, engine, features: (plan) => pipe(plan, unrelated()) }, props);
-  // @ts-expect-error The adapter can't turn this connection on and off.
-  createFieldsForm({ definition: signup, engine, features: (plan) => pipe(plan, unrelated()) }, props);
+  // @ts-expect-error The definition still needs its props.
+  createForm(limited);
   // @ts-expect-error The form has a status of its own.
-  createHeadlessForm({ definition: contact, engine, features: (plan) => pipe(plan, feature({ name: "status", setup: () => 1 })()) }, props);
-});
+  withFeature(contact, "status", () => 1);
+  return null;
+}
 
-it("adds features to a form with rows and timed handles", () => {
-  const props = { name: "Ada" };
-  const both = createFieldsForm({
-    definition: signup,
-    engine,
-    rows: fieldRows(),
-    timing: fieldTiming(),
-    features: (plan, given) => {
-      expectTypeOf(given.rows("members")).toEqualTypeOf<ArrayRows<Member>>();
-      expectTypeOf(given.field("age")).toEqualTypeOf<TimedHandle<string>>();
-      return pipe(plan, connection(), socket("/"));
-    },
-  }, props);
-  expectTypeOf(both.socket).toEqualTypeOf<{ url: string }>();
-  expectTypeOf(both.rows("members")).toEqualTypeOf<ArrayRows<Member>>();
-  expectTypeOf(both.validate(["age"])).toEqualTypeOf<Validated<{ age: number }>>();
-  expectTypeOf(both.status).toEqualTypeOf<Accessor<SubmitStatus<number>>>();
-  const timed = createFieldsForm({ definition: signup, engine, timing: fieldTiming(), features: (plan) => pipe(plan, limit(1)) }, props);
+function FeaturedFields() {
+  const form = createForm(withFeature(both, "socket", (given, onConnect) => {
+    expectTypeOf(given.rows("members")).toEqualTypeOf<KeyedRows<Member>>();
+    expectTypeOf(given.field("age")).toEqualTypeOf<TimedHandle<string>>();
+    onConnect(() => () => {});
+    return { url: "/" };
+  }), { name: "Ada" });
+  expectTypeOf(form.socket).toEqualTypeOf<{ url: string }>();
+  expectTypeOf(form.rows("members")).toEqualTypeOf<KeyedRows<Member>>();
+  expectTypeOf(form.validate(["age"])).toEqualTypeOf<Validated<{ age: number }>>();
+  expectTypeOf(form.status()).toEqualTypeOf<SubmitStatus<number>>();
+  const timed = createForm(withFeature(signup, "limit", () => ({ count: 1 })), { name: "Ada" });
   expectTypeOf(timed.limit).toEqualTypeOf<{ count: number }>();
   expectTypeOf(timed.field("name")).toEqualTypeOf<TimedHandle<string>>();
   expectTypeOf(timed).not.toHaveProperty("rows");
-  const keyed = createFieldsForm({ definition: signup, engine, rows: fieldRows(), features: (plan) => pipe(plan, limit(1)) }, props);
+  const keyed = createForm(withFeature(team, "limit", () => ({ count: 1 })), { title: "Team" });
   expectTypeOf(keyed.limit).toEqualTypeOf<{ count: number }>();
-  expectTypeOf(keyed.rows("members")).toEqualTypeOf<ArrayRows<Member>>();
+  expectTypeOf(keyed.rows("members")).toEqualTypeOf<KeyedRows<Member>>();
   expectTypeOf(keyed).not.toHaveProperty("validate");
-  const untimed = createFieldsForm({ definition: signup, engine, features: (plan) => pipe(plan, limit(1)) }, props);
-  expectTypeOf(untimed.limit).toEqualTypeOf<{ count: number }>();
-  expectTypeOf(untimed).not.toHaveProperty("rows");
+  return null;
+}
+
+function Intents() {
+  const form = createForm(post, { action: "draft" });
+  expectTypeOf(form.submit).parameters.toEqualTypeOf<[overrides?: Partial<SaveArguments>]>();
+  expectTypeOf(form.submit()).toEqualTypeOf<Promise<Settlement<SaveArguments, number>>>();
+  expectTypeOf(form.status()).toEqualTypeOf<SubmitStatus<number, SaveArguments>>();
+  expectTypeOf(form.rows("members")).toEqualTypeOf<KeyedRows<Member>>();
+  expectTypeOf(form.field("title")).toEqualTypeOf<TimedHandle<string>>();
+  const web = createWebSubmit(form);
+  expectTypeOf(web.submitProps).parameters.toEqualTypeOf<[overrides?: Partial<SaveArguments>]>();
+  web.submitProps({ action: "publish" });
+  // @ts-expect-error The action is one of two literals.
+  web.submitProps({ action: "delete" });
+
+  const whole = createForm(strict);
+  expectTypeOf(whole.status()).toEqualTypeOf<SubmitStatus<SaveArguments["action"], SaveArguments>>();
+  createWebSubmit(whole, { fallback: { action: "draft", notify: false } }).submitProps({ action: "publish", notify: true });
+  // @ts-expect-error Enter may come without a button, and there are no defaults.
+  createWebSubmit(whole);
+  // @ts-expect-error `notify` is missing.
+  void whole.submit({ action: "draft" });
+
+  const refused = createForm(rejecting);
+  expectTypeOf(refused.status()).toEqualTypeOf<SubmitStatus<number>>();
+  expectTypeOf(createWebSubmit(refused).submitProps).parameters.toEqualTypeOf<[]>();
+  return null;
+}
+
+test("components keep a definition's types and props", () => {
+  for (const component of [Contact, Saved, Plain, Team, Signup, Featured, FeaturedFields, Intents]) expectTypeOf(component).toBeFunction();
 });

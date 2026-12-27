@@ -1,22 +1,26 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { defineForm } from "../../../core/src/define/definition.js";
-import { fieldTiming, type Timed, type TimedHandle } from "../../../core/src/define/field-timing.js";
-import type { MountedForm } from "../../../core/src/define/headless.js";
-import { pipe } from "../../../core/src/define/pipe.js";
-import { withFields } from "../../../core/src/define/with-fields.js";
-import { type FieldsetError, withOutput } from "../../../core/src/define/with-output.js";
-import { field, validate } from "../../../core/src/fields/field.js";
-import type { FieldsetInput, FieldsetOutput } from "../../../core/src/fields/fieldset.js";
-import { schemaField } from "../../../core/src/fields/schema.js";
-import type { StandardSchemaV1 } from "../../../core/src/standard-schema.js";
-import { createSubmissionEngine } from "../../../core/src/submission/engine.js";
-import { validateWith } from "../../../core/src/validation/dependencies.js";
-import { useFieldsForm, useFieldState, useSubmitStatus } from "./headless.js";
+import {
+  define,
+  field,
+  type FieldsetOutput,
+  fieldTiming,
+  pipe,
+  schemaField,
+  type StandardSchemaV1,
+  type TimedHandle,
+  useFieldState,
+  useForm,
+  useSubmitStatus,
+  validate,
+  validateWith,
+  withFields,
+  withTimedValidation,
+} from "../index.js";
 import { type Commits, settle, useCommits } from "./helpers.js";
 
-// The timed checks of `mountFields`, through the adapter in test/headless.tsx.
+// The timed checks of `useForm`.
 // Testing Library renders everything here under StrictMode.
 
 const ageSchema: StandardSchemaV1<string, number> = {
@@ -38,16 +42,14 @@ const fields = {
     ),
   ),
 };
-type Fields = typeof fields;
-type SignupForm = Timed<Fields, MountedForm<FieldsetInput<Fields>, string, FieldsetError>>["form"];
 
-const onSubmit = vi.fn<(values: FieldsetOutput<Fields>) => Promise<string>>();
+const onSubmit = vi.fn<(values: FieldsetOutput<typeof fields>) => Promise<string>>();
 const onNext = vi.fn<(output: { name: string; age: number }) => void>();
 const commits: Commits = new Map();
-const onForm = vi.fn<(form: SignupForm) => void>();
 
-const signup = pipe(defineForm, withFields, withOutput)({ fields, onSubmit });
-const timing = fieldTiming();
+const signup = pipe(define, withFields, withTimedValidation(fieldTiming()))({ fields, onSubmit });
+const useSignup = () => useForm(signup);
+const onForm = vi.fn<(form: ReturnType<typeof useSignup>) => void>();
 
 beforeEach(() => {
   required.mockReset().mockImplementation((value) => (value ? undefined : { message: "Required" }));
@@ -73,7 +75,7 @@ function TextField({ handle }: { readonly handle: TimedHandle<string> }) {
 }
 
 function Signup() {
-  const form = useFieldsForm({ definition: signup, engine: createSubmissionEngine, timing });
+  const form = useSignup();
   const { status } = useSubmitStatus(form);
   useEffect(() => {
     onForm(form);

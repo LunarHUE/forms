@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { type ReactNode, StrictMode, Suspense, use, useEffect } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { define, type HeadlessForm, type StateHandle, useFieldState, useForm, useTextRef } from "./index.js";
 
 // `useTextRef` on the server's HTML of a form, all through the
@@ -205,4 +205,71 @@ it("writes nothing outside hydration, whatever the input shows", () => {
   rerender(<Client shown={false} />);
   rerender(<Client shown />);
   expect([input("loud").value, made?.get().values.name]).toEqual(["GRACE", "Grace"]);
+});
+
+function Area({ label, handle }: Pick<TextProps, "label" | "handle">) {
+  const { value } = useFieldState<string | undefined, unknown>(handle);
+  return <textarea ref={useTextRef(handle)} aria-label={label} value={value ?? ""} onChange={(event) => handle.setValue(event.target.value)} />;
+}
+function Areas({ of }: { readonly of: ContactForm }) {
+  if (held) use(held);
+  return <><Area label="name" handle={of.field("name")} /><Area label="nickname" handle={of.field("nickname")} /></>;
+}
+function AreaPage() {
+  const made = useForm(contact);
+  useEffect(() => {
+    form = made;
+  }, [made]);
+  return <Suspense fallback={null}><Areas of={made} /></Suspense>;
+}
+const area = (label = "name") => screen.getByLabelText<HTMLTextAreaElement>(label);
+async function typeIn(label: string, text: string) {
+  await act(async () => area(label).focus());
+  area(label).value = text;
+  area(label).setSelectionRange(1, 2, "backward");
+}
+
+describe("a textarea", () => {
+  it("keeps its text, focus and selection from before hydration", async () => {
+    const hydrate = serve(<AreaPage />);
+    const served = area();
+    await typeIn("nickname", "Countess");
+    await typeIn("name", "Ada\nLovelace");
+    await hydrate();
+    expect(mounted().get().values).toEqual({ ...start, name: "Ada\nLovelace", nickname: "Countess" });
+    expect([area(), document.activeElement]).toEqual([served, served]);
+    expect([served.value, served.selectionStart, served.selectionEnd, served.selectionDirection]).toEqual(["Ada\nLovelace", 1, 2, "backward"]);
+    fireEvent.change(served, { target: { value: "Ada" } });
+    expect(mounted().field("name").get()).toMatchObject({ value: "Ada", dirty: false });
+  });
+
+  it("keeps an emptied one, and writes nothing for one nobody typed in", async () => {
+    const hydrate = serve(<AreaPage />);
+    await typeIn("name", "");
+    await hydrate();
+    expect(mounted().get().values).toEqual({ ...start, name: "" });
+  });
+
+  it("keeps what was typed last while it waited to hydrate", async () => {
+    const hydrate = serve(<AreaPage />);
+    const release = hold();
+    await hydrate();
+    await typeIn("name", "Ada?");
+    await typeIn("nickname", "Countess");
+    // Another field mounts and sees both texts, and then the first one is undone.
+    render(<Area label="other" handle={mounted().field("email")} />);
+    await typeIn("name", "Ada");
+    await release();
+    expect(mounted().get().values).toEqual({ ...start, nickname: "Countess" });
+  });
+
+  it("drops the typed text when the field changed before it hydrated", async () => {
+    const hydrate = serve(<AreaPage />);
+    const release = hold();
+    await hydrate();
+    await typeIn("name", "Ada!");
+    act(() => mounted().field("name").setValue("Grace"));
+    await release();
+    expect([area().value, mounted().get().values]).toEqual(["Grace", { ...start, name: "Grace" }]);
+  });
 });

@@ -28,7 +28,7 @@ import {
   withValidation,
   type StateHandle,
 } from "@lunarhue/forms-solid";
-import { For } from "solid-js";
+import { createUniqueId, Show } from "solid-js";
 
 const required = validate((value: string) => (value === "" ? { message: "Required" } : undefined));
 
@@ -42,12 +42,23 @@ function TextField(props: { readonly handle: StateHandle<string>; readonly label
   const { handle } = props;
   const state = createFieldState(handle);
   const ref = createTextRef(handle);
+  const id = createUniqueId();
+  const invalid = () => state().errors.length > 0;
   return (
-    <label>
-      {props.label}
-      <input ref={ref} value={state().value} onInput={(event) => handle.setValue(event.currentTarget.value)} />
-      <For each={state().errors}>{(error) => <span>{error.message}</span>}</For>
-    </label>
+    <div>
+      <label for={id}>{props.label}</label>
+      <input
+        ref={ref}
+        id={id}
+        value={state().value}
+        aria-invalid={invalid() ? "true" : undefined}
+        aria-describedby={invalid() ? `${id}-error` : undefined}
+        onInput={(event) => handle.setValue(event.currentTarget.value)}
+      />
+      <Show when={invalid()}>
+        <p id={`${id}-error`}>{state().errors.map(({ message }) => message).join(" ")}</p>
+      </Show>
+    </div>
   );
 }
 
@@ -67,10 +78,13 @@ export default function SignUpForm() {
 
 Write `form.field("emial")` and the build fails.
 
+Keep the errors outside the `<label>`. A screen reader reads everything in the
+label as the field's name, and `aria-describedby` reads the errors after it.
+
 `createForm` disposes the form with the component that called it.
 `createFieldState`, `createFieldPending` and `createRows` return accessors, and each updates only
-when what it reads changes. `createTextRef` keeps text typed into the server's HTML before Solid
-hydrated it.
+when what it reads changes. `createTextRef` keeps text typed into an `<input>` or `<textarea>` of the
+server's HTML before Solid hydrated it.
 
 ## Solid 1
 
@@ -93,7 +107,8 @@ function SignUp() {
   const state = createFieldState(name);
   return (
     <form {...formProps}>
-      <input value={state().value} onInput={(event) => name.setValue(event.currentTarget.value)} />
+      <label for="name">Name</label>
+      <input id="name" value={state().value} onInput={(event) => name.setValue(event.currentTarget.value)} />
       <button {...submitProps()}>Sign up</button>
       <p>{form.status().status}</p>
     </form>
