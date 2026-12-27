@@ -5,6 +5,7 @@
 // `dist/v1`, so each copy imports only its own Solid. Both files export the
 // same names with the same types, and everything else the adapter imports
 // from `solid-js` is the same in both majors.
+import type { DefinitionInstance, HeadlessForm } from "@lunarhue/forms-core";
 import type { Owner } from "solid-js";
 
 export { isServer } from "@solidjs/web";
@@ -14,11 +15,11 @@ import { createEffect, isDisposed } from "solid-js";
 /** Returns a check that is true once `owner` is disposed. */
 export const disposal = (owner: Owner): (() => boolean) => () => isDisposed(owner);
 
-/**
- * Runs `fn`. Solid 2 already holds every write until the next flush, so the
- * DOM doesn't change under code that reads it right after a write.
- */
-export const batch = <T>(fn: () => T): T => fn();
+/** Returns the form of `instance`. Solid 2 holds every write until the next flush, so its commits need no batch. */
+export const batched = (instance: DefinitionInstance): HeadlessForm<unknown, unknown> =>
+  // `define` mounts a headless form.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  instance.form as HeadlessForm<unknown, unknown>;
 
 /**
  * Runs `fn` after the first render, before the effects made after this call. Never on the server, but it takes
