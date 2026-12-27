@@ -30,8 +30,8 @@ export interface RowsDefine<Options extends ConfigOption> {
 /**
  * The step after `withFields` that gives a form `rows`, which tracks the rows
  * of each top-level `each` field. A row keeps its identity through edits and
- * moves, so a list rendered by row keeps its elements. Add it last, after any
- * custom options.
+ * moves, so a list rendered by row keeps its elements. Add it after
+ * `withFields` and before validation or submission.
  *
  * ```ts
  * const defineRows = withRows(withFields(define));

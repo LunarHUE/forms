@@ -233,7 +233,7 @@ type NeedsValidation<D> = "~validated" extends keyof D
   ? unknown
   : "optionNames" extends keyof D
     ? OptionError<"Add withValidation or withTimedValidation before this step.">
-    : OptionError<"withSchema comes last, and only once.">;
+    : OptionError<"Use withSchema once, after validation and before submission.">;
 
 type KindOf<D> = D extends { readonly "~validated": infer Kind extends ValidatedKind } ? Kind : ValidatedKind;
 
@@ -339,8 +339,8 @@ function wholeConfig({ schema, fields = {}, extraFields = {}, defaultValues = {}
 
 /**
  * The step after `withValidation` or `withTimedValidation` that takes the
- * schemas of a Standard Schema library as they are, sync or async. It comes
- * last in a `pipe`. Core has no code for any library.
+ * schemas of a Standard Schema library as they are, sync or async. Add it
+ * before `withSubmission` or `withReject` if you use either.
  *
  * **Schemas as fields.** A schema in `fields` is the field that `schemaField`
  * makes from it. Spread a map of them, and replace or add fields.

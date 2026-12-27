@@ -233,7 +233,7 @@ describe("the steps before it", () => {
     pipe(define, withFields, withSchema());
     // @ts-expect-error withFields is missing
     pipe(define, withValidation, withSchema());
-    // @ts-expect-error it is the last step
+    // @ts-expect-error only one schema step
     pipe(define, withFields, withValidation, withSchema(), withSchema());
     // @ts-expect-error there is only one validation
     pipe(define, withFields, withValidation, withTimedValidation(fieldTiming()));
@@ -243,7 +243,7 @@ describe("the steps before it", () => {
     const checked = pipe(define, withFields, withValidation);
     const whole = schemaStep(checked);
     expectTypeOf<StepError<typeof schemaStep<typeof plain>>>().toEqualTypeOf<"Add withValidation or withTimedValidation before this step.">();
-    expectTypeOf<StepError<typeof schemaStep<typeof whole>>>().toEqualTypeOf<"withSchema comes last, and only once.">();
+    expectTypeOf<StepError<typeof schemaStep<typeof whole>>>().toEqualTypeOf<"Use withSchema once, after validation and before submission.">();
     expectTypeOf<StepError<typeof withValidation<typeof checked>>>().toEqualTypeOf<"The form already has validation. Use one of withValidation and withTimedValidation.">();
     expectTypeOf<StepError<typeof withValidation<typeof define>>>().toEqualTypeOf<"Add withFields before this step.">();
     expectTypeOf(pipe(define, withFields, withValidation, withSchema())).toBeFunction();
