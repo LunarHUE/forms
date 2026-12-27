@@ -13,7 +13,6 @@ import { codeFences } from "./src/lib/mdx/code-fences";
 import { demos } from "./src/lib/mdx/demos";
 import { frameworkBlocks } from "./src/lib/mdx/framework-blocks";
 import { docRedirects } from "./src/lib/redirects";
-import { panelCss } from "../../packages/devtools/panel-css.ts";
 import { CHANNEL_URLS, type Channel } from "./src/lib/site";
 
 // Workspace packages export their source under this condition, so the docs
@@ -63,8 +62,7 @@ export default defineConfig({
       "import.meta.env.DOCS_URL": JSON.stringify(process.env["DOCS_URL"] ?? ""),
       "import.meta.env.CF_WEB_ANALYTICS_TOKEN": JSON.stringify(cfWebAnalyticsToken),
     },
-    // The devtools panel builds from source here, its stylesheet included.
-    plugins: [tailwindcss(), panelCss()],
+    plugins: [tailwindcss()],
     resolve: { conditions: [sourceCondition, ...defaultClientConditions] },
     ssr: {
       resolve: { conditions: [sourceCondition, ...defaultServerConditions] },
