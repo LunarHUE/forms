@@ -1,4 +1,4 @@
-import { createEffect, flush } from "../tests/solid.js";
+import { createEffect, flush } from "../__tests__/solid.js";
 import { createRoot, createSignal, onCleanup } from "solid-js";
 import { createFieldState, createForm, define, each, field, fieldTiming, pipe, type RowFieldHandle, type RowFieldState, validate, withFields, withRows, withTimedValidation } from "../index.js";
 

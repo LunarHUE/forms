@@ -5,7 +5,7 @@ import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { define, field, pipe, useFieldState, useForm, useWebSubmit, validate, withFields, withValidation } from "./index.js";
-import { settle } from "./test/helpers.js";
+import { settle } from "./__tests__/helpers.js";
 
 // `useWebSubmit` with React's own refs and events, all through the package's
 // entry. Testing Library renders under StrictMode, which also detaches and

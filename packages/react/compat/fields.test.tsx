@@ -21,7 +21,7 @@ import {
   withRows,
   withTimedValidation,
 } from "../src/index.js";
-import { type Commits, settle, useCommits } from "../src/test/helpers.js";
+import { type Commits, settle, useCommits } from "../src/__tests__/helpers.js";
 import { act, render } from "./render.js";
 
 const commits: Commits = new Map();

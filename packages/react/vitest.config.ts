@@ -48,7 +48,7 @@ function reactCompilerPlugin(): Plugin {
 }
 
 // The type tests here use JSX, so they are .test-d.tsx as well as .test-d.ts.
-// Runtime tests are .test.tsx and run in jsdom, all under StrictMode (see src/test/setup.tsx).
+// Runtime tests are .test.tsx and run in jsdom, all under StrictMode (see src/__tests__/setup.tsx).
 export default {
   ...base,
   plugins: [reactCompilerPlugin()],
@@ -56,7 +56,7 @@ export default {
     ...base.test,
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     environment: "jsdom",
-    setupFiles: ["./src/test/setup.tsx"],
+    setupFiles: ["./src/__tests__/setup.tsx"],
     typecheck: { ...base.test?.typecheck, include: ["src/**/*.test-d.ts", "src/**/*.test-d.tsx"] },
   },
 };

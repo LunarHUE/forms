@@ -44,7 +44,7 @@ function solid1Build(config: UserConfig): UserConfig {
 export default [
   ...libraryBuild().map((config) => {
     const entry = Array.isArray(config.entry) ? config.entry : [];
-    return withRuntime({ ...config, entry: [...entry, "!src/solid1.ts", "!src/tests/**"] }, []);
+    return withRuntime({ ...config, entry: [...entry, "!src/solid1.ts"] }, []);
   }),
   ...libraryBuild().map(solid1Build),
 ];

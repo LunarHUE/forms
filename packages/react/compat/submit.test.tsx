@@ -14,7 +14,7 @@ import {
   withFields,
   withValidation,
 } from "../src/index.js";
-import { settle } from "../src/test/helpers.js";
+import { settle } from "../src/__tests__/helpers.js";
 import { act, render } from "./render.js";
 
 const required = validate((value: string) => (value === "" ? { message: "required" } : undefined));
