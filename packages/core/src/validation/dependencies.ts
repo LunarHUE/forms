@@ -113,7 +113,7 @@ export function validateWith<V, Values extends object, Name extends keyof Values
 /**
  * Reads the dependencies of `fields` once and returns the function that picks
  * what to check after an edit: the changed fields and the ones that depend on
- * them directly, once each. Its result fits the `keys` of `validateFields`.
+ * them directly, once each.
  * An explicit scope, such as a wizard step, goes to `keys` as it is.
  *
  * Every dependency has to name one of `fields`, with the type its check reads.

@@ -3,7 +3,6 @@ import { field, validate, type DefaultField, type Field, type FieldInput, type F
 import type { FormState } from "../../internal/form-state.js";
 import { checkField, checkFields, type CheckFailure, type FieldReads } from "../check.js";
 import { createEditSelector, dependsOn, validateWith, type DependencyName, type EditSelector } from "../dependencies.js";
-import { validateFields } from "../run.js";
 
 type Result = { message: string } | undefined;
 declare const afterStart: (end: number, values: { start: number }) => Result;
@@ -32,7 +31,6 @@ interface Values {
 }
 declare const form: FormState<Values>;
 declare const datedForm: FormState<{ start: Date; end: number }>;
-declare const endForm: FormState<{ end: number }>;
 
 const start = field(0);
 const end = field(0, validateWith(["start"], afterStart));
@@ -115,19 +113,7 @@ describe("createEditSelector", () => {
   });
 });
 
-describe("validateFields", () => {
-  it("takes a form that holds what the checks read", () => {
-    expectTypeOf(validateFields(form, { start, end })).toEqualTypeOf<boolean>();
-    validateFields(form, { end }, { keys: ["end"] });
-    validateFields(form, { text: field("", validateWith(["tags"], hasTags)) });
-    // @ts-expect-error The form has no "start".
-    validateFields(endForm, { end });
-    // @ts-expect-error The form holds a date there.
-    validateFields(datedForm, { end });
-    // @ts-expect-error A narrower scope still reads "start".
-    validateFields(endForm, { end }, { keys: ["end"] });
-  });
-
+describe("direct checks", () => {
   it("needs the values for a direct check", () => {
     expectTypeOf(checkField(end, 1, { start: 0 })).toEqualTypeOf<readonly CheckFailure[]>();
     checkField(start, 1);

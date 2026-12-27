@@ -8,10 +8,8 @@ import { withTimedValidation, withValidation } from "../define/with-validation.j
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
 import { mountDefinition } from "../fixtures/mount.js";
-import { createFormState } from "../internal/form-state.js";
 import { validateWhen } from "./conditions.js";
 import { validateFieldset, type FieldsetFailure } from "./fieldset.js";
-import { validateFields } from "./run.js";
 import { validateAsync } from "./validate-async.js";
 import { validateRows, type RowError } from "./validate-rows.js";
 
@@ -104,17 +102,6 @@ describe("validateRows in validateFieldset", () => {
       issues: [{ path: ["members", 0, "email"] }, { path: ["members", 1, "email"] }, { path: ["members"], error: { message: "Slow" } }],
     });
     expect(await validateFieldset(fields, { ...values, on: false })).toMatchObject({ status: "valid" });
-  });
-});
-
-describe("validateRows in validateFields", () => {
-  it("puts the field's name in front of the path", () => {
-    const form = createFormState({ members: [person(1, "a@"), person(2, "a@")] }, Object.is);
-    expect(validateFields(form, { members })).toBe(false);
-    expect(form.get().issues).toEqual({ members: [taken("members", 0, "email"), taken("members", 1, "email")] });
-    form.setValue("members", [person(1, "a@")]);
-    expect(validateFields(form, { members })).toBe(true);
-    expect(form.get().issues).toEqual({});
   });
 });
 

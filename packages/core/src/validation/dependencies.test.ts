@@ -1,10 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { field, validate, type Field } from "../fields/field.js";
 import { fieldsetDefaults } from "../fields/fieldset.js";
-import { equalValues } from "../internal/equality.js";
-import { createFormState } from "../internal/form-state.js";
 import { createEditSelector, dependsOn } from "./dependencies.js";
-import { validateFields } from "./run.js";
+import { define, fieldTiming, pipe, withFields, withTimedValidation } from "../index.js";
 
 const required = (value: string) => (value ? undefined : { message: "Required" });
 const limit = (max: number) => <F extends Field<string>>(target: F) => ({ ...target, maxLength: max });
@@ -127,18 +125,13 @@ describe("createEditSelector", () => {
 });
 
 it("widens an edit but not an explicit scope", () => {
-  const form = createFormState({ start: 5, end: 3 }, equalValues);
-  const afterStart = (end: number) => (end < form.get().values.start ? { message: "Too early" } : undefined);
-  const fields = { start: field(0), end: field(0, dependsOn("start"), validate(afterStart)) };
-  const select = createEditSelector(fields);
-
-  expect(validateFields(form, fields, { keys: ["start"] })).toBe(true);
-  expect(form.get().issues).toEqual({});
-
-  expect(validateFields(form, fields, { keys: select(["start"]) })).toBe(false);
-  expect(form.get().issues).toEqual({ end: [{ message: "Too early" }] });
-
-  form.setValue("start", 1);
-  expect(validateFields(form, fields, { keys: select(["start"]) })).toBe(true);
-  expect(form.get().issues).toEqual({});
+  const check = vi.fn<(end: number) => { message: string } | undefined>((end) => end < 5 ? { message: "Too early" } : undefined);
+  const fields = { start: field(5), end: field(3, dependsOn("start"), validate(check)) };
+  const definition = pipe(define, withFields, withTimedValidation(fieldTiming()))({ fields });
+  const { form } = definition["~mount"]();
+  expect(form.validate(["start"])).toMatchObject({ status: "valid" });
+  expect(form.validate(["end"])).toMatchObject({ status: "invalid" });
+  form.field("start").setValue(4);
+  expect(check).toHaveBeenCalledTimes(2);
+  expect(form.field("end").get().errors).toMatchObject([{ message: "Too early" }]);
 });

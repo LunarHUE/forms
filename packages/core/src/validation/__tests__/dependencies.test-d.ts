@@ -2,7 +2,6 @@ import { describe, expectTypeOf, it } from "vitest";
 import { field, validate, type DefaultField, type Field, type FieldInput, type FieldOutput } from "../../fields/field.js";
 import type { FormState } from "../../internal/form-state.js";
 import { createEditSelector, dependsOn, type DependencyName, type EditSelector } from "../dependencies.js";
-import { validateFields } from "../run.js";
 
 const required = (value: string) => (value ? undefined : { message: "Required" });
 const limit = (max: number) => <F extends Field<string>>(target: F) => ({ ...target, maxLength: max });
@@ -75,7 +74,6 @@ describe("createEditSelector", () => {
     const fields = { end };
     const select = createEditSelector(fields, form.get().values);
     expectTypeOf(select).toEqualTypeOf<EditSelector<"start" | "end" | "note", "end">>();
-    validateFields(form, fields, { keys: select(["start", "note"]) });
     createEditSelector({ end: field("", dependsOn("note")) }, form.get().values);
     // @ts-expect-error The form has no such field.
     createEditSelector({ end: field("", dependsOn("begin")) }, form.get().values);

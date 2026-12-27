@@ -2,19 +2,7 @@ import type { FormResetOptions, WriteOptions } from "../handle.js";
 import { hasOwn } from "../internal/equality.js";
 import type { CheckMark, FormKey, FormState } from "../internal/form-state.js";
 import type { ValidateTiming } from "../validator.js";
-import type { FieldInputs, FieldReads, SyncFieldRecord } from "./check.js";
 import type { EditSelector } from "./dependencies.js";
-import { validateFields, type ValidateFieldsOptions } from "./run.js";
-
-export interface ValidationTimingOptions<V, S extends SyncFieldRecord> extends Pick<ValidateFieldsOptions<S>, "mapError"> {
-  /** What first checks a field. Defaults to `"blur"`. After that, every edit does. */
-  readonly on?: ValidateTiming | undefined;
-  /**
-   * Picks what an edit checks again. Pass the result of `createEditSelector`
-   * when a check reads other fields. Without it, an edit checks its own field.
-   */
-  readonly affected?: EditSelector<FormKey<V>, keyof S & string> | undefined;
-}
 
 /** The writes of one form that decide when its fields are checked. */
 export interface TimedWrites<V> {
@@ -34,16 +22,6 @@ export interface TimedWrites<V> {
    * throws, it also takes back which fields had their first check.
    */
   run<T>(this: void, fn: () => T): T;
-}
-
-/** The writes and checks of one form, timed. */
-export interface ValidationTiming<V, S extends SyncFieldRecord> extends TimedWrites<V> {
-  /**
-   * Checks exactly the fields in `keys`, such as a wizard step's, or every
-   * declared field for a submit. Each has then had its first check. Returns
-   * true when they passed, whatever user errors there are.
-   */
-  validate(this: void, keys?: readonly (keyof S & string)[]): boolean;
 }
 
 /** What a timing needs of a form's state. */
@@ -95,44 +73,5 @@ export function createTimedWrites<V, Key extends string>(
         check([key]);
       });
     },
-  };
-}
-
-/**
- * Decides when `validateFields` runs for one form. The caller makes one per
- * form and calls it for edits, blurs and checks. The form's own `reset` and
- * `run` work as well as the ones here. It subscribes to nothing.
- *
- * It is for flat fields with synchronous checks, and ships no code for more.
- * It ignores conditions, schemas and the fields in rows, which a submit with
- * `validateFieldset` doesn't. Use `createFieldsetTiming` for those.
- *
- * A check that throws leaves an issue on its field, made by `mapError`.
- *
- * The form keeps which fields had their first check, so a second helper for the
- * same form goes on from there.
- *
- * ```ts
- * const affected = createEditSelector(fields);
- * const timing = createValidationTiming(form, fields, { affected });
- * timing.edit("password", "secret");
- * timing.blur("password");
- * if (timing.validate()) save(form.get().values);
- * ```
- */
-export function createValidationTiming<V extends FieldInputs<S> & FieldReads<S[keyof S]>, S extends SyncFieldRecord>(
-  form: TimedForm<V>,
-  fields: S,
-  { on, affected, mapError }: ValidationTimingOptions<NoInfer<V>, NoInfer<S>> = {},
-): ValidationTiming<V, S> {
-  type Key = keyof S & string;
-  const check = (keys: readonly Key[]) => validateFields(form, fields, { keys, mapError });
-  return {
-    ...createTimedWrites<V, Key>(form, fields, { on, affected, check }),
-    validate: (keys = Object.keys(fields)) =>
-      form.run(() => {
-        markChecked(form, keys);
-        return check(keys);
-      }),
   };
 }

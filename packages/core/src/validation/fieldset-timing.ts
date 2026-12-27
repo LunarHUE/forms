@@ -92,8 +92,8 @@ export interface FieldsetTiming<T extends Fieldset> extends TimedWrites<Fieldset
 }
 
 /**
- * `createValidationTiming` for fields with conditions, schemas, nested groups
- * or rows. Every check is a `validateFieldset` of the top-level fields in
+ * Checks fields with conditions, schemas, nested groups or rows. Each check
+ * is a `validateFieldset` of the top-level fields in
  * scope, so a field gets the issues that a submit of the same values gives it.
  * An edit also checks the fields whose checks or conditions read the edited one.
  *
@@ -125,8 +125,8 @@ export interface FieldsetTiming<T extends Fieldset> extends TimedWrites<Fieldset
  * the field is then still pending. So it is while a submit validates.
  *
  * **Thrown checks.** A check, condition or schema that throws or rejects says
- * nothing about the value, so it isn't an issue on the field, unlike in
- * `createValidationTiming`. As when a submit fails, the fields in that check's
+ * nothing about the value, so it is not a field issue. As when a submit
+ * fails, the fields in that check's
  * scope keep the issues they had, even if other checks found new ones. What a
  * superseded check threw, such as its `AbortError`, doesn't count.
  * `validate` returns `failed` with what was thrown. An edit is kept, and
