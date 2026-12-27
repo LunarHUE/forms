@@ -189,7 +189,10 @@ function connectTiming<I extends DefinitionInstance>(instance: I, timed: FormTim
   let disposed = false;
   return {
     ...instance,
-    ...(timed && { "~batch": timed.setBatch }),
+    "~batch"(given) {
+      instance["~batch"]?.(given);
+      timed?.setBatch(given);
+    },
     connect() {
       if (!disposed) timed?.pause(false);
       instance.connect();

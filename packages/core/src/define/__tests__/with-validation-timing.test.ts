@@ -296,6 +296,9 @@ describe("the batch of an adapter", () => {
       return heard;
     };
     const rows = form.rows("tasks");
+    expect(await woken(() => { title.setErrors([{ message: "Taken" }]); })).toBe(1);
+    expect(await woken(() => { title.setTouched(true); })).toBe(1);
+    expect(await woken(() => { title.setTouched(false); })).toBe(1);
     expect(await woken(() => { code.setValue("a"); })).toBe(3);
     expect(await woken(() => settle("Taken"))).toBe(3);
     expect(await woken(() => { title.handleBlur(); })).toBe(1);

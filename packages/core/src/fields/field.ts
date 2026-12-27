@@ -37,7 +37,7 @@ export type FieldCondition = (value: never, values: never) => boolean;
  * `defaultValue` key, so a default of undefined still counts as a default.
  */
 export interface DefaultField<Input, Output> extends Field<Input, Output> {
-  /** Not cloned: every use of the field gets the same reference. `defaultFactory` makes one per use. */
+  /** Every use of the field shares this reference. For fresh objects, supply defaultValues in a definition callback. */
   readonly defaultValue: Input;
 }
 

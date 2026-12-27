@@ -5,7 +5,7 @@ import type { Fieldset, FieldsetInput, FieldsetOutput } from "./fieldset.js";
 export interface EachField<T extends Fieldset = Fieldset> extends DefaultField<FieldsetInput<T>[], FieldsetOutput<T>[]> {
   /** Tells the rows' declaration from metadata that a step named `row`. */
   readonly "~each": true;
-  /** The row's fields as they were given. `fieldsetDefaults(members.row)` makes the values of a new row. */
+  /** The fields of each row. Pass a complete item to `rows.insert(index, item)`. */
   readonly row: T;
   // A method, so that a step for any `EachField` takes one with a narrower row.
   /** The option of the same name. There is no such key without one. */

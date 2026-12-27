@@ -200,7 +200,7 @@ export const keepErrors = (field: FormField, form: FormAround): RootHandle => ({
       const held = userErrorsAt(form, field.key).map((error) => [error, places.get(error)?.()] as const);
       field.setValue(value, options);
       const edited = options?.edited !== false;
-      if (form.get().values === values) return;
+      if (!held.length || form.get().values === values) return;
       field.setErrors(
         held.flatMap(([error, was]) => {
           const place = places.get(error);

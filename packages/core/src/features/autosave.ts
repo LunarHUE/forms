@@ -157,7 +157,7 @@ function createAutosave(form: AutosaveForm, save: () => Promise<Settlement<unkno
         saved = undefined;
         rest = {
           status: "failed",
-          error: result === "failed" ? error : new Error("Autosave didn't see its save submit the form. If the form's submissions are quiet, make its engine with quietSaves."),
+          error: result === "failed" ? error : new Error("Autosave didn't see its save submit the form."),
         };
       }
       answer(false);
@@ -264,7 +264,7 @@ const watchStatus = ({ status }: AutosaveForm, { started, settled }: AttemptWatc
 
 /**
  * Saves the form `wait` milliseconds after the last edit.
- * Use `quietSaves` to keep automatic saves out of the form’s submission status.
+ * The public `withAutosave` step keeps automatic saves out of the form’s submission status.
  *
  * ```ts
  * const enhanced = withAutosave({ wait: 500, args: { auto: true } })(definition);
