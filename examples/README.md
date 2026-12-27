@@ -43,6 +43,16 @@ Short, independent files answer one question each. They are type-checked but hav
 - [Native](./recipes/native/) covers FormData, query strings, files and custom readers.
 - [React](./recipes/react/) and [Solid](./recipes/solid/) cover field props, masking, context, subscriptions, UI extensions and external stores.
 
+### Text masks
+
+Each recipe uses `textProps` and keeps the editable value as text.
+
+| Try this | React | Solid |
+| --- | --- | --- |
+| Paste `save 20` and submit `SAVE20` without a validator | [Coupon](./recipes/react/mask-coupon.tsx) | [Coupon](./recipes/solid/mask-coupon.tsx) |
+| Type `021391234` to get `02139-1234`, then submit a partial ZIP+4 to see the error | [ZIP code](./recipes/react/mask-zip.tsx) | [ZIP code](./recipes/solid/mask-zip.tsx) |
+| Type `-1,5`, tab away to see `-1.50`, and submit the number `-1.5` | [Decimal](./recipes/react/masking.tsx) | [Decimal](./recipes/solid/masking.tsx) |
+
 ## Refresh the measurements
 
 From the repository root, run `bun run build` followed by `bun run examples:size` using the repository's Node version. The script builds each module against the compiled packages and updates only the marked sections of the READMEs. To build without editing files, use `bun run examples:size --check`. Measurements are informational and have no size limits.
