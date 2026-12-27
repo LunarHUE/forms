@@ -107,8 +107,19 @@ export const useBeforeHydration: (note: () => void) => void = optional("useSyncE
 let lastId = 0;
 const newId = (): string => `:f${(lastId += 1).toString(36)}:`;
 
-/** The fallback id: a count, kept for the life of the component. Server and client counts differ. */
-const useCountedId = (): string => useState(newId)[0];
+/**
+ * The fallback id: a count, kept for the life of the component. The server's
+ * count can't match the client's, and React 16 and 17 don't tell a component
+ * that it hydrates. So the first render has an empty id, and a layout effect
+ * renders again with the count before the browser paints.
+ */
+function useCountedId(): string {
+  const [id, setId] = useState("");
+  // The second render is the point, as the first has to match the server's.
+  // oxlint-disable-next-line react/set-state-in-effect
+  useLayoutEffect(() => setId(newId()), []);
+  return id;
+}
 
-/** React's `useId`, or a counted id on React 16.8 and 17, which doesn't match between server and client. */
-export const useId: () => string = optional("useId") ?? useCountedId;
+/** React's `useId`, or on React 16.8 and 17 an id that is empty on the server and until the component has mounted. */
+export const useId: () => string = optional("useId") ?? (onServer ? () => "" : useCountedId);

@@ -212,7 +212,7 @@ describe("textProps and checkboxProps", () => {
     expect([form().field("agree").get().touched, form().field("name").get().touched]).toEqual([true, false]);
   });
 
-  it("link the errors only while there are some, and only with an id", () => {
+  it("link the errors only while there are some", () => {
     render(<Contact />);
     expose();
     const aria = (name: string) => [input(name).getAttribute("aria-invalid"), input(name).getAttribute("aria-describedby")];
@@ -221,7 +221,7 @@ describe("textProps and checkboxProps", () => {
       form().field("name").setErrors({ message: "Taken" });
       form().field("agree").setErrors({ message: "Required" });
     });
-    expect([aria("name"), aria("agree")]).toEqual([["true", errorId("name")], ["true", null]]);
+    expect([aria("name"), aria("agree")]).toEqual([["true", errorId("name")], ["true", errorId(input("agree").id)]]);
     act(() => form().field("name").setErrors([]));
     expect(aria("name")).toEqual(["false", null]);
   });

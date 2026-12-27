@@ -21,16 +21,19 @@ export interface TextFieldProps extends SharedProps {
  * text shows as an empty string.
  *
  * ```tsx
- * <form.Field name="email">{(field) => <input {...textProps(field, { id: "email" })} />}</form.Field>
+ * <form.Field name="email">{(field) => <input {...textProps(field)} aria-label="Email" />}</form.Field>
  * ```
+ *
+ * The control gets the field's `id`, or the one in the options. While there are
+ * errors, `aria-describedby` has the field's `errorId`.
  *
  * A blur calls the field's `handleBlur` when it has one, and marks it touched
  * otherwise. The ref keeps text typed before hydration, as `useTextRef` does,
  * so a `ref` of your own has to call it too. Call this while rendering.
  */
-export function textProps(field: TextFieldView, { id }: ControlPropsOptions = {}): TextFieldProps {
+export function textProps(field: TextFieldView, options: ControlPropsOptions = {}): TextFieldProps {
   return {
-    ...sharedProps(field, id),
+    ...sharedProps(field, options),
     ref: fieldTextRef(field.handle),
     value: field.value ?? "",
     onChange: (event) => field.setValue(event.target.value),

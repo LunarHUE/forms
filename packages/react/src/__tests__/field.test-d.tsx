@@ -12,6 +12,7 @@ import {
   fieldset,
   type FieldsetError,
   fieldTiming,
+  type FieldIds,
   type FieldView,
   type HeadlessForm,
   type MountedForm,
@@ -53,6 +54,21 @@ test("the props fit native controls and components that take their props", () =>
   void (<Input {...textProps(text)} />);
   // @ts-expect-error A select has another ref.
   void (<select {...textProps(text)} />);
+});
+
+test("every view has the field's ids, and the options take others", () => {
+  for (const view of [text, row, timedAgree, count]) expectTypeOf(view).toExtend<FieldIds>();
+  expectTypeOf<TextFieldView>().toExtend<FieldIds>();
+  expectTypeOf<CheckboxFieldView>().toExtend<FieldIds>();
+  expectTypeOf(text.id).toEqualTypeOf<string>();
+  textProps(text, { id: undefined, describedBy: `${text.descriptionId} more` });
+  checkboxProps(agree, { describedBy: agree.descriptionId });
+  // @ts-expect-error The ids are read-only.
+  text.id = "name";
+  // @ts-expect-error An id is a string.
+  textProps(text, { id: 1 });
+  // @ts-expect-error A handle has no ids. `form.Field` makes the view of one.
+  void text.handle.id;
 });
 
 test("other values are refused", () => {

@@ -1,9 +1,9 @@
 import { errorId } from "@lunarhue/forms-core";
-import type { ViewableHandle } from "./field.js";
+import type { FieldIds, ViewableHandle } from "./field.js";
 import { createTextRef } from "./text-ref.js";
 
 /** What both kinds of control read and write of a field's view. A field of a row or in a fieldset has no `handleBlur`. */
-interface ControlView<T, W> {
+interface ControlView<T, W> extends FieldIds {
   readonly value: T;
   readonly errors: readonly unknown[];
   readonly setValue: (value: W) => void;
@@ -26,15 +26,18 @@ export interface CheckboxFieldView extends ControlView<boolean | null | undefine
 /** Options for `textProps` and `checkboxProps`. A getter can return a signal's value. */
 export interface ControlPropsOptions {
   /**
-   * The control's id. While the field has errors, `aria-describedby` is then
-   * `errorId(id)`, so give the element that shows them that id.
+   * An id to use instead of the field's own `id`. While the field has errors,
+   * `aria-describedby` then has `errorId(id)` and not the field's `errorId`,
+   * so give the element that shows them that id.
    */
   readonly id?: string | undefined;
+  /** The ids of other elements that describe the control, such as `field.descriptionId`. They stay when there are no errors. */
+  readonly describedBy?: string | undefined;
 }
 
 /** The props both kinds of control get. */
 interface SharedProps {
-  readonly id: string | undefined;
+  readonly id: string;
   readonly "aria-invalid": "true" | undefined;
   readonly "aria-describedby": string | undefined;
   readonly onBlur: () => void;
@@ -56,8 +59,10 @@ export interface CheckboxFieldProps extends SharedProps {
 
 const invalid = (view: { readonly errors: readonly unknown[] }) => (view.errors.length > 0 ? "true" : undefined);
 
-const describedBy = (view: { readonly errors: readonly unknown[] }, id: string | undefined) =>
-  view.errors.length > 0 && id !== undefined ? errorId(id) : undefined;
+const controlId = (view: FieldIds, options?: ControlPropsOptions) => options?.id ?? view.id;
+
+const describedBy = (view: FieldIds & { readonly errors: readonly unknown[] }, options?: ControlPropsOptions) =>
+  [options?.describedBy, view.errors.length > 0 && errorId(controlId(view, options))].filter(Boolean).join(" ") || undefined;
 
 const blur = (view: Pick<TextFieldView, "handleBlur" | "setTouched">) => () => {
   if (view.handleBlur) view.handleBlur();
@@ -69,8 +74,11 @@ const blur = (view: Pick<TextFieldView, "handleBlur" | "setTouched">) => () => {
  * `form.Field` passes to its child. Missing text shows as an empty string.
  *
  * ```tsx
- * <form.Field name="email">{(field) => <input type="email" {...textProps(field, { id: "email" })} />}</form.Field>
+ * <form.Field name="email">{(field) => <input type="email" {...textProps(field)} aria-label="Email" />}</form.Field>
  * ```
+ *
+ * The control gets the field's `id`, or the one in the options. While there are errors, `aria-describedby`
+ * has the field's `errorId`.
  *
  * The props are getters that follow the field, so spread them and don't destructure them. A blur
  * calls the field's `handleBlur` when the form has timed checks, and marks it touched otherwise. The ref is
@@ -79,10 +87,10 @@ const blur = (view: Pick<TextFieldView, "handleBlur" | "setTouched">) => () => {
 export function textProps(view: TextFieldView, options?: ControlPropsOptions): TextFieldProps {
   return {
     ref: createTextRef(view.handle),
-    get id() { return options?.id; },
+    get id() { return controlId(view, options); },
     get value() { return view.value ?? ""; },
     get "aria-invalid"() { return invalid(view); },
-    get "aria-describedby"() { return describedBy(view, options?.id); },
+    get "aria-describedby"() { return describedBy(view, options); },
     onInput: (event) => view.setValue(event.currentTarget.value),
     onBlur: blur(view),
   };
@@ -92,10 +100,10 @@ export function textProps(view: TextFieldView, options?: ControlPropsOptions): T
 export function checkboxProps(view: CheckboxFieldView, options?: ControlPropsOptions): CheckboxFieldProps {
   return {
     type: "checkbox",
-    get id() { return options?.id; },
+    get id() { return controlId(view, options); },
     get checked() { return view.value ?? false; },
     get "aria-invalid"() { return invalid(view); },
-    get "aria-describedby"() { return describedBy(view, options?.id); },
+    get "aria-describedby"() { return describedBy(view, options); },
     onChange: (event) => view.setValue(event.currentTarget.checked),
     onBlur: blur(view),
   };

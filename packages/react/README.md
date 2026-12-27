@@ -173,8 +173,16 @@ changes render it again. `textProps` and `checkboxProps` turn the field into the
 props of a native control. None of this needs a `<form>` element.
 
 ```tsx
-<label htmlFor="name">Name</label>
-<form.Field name="name">{(name) => <input {...textProps(name, { id: "name" })} />}</form.Field>
+<form.Field name="name">
+  {(name) => (
+    <>
+      <label htmlFor={name.id}>Name</label>
+      <input {...textProps(name, { describedBy: name.descriptionId })} />
+      <p id={name.descriptionId}>As on your passport.</p>
+      {name.errors.length > 0 && <p id={name.errorId}>{name.errors[0]?.message}</p>}
+    </>
+  )}
+</form.Field>
 <form.Field name="agree">{(agree) => <input {...checkboxProps(agree)} aria-label="Agree" />}</form.Field>
 ```
 
@@ -185,10 +193,33 @@ handle itself as `handle`.
 
 `textProps` fits an `<input>` or `<textarea>`, and its ref keeps text typed before
 hydration. Both functions set `aria-invalid`, and a blur marks the field touched
-and runs its check if the form has timed ones. With an `id`, `aria-describedby`
-is `errorId(id)` while there are errors, so render them in an element with that
-id. For a select, a number or a component that reports values, such as
+and runs its check if the form has timed ones. For a select, a number or a component that reports values, such as
 `onValueChange`, use `value` and `setValue`.
+
+### Field ids
+
+Each `form.Field` makes an `id` with React's `useId`. Two forms, two rows or two
+`form.Field`s of one field never share an id, a keyed row keeps its ids when it
+moves, and the server's ids match after hydration.
+
+- `field.id` goes on the control. `textProps` and `checkboxProps` set it.
+- `field.errorId` goes on the element with the errors. Both functions name it in
+  `aria-describedby` while there are errors.
+- `field.descriptionId` goes on a help text. They name that one only if you pass
+  it as `describedBy`.
+
+Pass `textProps(field, { id: "email" })` for an id of your own. Its errors then
+belong in an element with the id `errorId("email")`, not `field.errorId`. Do this
+for the second control if one `form.Field` has two, or use
+`optionId(field.id, option)` for a group of radios.
+
+If a page has several React roots, give each its own `identifierPrefix`, as
+`useId` needs.
+
+React 16.8 and 17 have no `useId`. There the three ids are empty strings on the
+server and in the first render, and each `form.Field` renders once more when it
+mounts to get them. So the server's HTML has no link between a label and its
+control. If it needs one, pass an `id` of your own and use it in the label too.
 
 ### Your own components
 
@@ -197,7 +228,7 @@ id. For a select, a number or a component that reports values, such as
 
 ```tsx
 function TextField({ field, label }: { field: TextFieldView; label: string }) {
-  return <input {...textProps(field)} aria-label={label} />;
+  return <><label htmlFor={field.id}>{label}</label><input {...textProps(field)} /></>;
 }
 
 const ui = createFormUI({ fields: { TextField } });

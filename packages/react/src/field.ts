@@ -1,15 +1,16 @@
-import type {
-  FieldPending,
-  FieldsetError,
-  FieldsetHandles,
-  FormStateSnapshot,
-  NestedMembers,
-  StateHandle,
-  TimedHandle,
-  TimedHandles,
+import {
+  errorId,
+  type FieldPending,
+  type FieldsetError,
+  type FieldsetHandles,
+  type FormStateSnapshot,
+  type NestedMembers,
+  type StateHandle,
+  type TimedHandle,
+  type TimedHandles,
 } from "@lunarhue/forms-core";
 import { createElement, Fragment, type ReactElement, type ReactNode, useMemo } from "react";
-import { useBeforeHydration, useSyncExternalStore } from "#lunarhue/react";
+import { useBeforeHydration, useId, useSyncExternalStore } from "#lunarhue/react";
 import { hydrating } from "./hydrating.js";
 
 /** What `form.Field` needs of a handle. Those from `form.field`, a nested fieldset and `rows.field` all fit. */
@@ -21,12 +22,28 @@ export interface FieldSource {
 }
 
 /**
- * What the child of `form.Field` gets: the members of the field's handle, and
- * its `value`, `errors`, `touched` and `dirty` as of this render. It is a new
- * object after each change of the field, and the same one otherwise.
+ * The ids of one rendered `form.Field`. Two of them for the same field get
+ * different ids. On React 16.8 and 17 they are empty until the field has
+ * mounted, since those can't match the server's ids.
+ */
+export interface FieldIds {
+  /** The control's id, which `textProps` and `checkboxProps` set. Point the label at it. */
+  readonly id: string;
+  /** The id for the element that shows the field's errors. It is `errorId(id)`. */
+  readonly errorId: string;
+  /** The id for an element that describes the field. Name it in the `describedBy` of `textProps` or `checkboxProps`. */
+  readonly descriptionId: string;
+}
+
+/**
+ * What the child of `form.Field` gets: the members of the field's handle, its
+ * `value`, `errors`, `touched` and `dirty` as of this render, and the ids of
+ * its elements. It is a new object after each change of the field, and the
+ * same one otherwise.
  */
 export type FieldView<Handle extends FieldSource> = Handle &
-  ReturnType<Handle["get"]> & {
+  ReturnType<Handle["get"]> &
+  FieldIds & {
     /** The handle itself, which stays the same. Pass it to `useFieldState` or an effect. */
     readonly handle: Handle;
   };
@@ -92,7 +109,12 @@ export function createField(form: { readonly field: (name: string) => FieldSourc
       hydrating.add(handle);
     });
     const state = useSyncExternalStore(handle.subscribe, handle.get, handle["~initial"] ?? handle.get);
-    const view = useMemo(() => ({ ...handle, ...state, handle }), [handle, state]);
+    const id = useId();
+    const view = useMemo(
+      // The legacy build has no id in the first render, and then these have none either.
+      () => ({ ...handle, ...state, handle, id, errorId: id && errorId(id), descriptionId: id && `${id}---description` }),
+      [handle, state, id],
+    );
     // In a fragment, since React before 18 refuses a component that returns undefined.
     return createElement(Fragment, null, children(view));
   };

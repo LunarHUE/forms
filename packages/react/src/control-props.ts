@@ -1,16 +1,20 @@
 import { errorId } from "@lunarhue/forms-core";
+import type { FieldIds } from "./field.js";
 
 /** Options for `textProps` and `checkboxProps`. */
 export interface ControlPropsOptions {
   /**
-   * The control's id. While the field has errors, `aria-describedby` is then
-   * `errorId(id)`, so give the element that shows them that id.
+   * An id to use instead of the field's own `id`. While the field has errors,
+   * `aria-describedby` then has `errorId(id)` and not the field's `errorId`,
+   * so give the element that shows them that id.
    */
   readonly id?: string | undefined;
+  /** The ids of other elements that describe the control, such as `field.descriptionId`. They stay when there are no errors. */
+  readonly describedBy?: string | undefined;
 }
 
 /** What both kinds of control read of a field's view. A field of a row or in a fieldset has no `handleBlur`. */
-export interface ControlView<T> {
+export interface ControlView<T> extends FieldIds {
   readonly value: T;
   readonly errors: readonly unknown[];
   setTouched(): void;
@@ -25,12 +29,14 @@ export interface SharedProps {
   readonly onBlur: () => void;
 }
 
-export function sharedProps(field: ControlView<unknown>, id: string | undefined): SharedProps {
+export function sharedProps(field: ControlView<unknown>, options: ControlPropsOptions): SharedProps {
   const invalid = field.errors.length > 0;
+  // The legacy build has an empty id in the first render.
+  const id = (options.id ?? field.id) || undefined;
   return {
     id,
     "aria-invalid": invalid,
-    "aria-describedby": invalid && id !== undefined ? errorId(id) : undefined,
+    "aria-describedby": [options.describedBy, invalid && id && errorId(id)].filter(Boolean).join(" ") || undefined,
     onBlur: () => {
       if (field.handleBlur) field.handleBlur();
       else field.setTouched();

@@ -50,14 +50,14 @@ it("marks a blurred field touched in a form without timed checks", () => {
   expect([form.field("agree").get().touched, form.field("name").get().touched]).toEqual([true, false]);
 });
 
-it("links the errors only while there are some, and only with an id", async () => {
+it("links the errors only while there are some", async () => {
   const { form, input } = mountApp();
   const aria = (name: string) => [input(name).getAttribute("aria-invalid"), input(name).getAttribute("aria-describedby")];
   expect([input("name").id, aria("name")]).toEqual(["name", [null, null]]);
   form.field("name").setErrors({ message: "Taken" });
   form.field("agree").setErrors({ message: "Required" });
   await settle();
-  expect([aria("name"), aria("agree")]).toEqual([["true", errorId("name")], ["true", null]]);
+  expect([aria("name"), aria("agree")]).toEqual([["true", errorId("name")], ["true", errorId(input("agree").id)]]);
   form.field("name").setErrors([]);
   await settle();
   expect(aria("name")).toEqual([null, null]);

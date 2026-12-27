@@ -1,12 +1,14 @@
 import { expectTypeOf, test } from "vitest";
 import {
   type CheckboxFieldProps,
+  type CheckboxFieldView,
   checkboxProps,
   createForm,
   define,
   each,
   field,
   fieldset,
+  type FieldIds,
   type FieldView,
   fieldTiming,
   pipe,
@@ -14,6 +16,7 @@ import {
   type RowFieldHandle,
   type StateHandle,
   type TextFieldProps,
+  type TextFieldView,
   textProps,
   type TimedHandle,
   withFields,
@@ -57,6 +60,22 @@ test("each prop maker takes the fields its control can edit", () => {
   checkboxProps(text);
   // @ts-expect-error A handle isn't reactive. `form.Field` makes the view of one.
   textProps(handle);
+});
+
+test("every view has the field's ids, and the options take others", () => {
+  for (const view of [text, row, rowAgree, count]) expectTypeOf(view).toExtend<FieldIds>();
+  expectTypeOf<TextFieldView>().toExtend<FieldIds>();
+  expectTypeOf<CheckboxFieldView>().toExtend<FieldIds>();
+  expectTypeOf(text.id).toEqualTypeOf<string>();
+  expectTypeOf(textProps(text).id).toEqualTypeOf<string>();
+  textProps(text, { id: undefined, describedBy: `${text.descriptionId} more` });
+  checkboxProps(agree, { describedBy: agree.descriptionId });
+  // @ts-expect-error The ids are read-only.
+  text.id = "name";
+  // @ts-expect-error An id is a string.
+  textProps(text, { id: 1 });
+  // @ts-expect-error A handle has no ids. `form.Field` makes the view of one.
+  void text.handle.id;
 });
 
 test("Field takes a name or a handle, and types its child by it", () => {

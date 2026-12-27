@@ -16,6 +16,6 @@ export {
   type TextFieldProps,
   type TextFieldView,
 } from "./control-props.js";
-export type { FieldComponent, FieldView, ViewableHandle } from "./field.js";
+export type { FieldComponent, FieldIds, FieldView, ViewableHandle } from "./field.js";
 export { FormProvider, useFormContext, type AnyMountedForm, type FormOf } from "./form-context.js";
 export { withUI } from "./with-ui.js";

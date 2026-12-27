@@ -28,9 +28,9 @@ export interface CheckboxFieldProps extends SharedProps {
  * Missing values render unchecked until the user chooses a boolean.
  * A blur calls the field's `handleBlur` when it has one, and marks it touched otherwise.
  */
-export function checkboxProps(field: CheckboxFieldView, { id }: ControlPropsOptions = {}): CheckboxFieldProps {
+export function checkboxProps(field: CheckboxFieldView, options: ControlPropsOptions = {}): CheckboxFieldProps {
   return {
-    ...sharedProps(field, id),
+    ...sharedProps(field, options),
     type: "checkbox",
     checked: field.value ?? false,
     onChange: (event) => field.setValue(event.target.checked),

@@ -3,7 +3,7 @@ export * from "@lunarhue/forms-core";
 export { checkboxProps, type CheckboxFieldProps, type CheckboxFieldView } from "./checkbox-props.js";
 export { type AnyMountedForm, type FormOf, FormProvider, useFormContext } from "./context.js";
 export type { ControlPropsOptions } from "./control-props.js";
-export type { FieldComponent, FieldSource, FieldView } from "./field.js";
+export type { FieldComponent, FieldIds, FieldSource, FieldView } from "./field.js";
 export { useFieldPending } from "./field-pending.js";
 export { useFieldState } from "./field-state.js";
 export { useForm } from "./form.js";

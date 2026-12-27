@@ -6,7 +6,7 @@
 
 Connect a field to an external store with `bindField(handle, store)`. Call the returned function to unsubscribe. The store supplies the initial value unless you pass `{ initial: "form" }`.
 
-Use `textProps(field)` or `checkboxProps(field)` inside `form.Field` to bind native controls without a form submit handler. Pass an `id` and render the field’s errors at `errorId(id)` to associate them with the control.
+Use `textProps(field)` or `checkboxProps(field)` inside `form.Field` to bind native controls without a form submit handler. Use `field.id` for the label and `field.errorId` for the error message. To associate help text, pass `{ describedBy: field.descriptionId }` and give the help text that ID. If you override the control ID, use `errorId(id)` for its errors.
 
 Compose reusable UI with `createFormUI`, `extendFormUI` and `withUI`. A definition’s own `ui` overrides shared components. Use `FormProvider` and `useFormContext` when descendants need the mounted form.
 

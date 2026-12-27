@@ -1,6 +1,6 @@
-import type { FieldsetError, FieldsetHandles, FieldState, NestedMembers, StateHandle, TimedHandle, TimedHandles } from "@lunarhue/forms-core";
+import { errorId, type FieldsetError, type FieldsetHandles, type FieldState, type NestedMembers, type StateHandle, type TimedHandle, type TimedHandles } from "@lunarhue/forms-core";
 import { createMemo } from "#solid";
-import { type createComponent, untrack } from "solid-js";
+import { type createComponent, createUniqueId, untrack } from "solid-js";
 import { snapshotReader } from "./reader.js";
 
 /** What a component returns, in both majors. */
@@ -14,12 +14,24 @@ export interface ViewableHandle {
   subscribe(this: void, listener: () => void): () => void;
 }
 
+/** The ids of one rendered `form.Field`. Two of them for the same field get different ids. */
+export interface FieldIds {
+  /** The control's id, which `textProps` and `checkboxProps` set. Point the label at it. */
+  readonly id: string;
+  /** The id for the element that shows the field's errors. It is `errorId(id)`. */
+  readonly errorId: string;
+  /** The id for an element that describes the field. Name it in the `describedBy` of `textProps` or `checkboxProps`. */
+  readonly descriptionId: string;
+}
+
 /**
  * A field as `form.Field` passes it to its child. It has the members of its handle `H`, such as `setValue`, and
- * `value`, `errors`, `touched` and `dirty`, which are getters that Solid tracks. Don't destructure those.
+ * `value`, `errors`, `touched` and `dirty`, which are getters that Solid tracks. Don't destructure those. Its ids
+ * stay the same, also when `form.Field` gets another name or handle.
  */
 export type FieldView<H extends ViewableHandle> = H &
-  ReturnType<H["get"]> & {
+  ReturnType<H["get"]> &
+  FieldIds & {
     /** The handle itself. */
     readonly handle: H;
   };
@@ -69,11 +81,14 @@ export interface FieldProps {
 }
 
 /** Makes the view of `handle`, subscribed for the life of the current owner. */
-function createView(handle: ViewableHandle): FieldView<ViewableHandle> {
+function createView(handle: ViewableHandle, id: string): FieldView<ViewableHandle> {
   const state = snapshotReader(handle.get, handle["~initial"] ?? handle.get, handle.subscribe);
   return {
     ...handle,
     handle,
+    id,
+    errorId: errorId(id),
+    descriptionId: `${id}---description`,
     get value() { return state().value; },
     get errors() { return state().errors; },
     get touched() { return state().touched; },
@@ -85,11 +100,14 @@ function createView(handle: ViewableHandle): FieldView<ViewableHandle> {
 export const createField =
   (field: (key: string) => ViewableHandle) =>
   (props: FieldProps): SolidElement => {
+    // Outside the memos, so that another handle doesn't change it.
+    // Solid's own can be a single character, such as `4`, which the page may use elsewhere.
+    const id = `field-${createUniqueId()}`;
     // Apart from the child, since the prop may be a call that returns the same handle again.
     const handle = createMemo(() => props.field ?? field(props.name ?? ""));
     // Another handle gets a new child. Within one, the child runs once.
     const child = createMemo(() => {
-      const view = createView(handle());
+      const view = createView(handle(), id);
       return untrack(() => props.children(view));
     });
     // Both majors render an accessor, which their shared element type doesn't have.

@@ -7,7 +7,7 @@ import { development, problem } from "./problem.js";
 
 // Read through a loosely typed object, not as named imports, so on React 17
 // the app fails with this module's error and not the bundler's missing export.
-const hooks: Partial<Pick<typeof React, "useSyncExternalStore">> = React;
+const hooks: Partial<Pick<typeof React, "useId" | "useSyncExternalStore">> = React;
 
 if (development && !hooks.useSyncExternalStore) {
   throw new Error(problem("react:legacy"));
@@ -15,6 +15,9 @@ if (development && !hooks.useSyncExternalStore) {
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion
 export const useSyncExternalStore = hooks.useSyncExternalStore as UseSyncExternalStore;
+
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion
+export const useId = hooks.useId as () => string;
 
 const noStore = () => () => {};
 const nothing = () => {};

@@ -112,8 +112,16 @@ This `handleSubmit` is the event handler itself, so don't call it with the form.
 that field into the props of a native control. None of them needs a `<form>` element.
 
 ```tsx
-<label for="name">Name</label>
-<form.Field name="name">{(field) => <input {...textProps(field, { id: "name" })} />}</form.Field>
+<form.Field name="name">
+  {(field) => (
+    <>
+      <label for={field.id}>Name</label>
+      <input {...textProps(field, { describedBy: field.descriptionId })} />
+      <p id={field.descriptionId}>As on your passport.</p>
+      <Show when={field.errors.length > 0}><p id={field.errorId}>{field.errors[0]?.message}</p></Show>
+    </>
+  )}
+</form.Field>
 <form.Field name="agree">{(field) => <input {...checkboxProps(field)} aria-label="Agree" />}</form.Field>
 ```
 
@@ -124,10 +132,29 @@ a nested fieldset, pass its handle: `<form.Field field={members.field(row, "emai
 
 `textProps` fits an `<input>` or `<textarea>` and keeps text typed before hydration.
 Both set `aria-invalid` while there are errors, and a blur marks the field touched and
-runs its check if the form has timed ones. With an `id`, `aria-describedby` is
-`errorId(id)` while there are errors, so render them in an element with that id.
+runs its check if the form has timed ones.
 
 For a select or a number, read `field.value` and call `field.setValue`.
+
+### Field ids
+
+Each `form.Field` makes an `id` with Solid's `createUniqueId`. Two forms, two rows or
+two `form.Field`s of one field never share an id, a row keeps its ids when it moves,
+and the server's ids match after hydration.
+
+- `field.id` goes on the control. `textProps` and `checkboxProps` set it.
+- `field.errorId` goes on the element with the errors. Both functions name it in
+  `aria-describedby` while there are errors.
+- `field.descriptionId` goes on a help text. They name that one only if you pass it as
+  `describedBy`.
+
+Pass `textProps(field, { id: "email" })` for an id of your own. Its errors then belong in
+an element with the id `errorId("email")`, not `field.errorId`. Do this for the second
+control if one `form.Field` has two, or use `optionId(field.id, option)` for a group of
+radios.
+
+If a page hydrates several Solid roots, give each its own `renderId`, as
+`createUniqueId` needs.
 
 ### Your own components
 
@@ -136,7 +163,7 @@ you give it a `name` or a handle. One in `components` gets the `form`.
 
 ```tsx
 function TextField(props: { readonly field: TextFieldView; readonly label: string }) {
-  return <label>{props.label}<input {...textProps(props.field)} /></label>;
+  return <div><label for={props.field.id}>{props.label}</label><input {...textProps(props.field)} /></div>;
 }
 
 const signUp = pipe(define, withFields, withUI({ fields: { TextField } }))({
