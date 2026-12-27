@@ -1,31 +1,50 @@
 // Build an input of your own. It takes a field's handle and reads it with useFieldState.
 import {
   define,
+  errorId,
   field,
   handleSubmit,
   pipe,
   type StateHandle,
+  type TimedHandle,
   useFieldState,
   useForm,
   validate,
   withFields,
   withValidation,
 } from "@lunarhue/forms-react";
-import { useId } from "react";
+import { type FocusEvent, useId } from "react";
 
-function Rating({ handle, legend }: { readonly handle: StateHandle<number>; readonly legend: string }) {
+// A form with timed checks also has `handleBlur` on its top-level fields, which can run the first check.
+type RatingHandle = StateHandle<number> & Partial<Pick<TimedHandle<number>, "handleBlur">>;
+
+function Rating({ handle, legend }: { readonly handle: RatingHandle; readonly legend: string }) {
   const { value, errors } = useFieldState(handle);
-  const name = useId();
+  const id = useId();
+  const invalid = errors.length > 0;
+  const leave = ({ currentTarget, relatedTarget }: FocusEvent<HTMLFieldSetElement>) => {
+    // Focus only moved to another part of the group.
+    if (currentTarget.contains(relatedTarget)) return;
+    if (handle.handleBlur) handle.handleBlur();
+    else handle.setTouched();
+  };
+  // With the tabIndex, a press on a label keeps the focus in the group.
   return (
-    <fieldset onBlur={() => handle.setTouched()}>
+    <fieldset
+      role="radiogroup"
+      tabIndex={-1}
+      aria-invalid={invalid}
+      aria-describedby={invalid ? errorId(id) : undefined}
+      onBlur={leave}
+    >
       <legend>{legend}</legend>
       {[1, 2, 3, 4, 5].map((score) => (
         <label key={score}>
-          <input type="radio" name={name} checked={value === score} onChange={() => handle.setValue(score)} />
+          <input type="radio" name={id} checked={value === score} onChange={() => handle.setValue(score)} />
           {score}
         </label>
       ))}
-      {errors.length > 0 && <p role="alert">{errors[0]?.message}</p>}
+      {invalid && <p id={errorId(id)} role="alert">{errors[0]?.message}</p>}
     </fieldset>
   );
 }
