@@ -1,4 +1,5 @@
-import { errorId } from "@lunarhue/forms-core";
+import { applyMask } from "@lunarhue/forms-core/adapter";
+import { errorId, type MaskMembers } from "@lunarhue/forms-core";
 import type { FieldIds, ViewableHandle } from "./field.js";
 import { createTextRef } from "./text-ref.js";
 
@@ -18,7 +19,9 @@ interface ControlView<T, W> extends FieldIds {
 }
 
 /** The view of a text field, for a component that takes one. */
-export interface TextFieldView extends ControlView<string | null | undefined, string> {}
+export interface TextFieldView extends ControlView<string | null | undefined, string> {
+  readonly handle: ControlView<string | null | undefined, string>["handle"] & MaskMembers;
+}
 
 /** The view of a boolean field, for a component that takes one. */
 export interface CheckboxFieldView extends ControlView<boolean | null | undefined, boolean> {}
@@ -43,11 +46,19 @@ interface SharedProps {
   readonly onBlur: () => void;
 }
 
+/** What the handlers of `textProps` read of an event. */
+interface TextInputEvent {
+  readonly currentTarget: { readonly value: string };
+  readonly isComposing?: boolean;
+}
+
 /** What `textProps` returns. */
 export interface TextFieldProps extends SharedProps {
   readonly ref: (element: HTMLInputElement | HTMLTextAreaElement) => void;
   readonly value: string;
-  readonly onInput: (event: { readonly currentTarget: { readonly value: string } }) => void;
+  readonly onInput: (event: TextInputEvent) => void;
+  /** Only for a field with a mask, which waits until an input method has composed its text. */
+  readonly onCompositionEnd?: (event: TextInputEvent) => void;
 }
 
 /** What `checkboxProps` returns. */
@@ -83,16 +94,29 @@ const blur = (view: Pick<TextFieldView, "handleBlur" | "setTouched">) => () => {
  * The props are getters that follow the field, so spread them and don't destructure them. A blur
  * calls the field's `handleBlur` when the form has timed checks, and marks it touched otherwise. The ref is
  * that of `createTextRef`, which keeps text typed before hydration, so a `ref` of your own has to call it too.
+ *
+ * A field with a `mask` is formatted on each input, and on blur if the mask has `blur`. While an input
+ * method composes, the field has the text as it is.
  */
 export function textProps(view: TextFieldView, options?: ControlPropsOptions): TextFieldProps {
+  const { handleInput, formatBlur } = view.handle;
+  const leave = blur(view);
   return {
     ref: createTextRef(view.handle),
     get id() { return controlId(view, options); },
     get value() { return view.value ?? ""; },
     get "aria-invalid"() { return invalid(view); },
     get "aria-describedby"() { return describedBy(view, options); },
-    onInput: (event) => view.setValue(event.currentTarget.value),
-    onBlur: blur(view),
+    onInput: (event) => {
+      if (handleInput && !event.isComposing) applyMask(event.currentTarget, handleInput);
+      else view.setValue(event.currentTarget.value);
+    },
+    // Not every browser sends an input event after this one.
+    ...(handleInput && { onCompositionEnd: (event) => applyMask(event.currentTarget, handleInput) }),
+    onBlur: () => {
+      formatBlur?.();
+      leave();
+    },
   };
 }
 

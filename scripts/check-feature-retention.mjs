@@ -85,6 +85,7 @@ for (const root of ["core", "react", "solid"]) {
     ["bindField", ["features/bind-field", "internal/equality"]],
     ["configOption", ["define/extension"]],
     ["field", ["fields/field", "internal/equality"]],
+    ["mask", ["fields/mask"]],
     ["withFields", ["define/extension", "define/with-fields", "fields/field", "fields/fieldset", "fields/nesting", "internal/equality"]],
     ["each", ["fields/cells", "fields/each", "fields/scoped-handle", "internal/equality", "internal/find-row", "internal/form-state", "internal/memo", "validation/follow-rows", "validation/reconcile-rows"]],
     ["withRows", ["define/with-rows", ...rowModules]],
@@ -101,7 +102,7 @@ for (const root of ["core", "react", "solid"]) {
 /** @type {Record<string, [string, string[]][]>} */
 const fieldHelpers = {
   react: [["useSubmitStatus", ["submit-status"]], ["useFieldState", ["field-state"]], ["useFieldPending", ["field-pending"]], ["useTextRef", ["text-ref"]], ["useRows", ["rows"]], ["useWebSubmit", ["core/submission/handle-submit", "core/submission/web", "web-submit"]]],
-  solid: [["createFieldState", ["field-state", "reader"]], ["createFieldPending", ["field-pending", "reader"]], ["createTextRef", ["text-ref"]], ["createRows", ["keep-focus", "reader", "rows"]], ["createWebSubmit", ["core/submission/handle-submit", "core/submission/web", "web-submit"]]],
+  solid: [["createFieldState", ["field-state", "reader"]], ["createFieldPending", ["field-pending", "reader"]], ["createTextRef", ["core/adapter", "text-ref"]], ["createRows", ["keep-focus", "reader", "rows"]], ["createWebSubmit", ["core/submission/handle-submit", "core/submission/web", "web-submit"]]],
 };
 
 for (const [root, hook] of [["react", "useForm"], ["solid", "createForm"]]) {
@@ -122,6 +123,7 @@ for (const [root, hook] of [["react", "useForm"], ["solid", "createForm"]]) {
     const { code, modules } = await bundle("control", `export { ${helper} } from "../packages/${root}/dist/esm/index.js";`);
     assert.equal(code.includes("checkbox"), helper === "checkboxProps", `${root} ${helper} checkbox code`);
     assert.equal(modules.some((id) => id.endsWith("/define/ui.js")), false, `${root} ${helper} registry`);
+    assert.equal(modules.some((id) => id.endsWith("/fields/mask.js")), false, `${root} ${helper} mask step`);
   }
 
   // Reading a field brings its own module, plus the reader that Solid's fields share, and no core. The text ref is apart from both.

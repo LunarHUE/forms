@@ -1,3 +1,4 @@
+import { applyMask } from "@lunarhue/forms-core/adapter";
 import { useBeforeHydration } from "#lunarhue/react";
 import { useCallback } from "react";
 import { hydrating } from "./hydrating.js";
@@ -8,6 +9,11 @@ export interface TextHandle {
   readonly get: () => { readonly value: string | null | undefined };
   readonly "~initial"?: TextHandle["get"];
   readonly setValue: (value: string) => void;
+}
+
+/** The handle of a text field that may have a `mask`. */
+export interface MaskedHandle extends TextHandle {
+  readonly handleInput?: (text: string) => string;
 }
 
 /** A ref for a text control. */
@@ -33,8 +39,10 @@ function noteTextareas(): void {
   }
 }
 
-/** Writes the text that `element` got before React hydrated it to the field, if the field still has its first value. */
-function keepTyped(handle: TextHandle, element: Parameters<TextRef>[0]): void {
+type TextElement = HTMLInputElement | HTMLTextAreaElement;
+
+/** Passes `write` the element if it got text before React hydrated it and the field still has its first value. */
+function keepTyped(handle: TextHandle, element: TextElement | null, write: (element: TextElement) => void): void {
   if (element === null) return;
   const before = typed.get(element);
   typed.delete(element);
@@ -49,7 +57,7 @@ function keepTyped(handle: TextHandle, element: Parameters<TextRef>[0]): void {
       element.setSelectionRange(before.selectionStart, before.selectionEnd, before.selectionDirection);
     }
   }
-  if (element.value !== rendered.value) handle.setValue(element.value);
+  if (element.value !== rendered.value) write(element);
 }
 
 /**
@@ -71,7 +79,7 @@ function keepTyped(handle: TextHandle, element: Parameters<TextRef>[0]): void {
  */
 export function useTextRef(handle: TextHandle): TextRef {
   useBeforeHydration(noteTextareas);
-  return useCallback((element) => keepTyped(handle, element), [handle]);
+  return useCallback((element) => keepTyped(handle, element, ({ value }) => handle.setValue(value)), [handle]);
 }
 
 /** The ref of each handle that `textProps` got. */
@@ -83,13 +91,16 @@ const refs = new WeakMap<TextHandle, TextRef>();
  * has to hydrate, each render notes the textareas, as a Suspense boundary
  * inside it may hydrate long after the first.
  */
-export function fieldTextRef(handle: TextHandle): TextRef {
+export function fieldTextRef(handle: MaskedHandle): TextRef {
   if (hydrating.has(handle)) noteTextareas();
   let ref = refs.get(handle);
   if (!ref) {
     ref = (element) => {
       hydrating.delete(handle);
-      keepTyped(handle, element);
+      keepTyped(handle, element, (control) => {
+        if (handle.handleInput) applyMask(control, handle.handleInput);
+        else handle.setValue(control.value);
+      });
     };
     refs.set(handle, ref);
   }

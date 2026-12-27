@@ -196,6 +196,11 @@ hydration. Both functions set `aria-invalid`, and a blur marks the field touched
 and runs its check if the form has timed ones. For a select, a number or a component that reports values, such as
 `onValueChange`, use `value` and `setValue`.
 
+For a field declared with `mask`, `textProps` also formats what the user types and
+keeps the caret in place. Text from an input method is formatted when its composition
+ends. If you set your own `onChange`, `onBlur` or `onCompositionEnd` after
+the spread, call the one from `textProps` in it.
+
 ### Field ids
 
 Each `form.Field` makes an `id` with React's `useId`. Two forms, two rows or two

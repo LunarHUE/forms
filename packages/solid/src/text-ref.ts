@@ -1,8 +1,10 @@
+import type { MaskMembers } from "@lunarhue/forms-core";
+import { applyMask } from "@lunarhue/forms-core/adapter";
 import { disposal, isHydrating, isServer } from "#solid";
 import { getOwner } from "solid-js";
 
 /** What a text control needs of a field handle whose value is a string, or missing. */
-interface TextHandle {
+interface TextHandle extends Pick<MaskMembers, "handleInput"> {
   readonly key: string;
   readonly get: () => { readonly value: string | null | undefined };
   readonly "~initial"?: TextHandle["get"];
@@ -26,6 +28,7 @@ interface TextHandle {
  * over, and the element is left alone, so its focus and selection stay. If the
  * field's value changed before that, that value wins and the typed text is
  * dropped. Text that the browser restored on a reload counts as typed.
+ * A field with a `mask` gets the typed text formatted, and so does the element.
  *
  * Solid 1 renders a textarea empty on the server and leaves it so when it
  * hydrates. This ref also puts the field's text in it.
@@ -51,7 +54,9 @@ export function createTextRef(handle: TextHandle): (element: HTMLInputElement | 
             element.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
           }
         }
-        handle.setValue(typed);
+        const { handleInput } = handle;
+        if (!handleInput) handle.setValue(typed);
+        else applyMask(element, handleInput);
         return;
       }
       // Solid 1's server puts a textarea's text in a `value` attribute, which no browser shows.

@@ -134,6 +134,11 @@ a nested fieldset, pass its handle: `<form.Field field={members.field(row, "emai
 Both set `aria-invalid` while there are errors, and a blur marks the field touched and
 runs its check if the form has timed ones.
 
+For a field declared with `mask`, `textProps` also formats what the user types and
+keeps the caret in place. Text from an input method is formatted when its composition
+ends. If you set your own `onInput`, `onBlur` or `onCompositionEnd` after
+the spread, call the one from `textProps` in it.
+
 For a select or a number, read `field.value` and call `field.setValue`.
 
 ### Field ids
