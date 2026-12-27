@@ -62,8 +62,10 @@ const renderReact = (major: number, condition?: string): string => `
 
   if (format === "require") {
     // Rendering can't tell the two modules apart on React 18 and later.
-    const inside = createRequire(require.resolve("${reactPackage}"));
-    assert.equal(basename(inside.resolve("#lunarhue/react")), "${condition === legacy ? "legacy.js" : "react18.js"}");
+    const inside = createRequire(require.resolve("${reactPackage}/package.json"));
+    const hooks = inside.resolve("#lunarhue/react");
+    assert.equal(basename(hooks), "${condition === legacy ? "legacy.js" : "react18.js"}");
+    assert.equal(inside("./react-runtime.cjs"), inside(hooks));
   }
 `;
 
