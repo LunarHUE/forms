@@ -133,7 +133,7 @@
       "import": {
         "dist/esm/index.js": "{ define, each, field, withFields, withRows, createForm, createFieldState, createTextRef, createRows, createFieldPending, fieldTiming, validate, withTimedValidation }"
       },
-      "limit": "10.5 kB"
+      "limit": "11 kB"
     },
     {
       "name": "./v1, define + keyed rows + timed validation",

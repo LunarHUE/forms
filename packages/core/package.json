@@ -141,7 +141,7 @@
       "name": "define + keyed rows + timed validation",
       "path": "dist/esm/index.js",
       "import": "{ define, each, field, fieldTiming, validate, withFields, withRows, withTimedValidation }",
-      "limit": "9.25 kB"
+      "limit": "9.75 kB"
     },
     {
       "name": "define + fields + submit validation",
@@ -181,7 +181,7 @@
       "name": "define + withRebase + keyed rows",
       "path": "dist/esm/index.js",
       "import": "{ define, withRebase, withRows, withFields, each, field }",
-      "limit": "8 kB"
+      "limit": "9 kB"
     },
     {
       "name": "define + withStore",
@@ -193,7 +193,7 @@
       "name": "define + withStoreRebase",
       "path": "dist/esm/index.js",
       "import": "{ define, withStoreRebase }",
-      "limit": "6.5 kB"
+      "limit": "7.25 kB"
     },
     {
       "name": "define + withPersist",

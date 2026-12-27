@@ -41,7 +41,7 @@ The check for conflicts runs only when you load. A save sends the whole machine,
 <!-- bundle:start -->
 | Minified | Gzip | Brotli |
 | ---: | ---: | ---: |
-| 44,642 B | 17,073 B | 15,507 B |
+| 50,195 B | 19,072 B | 17,299 B |
 
 Production JavaScript for this entire example, excluding Solid and its web runtime.
 <!-- bundle:end -->

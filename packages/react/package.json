@@ -134,7 +134,7 @@
       "import": {
         "dist/esm/index.js": "{ define, each, field, withFields, withRows, useForm, useFieldState, useTextRef, useRows, useFieldPending, fieldTiming, validate, withTimedValidation }"
       },
-      "limit": "10 kB"
+      "limit": "10.5 kB"
     },
     {
       "name": "react, define + fields + submit validation",

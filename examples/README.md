@@ -9,28 +9,28 @@ Start with reactive login ([React](./react/login/), [Solid](./solid/login/)), th
 <!-- bundle:start -->
 | Example | Minified | Gzip | Brotli |
 | --- | ---: | ---: | ---: |
-| [react/account-settings](./react/account-settings/) | 29,696 B | 11,485 B | 10,456 B |
-| [react/checkout](./react/checkout/) | 28,290 B | 10,850 B | 9,929 B |
-| [react/draft-editor](./react/draft-editor/) | 27,607 B | 10,735 B | 9,773 B |
-| [react/edit-profile](./react/edit-profile/) | 24,873 B | 9,796 B | 8,910 B |
+| [react/account-settings](./react/account-settings/) | 30,380 B | 11,737 B | 10,693 B |
+| [react/checkout](./react/checkout/) | 29,501 B | 11,275 B | 10,332 B |
+| [react/draft-editor](./react/draft-editor/) | 28,227 B | 10,935 B | 9,955 B |
+| [react/edit-profile](./react/edit-profile/) | 24,756 B | 9,763 B | 8,889 B |
 | [react/filters](./react/filters/) | 2,803 B | 1,237 B | 1,094 B |
-| [react/login](./react/login/) | 25,689 B | 10,067 B | 9,176 B |
-| [react/machine-editor](./react/machine-editor/) | 43,695 B | 16,607 B | 15,128 B |
-| [react/onboarding](./react/onboarding/) | 26,004 B | 10,057 B | 9,195 B |
-| [react/registration](./react/registration/) | 25,480 B | 9,944 B | 9,071 B |
+| [react/login](./react/login/) | 26,618 B | 10,407 B | 9,478 B |
+| [react/machine-editor](./react/machine-editor/) | 48,782 B | 18,457 B | 16,822 B |
+| [react/onboarding](./react/onboarding/) | 27,333 B | 10,519 B | 9,608 B |
+| [react/registration](./react/registration/) | 29,951 B | 11,580 B | 10,558 B |
 | [react/search](./react/search/) | 1,681 B | 871 B | 750 B |
-| [react/team-management](./react/team-management/) | 32,521 B | 12,666 B | 11,599 B |
-| [solid/account-settings](./solid/account-settings/) | 29,887 B | 11,611 B | 10,543 B |
-| [solid/checkout](./solid/checkout/) | 28,625 B | 11,032 B | 10,055 B |
-| [solid/draft-editor](./solid/draft-editor/) | 27,435 B | 10,740 B | 9,749 B |
-| [solid/edit-profile](./solid/edit-profile/) | 25,124 B | 9,916 B | 8,989 B |
+| [react/team-management](./react/team-management/) | 33,494 B | 13,006 B | 11,902 B |
+| [solid/account-settings](./solid/account-settings/) | 30,571 B | 11,870 B | 10,792 B |
+| [solid/checkout](./solid/checkout/) | 29,964 B | 11,492 B | 10,466 B |
+| [solid/draft-editor](./solid/draft-editor/) | 28,114 B | 10,979 B | 9,973 B |
+| [solid/edit-profile](./solid/edit-profile/) | 25,025 B | 9,890 B | 8,955 B |
 | [solid/filters](./solid/filters/) | 3,374 B | 1,544 B | 1,329 B |
-| [solid/login](./solid/login/) | 25,900 B | 10,217 B | 9,277 B |
-| [solid/machine-editor](./solid/machine-editor/) | 44,642 B | 17,073 B | 15,507 B |
-| [solid/onboarding](./solid/onboarding/) | 26,278 B | 10,290 B | 9,356 B |
-| [solid/registration](./solid/registration/) | 25,722 B | 10,149 B | 9,232 B |
+| [solid/login](./solid/login/) | 26,829 B | 10,563 B | 9,574 B |
+| [solid/machine-editor](./solid/machine-editor/) | 50,195 B | 19,072 B | 17,299 B |
+| [solid/onboarding](./solid/onboarding/) | 27,713 B | 10,779 B | 9,796 B |
+| [solid/registration](./solid/registration/) | 30,297 B | 11,803 B | 10,741 B |
 | [solid/search](./solid/search/) | 1,994 B | 1,060 B | 904 B |
-| [solid/team-management](./solid/team-management/) | 32,970 B | 12,958 B | 11,801 B |
+| [solid/team-management](./solid/team-management/) | 33,947 B | 13,301 B | 12,120 B |
 <!-- bundle:end -->
 
 Each number covers one production build of the entire example, including its markup, application logic, local helpers and Forms code. React and React DOM or Solid and its web runtime are external. Other dependencies are included. These are independent builds, so adding their sizes would count shared code more than once.
