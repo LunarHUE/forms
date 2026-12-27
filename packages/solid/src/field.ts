@@ -1,4 +1,4 @@
-import { errorId, type FieldsetError, type FieldsetHandles, type FieldState, type NestedMembers, type StateHandle, type TimedHandle, type TimedHandles } from "@lunarhue/forms-core";
+import { errorId, type FieldsetError, type FieldsetHandles, type FieldState, type NestedBlur, type NestedMembers, type StateHandle, type TimedHandle, type TimedHandles } from "@lunarhue/forms-core";
 import { createMemo } from "#solid";
 import { type createComponent, createUniqueId, untrack } from "solid-js";
 import { snapshotReader } from "./reader.js";
@@ -37,7 +37,7 @@ export type FieldView<H extends ViewableHandle> = H &
   };
 
 /** What a handle has besides when `K` is a fieldset of `F`. */
-type Nested<F, K, E> = K extends keyof F ? NestedMembers<F[K], E> : unknown;
+type Nested<F, K, E, Extra = unknown> = K extends keyof F ? NestedMembers<F[K], E, Extra> : unknown;
 
 /**
  * What a form's `field`, of the type `F`, returns for the name `K` of a value `T`. TypeScript can't
@@ -45,7 +45,7 @@ type Nested<F, K, E> = K extends keyof F ? NestedMembers<F[K], E> : unknown;
  */
 type HandleAt<F, K, T> = F extends (key: never) => infer H
   ? H extends { readonly pending: unknown }
-    ? TimedHandle<T> & (F extends TimedHandles<infer Fields> ? Nested<Fields, K, FieldsetError> : unknown)
+    ? TimedHandle<T> & (F extends TimedHandles<infer Fields> ? Nested<Fields, K, FieldsetError, NestedBlur> : unknown)
     : StateHandle<T> & (F extends FieldsetHandles<infer Fields, infer E> ? Nested<Fields, K, E> : unknown)
   : never;
 

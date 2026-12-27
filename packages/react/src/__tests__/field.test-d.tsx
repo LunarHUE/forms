@@ -187,6 +187,8 @@ const TimedFields = () => {
       <form.Field name="address">
         {(address) => {
           address.handleBlur();
+          address.field("city").handleBlur();
+          address.field("geo").field("lat").handleBlur();
           expectTypeOf(address.field("city").get().value).toEqualTypeOf<string>();
           return null;
         }}

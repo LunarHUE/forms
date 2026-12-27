@@ -172,7 +172,10 @@ test("the fields of a timed form have its members, with features too", () => {
       );
       void (
         <form.Field name="address">
-          {(address) => <form.Field field={address.field("city")}>{(city) => <input {...textProps(city)} />}</form.Field>}
+          {(address) => {
+            address.field("city").handleBlur();
+            return <form.Field field={address.field("city")}>{(city) => <input {...textProps(city)} />}</form.Field>;
+          }}
         </form.Field>
       );
     }

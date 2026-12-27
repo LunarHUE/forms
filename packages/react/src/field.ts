@@ -4,6 +4,7 @@ import {
   type FieldsetError,
   type FieldsetHandles,
   type FormStateSnapshot,
+  type NestedBlur,
   type NestedMembers,
   type StateHandle,
   type TimedHandle,
@@ -66,14 +67,14 @@ type PlainHandle<Form extends FieldsForm, Key, Timed> = Form extends { get(this:
   : never;
 
 /** What a handle has besides when `Key` is a fieldset of `F`. */
-type Nested<F, Key, E> = Key extends keyof F ? NestedMembers<F[Key], E> : unknown;
+type Nested<F, Key, E, Extra = unknown> = Key extends keyof F ? NestedMembers<F[Key], E, Extra> : unknown;
 
 /**
  * What `form.field(key)` returns. TypeScript can't apply the type of a generic
  * function to one key, so this takes the fieldset from the function's alias.
  */
 type HandleAt<Form extends FieldsForm, Key> = ReturnType<Form["field"]> extends { readonly pending: FieldPending }
-  ? PlainHandle<Form, Key, true> & (Form["field"] extends TimedHandles<infer F> ? Nested<F, Key, FieldsetError> : unknown)
+  ? PlainHandle<Form, Key, true> & (Form["field"] extends TimedHandles<infer F> ? Nested<F, Key, FieldsetError, NestedBlur> : unknown)
   : PlainHandle<Form, Key, false> & (Form["field"] extends FieldsetHandles<infer F, infer E> ? Nested<F, Key, E> : unknown);
 
 /**
