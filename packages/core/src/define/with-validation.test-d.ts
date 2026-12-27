@@ -86,20 +86,39 @@ describe("withValidation", () => {
     defineChecked({ fields: { due: schemaField(date) }, defaultValues: { due: new Date() } });
   });
 
-  it("composes in a pipe, last, and needs the rows", () => {
+  it("composes in a pipe, after the fields and the rows", () => {
     expectTypeOf(pipe(define, withFields, withRows, withValidation)).toEqualTypeOf(withValidation(withRows(withFields(define))));
-    expectTypeOf(defineChecked).toExtend<ValidatedDefine<Label & ConfigOption>>();
+    expectTypeOf(defineChecked).toExtend<ValidatedDefine<Label & ConfigOption, true>>();
     // @ts-expect-error define takes no fields
     withValidation(define);
+    // @ts-expect-error define takes no fields
+    pipe(define, withTimedValidation(fieldTiming()));
     // @ts-expect-error the rows come first
     withRows(withValidation(withFields(define)));
     // @ts-expect-error fields is required
     defineChecked({ defaultValues: { name: "" } });
   });
 
+  it("needs no rows, and then the form has none", () => {
+    const definePlain = pipe(define, configOption<Label>("label"), withFields, withValidation);
+    expectTypeOf(definePlain).toExtend<ValidatedDefine<Label & ConfigOption>>();
+    const plan = definePlain({ fields: { due: schemaField(date, ""), members }, label: ({ due }) => due, onSubmit: async ({ due }) => due.getTime() });
+    expectTypeOf<OutputOf<typeof plan>["due"]>().toEqualTypeOf<Date>();
+    expectTypeOf<ResultOf<typeof plan>>().toEqualTypeOf<number>();
+    const timed = pipe(define, withFields, withTimedValidation(fieldTiming()))({ fields: { due: schemaField(date, "") } });
+    const useForms = () => {
+      // @ts-expect-error there was no withRows
+      void plan["~mount"]().form.rows;
+      expectTypeOf(timed["~mount"]().form.field("due")).toEqualTypeOf<TimedHandle<string>>();
+      // @ts-expect-error there was no withRows
+      void timed["~mount"]().form.rows;
+    };
+    expectTypeOf(useForms).toBeFunction();
+  });
+
   it("adds the timed members of the form only with `withTimedValidation`", () => {
     const defineTimed = pipe(define, configOption<Label>("label"), withFields, withRows, withTimedValidation(fieldTiming()));
-    expectTypeOf(defineTimed).toExtend<TimedDefine<Label & ConfigOption>>();
+    expectTypeOf(defineTimed).toExtend<TimedDefine<Label & ConfigOption, true>>();
     const plan = defineTimed({ fields: { due: schemaField(date, ""), members }, onSubmit: ({ due }) => due.getTime() });
     expectTypeOf<OutputOf<typeof plan>["due"]>().toEqualTypeOf<Date>();
     expectTypeOf<ResultOf<typeof plan>>().toEqualTypeOf<number>();

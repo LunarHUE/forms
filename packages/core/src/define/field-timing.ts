@@ -1,7 +1,7 @@
 import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
 import type { StateHandle } from "../internal/field-handle.js";
 import type { FormKey, FormState } from "../internal/form-state.js";
-import type { CheckSiblings } from "../validation/fieldset.js";
+import type { CheckSiblings, validateFieldset } from "../validation/fieldset.js";
 import { createFieldsetTiming, type FieldPending, type FieldsetTiming, type FieldsetTimingOptions } from "../validation/fieldset-timing.js";
 import { markChecked } from "../validation/timing.js";
 import type { MountedForm } from "./headless.js";
@@ -52,9 +52,13 @@ export interface FieldTimingConnection<F extends Fieldset> {
 
 /**
  * Makes the connection of each new form, whose definition has checked what its fields read. `fieldTiming` returns one.
- * `place` can swap each error for a copy before it is written, as in `checkOutput`.
+ * `place` can swap each error for a copy before it is written, and `validate` replaces `validateFieldset`, as in `checkOutput`.
  */
-export type FieldTimingSource = <F extends Fieldset>(fields: F, place?: (error: FieldsetError) => FieldsetError) => FieldTimingConnection<F>;
+export type FieldTimingSource = <F extends Fieldset>(
+  fields: F,
+  place?: (error: FieldsetError) => FieldsetError,
+  validate?: typeof validateFieldset,
+) => FieldTimingConnection<F>;
 
 /**
  * Makes the timing for `withTimedValidation`. The form then checks its fields
@@ -102,7 +106,7 @@ export type FieldTimingSource = <F extends Fieldset>(fields: F, place?: (error: 
  * ```
  */
 export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource {
-  return <F extends Fieldset>(fields: F, place?: (error: FieldsetError) => FieldsetError): FieldTimingConnection<F> => {
+  return <F extends Fieldset>(fields: F, place?: (error: FieldsetError) => FieldsetError, validateValues?: typeof validateFieldset): FieldTimingConnection<F> => {
     type Values = FieldsetInput<F>;
     let state: FormState<Values>;
     let timing: FieldsetTiming<F>;
@@ -118,7 +122,7 @@ export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource 
         state = given;
         // `withOutput` put `CheckSiblings` on the fields of the definition.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        timing = createFieldsetTiming<F>(given, fields as F & CheckSiblings<F>, options, place);
+        timing = createFieldsetTiming<F>(given, fields as F & CheckSiblings<F>, options, place, validateValues);
         return {
           ...given,
           setValue: (key, value, write) => { (off ? given.setValue : timing.edit)(key, value, write); },

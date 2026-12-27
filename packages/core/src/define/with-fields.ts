@@ -16,7 +16,7 @@ export interface FieldsOption<F extends Fieldset = Fieldset> extends ConfigOptio
 }
 
 /** The overrides for the fields' own defaults. They can be left out when every field has one. */
-type FieldsDefaults<F extends Fieldset> = [] extends DefaultsArgs<F>
+export type FieldsDefaults<F extends Fieldset> = [] extends DefaultsArgs<F>
   ? { readonly defaultValues?: DefaultsArgs<F>[0] }
   : { readonly defaultValues: DefaultsArgs<F>[0] };
 

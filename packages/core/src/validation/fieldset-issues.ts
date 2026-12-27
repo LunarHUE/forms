@@ -1,6 +1,6 @@
 import type { FieldsetError } from "../define/with-output.js";
 import type { Fieldset } from "../fields/fieldset.js";
-import { hasOwn, own } from "../internal/equality.js";
+import { hasOwn, own, sameAt } from "../internal/equality.js";
 import { findRow } from "../internal/find-row.js";
 import type { FieldsetIssue, FieldsetPath } from "./fieldset.js";
 
@@ -18,6 +18,7 @@ const isObject = (value: unknown): value is object => typeof value === "object" 
  */
 export function currentPath(fields: Fieldset, issue: FieldsetIssue, before: unknown, after: unknown): FieldsetPath | undefined {
   const { source, path: full } = issue;
+  if (source === "schema" && issue.reads) return issue.reads.every((key) => sameAt(before as object, after as object, key)) ? full : undefined;
   const current = [...full];
   // The field whose check or schema made the issue.
   const path = (source === "returned" && issue.from) || full;

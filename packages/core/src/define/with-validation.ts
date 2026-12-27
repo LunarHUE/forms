@@ -4,8 +4,9 @@ import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset
 import { type CellHandle, type Place, places, type TrackedRows } from "../fields/keyed-rows.js";
 import { listAt, type FormState } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
+import { validateFieldset } from "../validation/fieldset.js";
 import type { DefinitionInstance } from "./definition.js";
-import type { ConfigOption, ExtendedDefinition } from "./extension.js";
+import type { ConfigOption, ExtendedDefinition, OptionError } from "./extension.js";
 import type { FieldTimingConnection, FieldTimingSource, TimedMembers } from "./field-timing.js";
 import { checkWith } from "./headless.js";
 import type { ValidationHooks } from "./with-engine.js";
@@ -13,37 +14,70 @@ import type { FieldsConfig, FieldsOption } from "./with-fields.js";
 import { checkOutput, type FieldsetError, type OutputConfig } from "./with-output.js";
 import type { FormRows, RowsDefine, RowsDefinition } from "./with-rows.js";
 
-/** A definition whose forms have `rows`, and whose `onSubmit` takes the output of its fields. */
-export interface ValidatedDefinition<Options extends ConfigOption, F extends Fieldset, Props, Result>
+/** What `withRows` adds to a form. `Rows` tells whether that step came before the validation. */
+export type RowsMember<F extends Fieldset, Rows extends boolean> = Rows extends true ? { readonly rows: FormRows<F> } : object;
+
+/** A definition whose `onSubmit` takes the output of its fields. */
+export interface ValidatedDefinition<Options extends ConfigOption, F extends Fieldset, Props, Result, Rows extends boolean = false>
   extends ExtendedDefinition<Options & FieldsOption<F>, FieldsetInput<F>, FieldsetOutput<F>, Props, Result> {
   /** Internal, as in `Definition`. */
-  readonly "~mount": RowsDefinition<Options, F, Props, Result>["~mount"];
+  readonly "~mount": (...props: readonly unknown[]) => DefinitionInstance & { readonly form: RowsMember<F, Rows> };
 }
 
-/** A define function that needs `fields`, gives its forms `rows` and `onSubmit` the output of the checks on every submit. */
-export type ValidatedDefine<Options extends ConfigOption> = <F extends Fieldset, Props = undefined, Result = undefined>(
-  config: OutputConfig<Options, F, Props, Result> | ((props: Props) => OutputConfig<Options, F, Props, Result>),
-) => ValidatedDefinition<Options, F, Props, Result>;
+/** What a validation step tells `withSchema` about the define function it made. */
+export interface ValidatedKind {
+  readonly options: ConfigOption;
+  readonly rows: boolean;
+  readonly timed: boolean;
+}
+
+/** A define function that needs `fields` and gives `onSubmit` the output of the checks on every submit. */
+export interface ValidatedDefine<Options extends ConfigOption, Rows extends boolean = false> {
+  <F extends Fieldset, Props = undefined, Result = undefined>(
+    config: OutputConfig<Options, F, Props, Result> | ((props: Props) => OutputConfig<Options, F, Props, Result>),
+  ): ValidatedDefinition<Options, F, Props, Result, Rows>;
+  /** Only a type. It is never set at runtime. */
+  readonly "~validated": { readonly options: Options; readonly rows: Rows; readonly timed: false };
+}
 
 /** A definition whose forms also check their fields on edits and blurs. */
-export interface TimedDefinition<Options extends ConfigOption, F extends Fieldset, Props, Result>
-  extends ValidatedDefinition<Options, F, Props, Result> {
+export interface TimedDefinition<Options extends ConfigOption, F extends Fieldset, Props, Result, Rows extends boolean = false>
+  extends ValidatedDefinition<Options, F, Props, Result, Rows> {
   /** Internal, as in `Definition`. */
-  readonly "~mount": (...props: readonly unknown[]) => DefinitionInstance & { readonly form: { readonly rows: FormRows<F> } & TimedMembers<F> };
+  readonly "~mount": (...props: readonly unknown[]) => DefinitionInstance & { readonly form: RowsMember<F, Rows> & TimedMembers<F> };
 }
 
 /** `ValidatedDefine` for forms with timed checks. */
-export type TimedDefine<Options extends ConfigOption> = <F extends Fieldset, Props = undefined, Result = undefined>(
-  config: OutputConfig<Options, F, Props, Result> | ((props: Props) => OutputConfig<Options, F, Props, Result>),
-) => TimedDefinition<Options, F, Props, Result>;
+export interface TimedDefine<Options extends ConfigOption, Rows extends boolean = false> {
+  <F extends Fieldset, Props = undefined, Result = undefined>(
+    config: OutputConfig<Options, F, Props, Result> | ((props: Props) => OutputConfig<Options, F, Props, Result>),
+  ): TimedDefinition<Options, F, Props, Result, Rows>;
+  /** Only a type. It is never set at runtime. */
+  readonly "~validated": { readonly options: Options; readonly rows: Rows; readonly timed: true };
+}
+
+// `D` isn't limited to functions, since TypeScript would then infer its call signature alone, without its other types.
+/** `unknown` when `D` takes `fields`. */
+export type NeedsFields<D> = "~others" extends keyof D ? unknown : OptionError<"Add withFields before this step.">;
+
+/** The custom options of `D`, without `fields`. */
+export type OthersOf<D> = D extends { readonly "~others"?: infer Options } ? Extract<Options, ConfigOption> : ConfigOption;
+
+/** Whether `withRows` made `D`. */
+export type HasRows<D> = "~rows" extends keyof D ? true : false;
+
+/** What `withSchema` puts in a config, when the schema is for the whole form. */
+export interface WholeChecks {
+  readonly "~checks"?: { readonly fields: Fieldset; readonly validate: typeof validateFieldset };
+}
 
 type Values = Record<string, unknown>;
 type RowsOf = (this: void, key: string) => TrackedRows | undefined;
 
 /** What a mounted form connects to its checks. */
 interface FormValidation {
-  /** Gives it the form's `rows`, which are made after the form that has the checks. */
-  readonly setRows: (rows: RowsOf) => void;
+  /** Gives it the form's `rows`, which are made after the form that has the checks. Undefined without `withRows`. */
+  readonly setRows: (rows: RowsOf | undefined) => void;
   /** Only with a timing. */
   readonly timed?: FormTiming | undefined;
 }
@@ -90,9 +124,9 @@ function findPlace(rows: TrackedRows, array: () => Pick<NonNullable<ReturnType<P
 }
 
 /** Checks the fields on every submit and when `timing` says, and keeps the issues on their rows between checks. */
-function validation(fields: Fieldset, timing: FieldTimingSource | undefined): ValidationHooks<Values>["~validation"] {
+function validation({ fields, validate }: NonNullable<WholeChecks["~checks"]>, timing: FieldTimingSource | undefined): ValidationHooks<Values>["~validation"] {
   let rowsOf: RowsOf | undefined;
-  const setRows = (rows: RowsOf) => { rowsOf = rows; };
+  const setRows = (rows: RowsOf | undefined) => { rowsOf = rows; };
   /** Runs each commit of a timed form. An adapter sets it through `~batch`. */
   let batch: (<T>(fn: () => T) => T) | undefined;
   const setBatch: FormTiming["setBatch"] = (given) => { batch = given; };
@@ -131,7 +165,7 @@ function validation(fields: Fieldset, timing: FieldTimingSource | undefined): Va
   });
   // Typed as flat fields, so that their input is `Values`. The checks read what each field is.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const timed = timing?.(fields as Record<string, Field<unknown>>, placeOnRow);
+  const timed = timing?.(fields as Record<string, Field<unknown>>, placeOnRow, validate);
   return {
     wrapState(state) {
       if (!timed) {
@@ -145,7 +179,7 @@ function validation(fields: Fieldset, timing: FieldTimingSource | undefined): Va
     check: checkWith<Values, Values>((form, context) =>
       // The values come from `fields`, and the define function's type checked them.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      checkOutput(form as Pick<FormState<FieldsetInput<Fieldset>>, "get" | "run" | "update">, fields, context as never, timed?.startSubmit, placeOnRow),
+      checkOutput(form as Pick<FormState<FieldsetInput<Fieldset>>, "get" | "run" | "update">, fields, context as never, timed?.startSubmit, placeOnRow, validate),
     ),
     // The instance disposes the plain form itself, and `connectTiming` the timing.
     ...(timed && { finish: (form) => timed.extend({ form, dispose() {} }).form }),
@@ -179,17 +213,23 @@ function connectTiming<I extends DefinitionInstance>(instance: I, timed: FormTim
 }
 
 /**
- * The step after `withRows` that runs the checks and schemas of `fields` on
- * every submit. Refused values settle the submission as `invalid`. It comes
- * last in a `pipe`.
+ * The step that runs the checks and schemas of `fields` on every submit.
+ * Refused values settle the submission as `invalid`. It comes after
+ * `withFields`, and after `withRows` in a form that renders rows. Only
+ * `withSchema` can follow it.
  *
  * ```ts
- * const defineChecked = pipe(define, withFields, withRows, withValidation);
+ * const defineChecked = pipe(define, withFields, withValidation);
  * const required = validate((value: string) => (value ? undefined : { message: "Required" }));
- * const team = defineChecked({ fields: { members: each({ id: field(""), name: field("", required) }) } });
+ * const contact = defineChecked({ fields: { name: field("", required) } });
+ *
+ * const defineRows = pipe(define, withFields, withRows, withValidation);
+ * const team = defineRows({ fields: { members: each({ id: field(""), name: field("", required) }) } });
  * ```
  *
- * An issue in a row goes on the field it is about, at any depth, and is in that
+ * Without `withRows`, an `each` field is checked too, and the array's own
+ * errors have the paths into its rows from when they were checked. With it, an
+ * issue in a row goes on the field it is about, at any depth, and is in that
  * field's `errors` before its user errors. It follows the row and its parents
  * when they move, in the same commit, and goes away with them. An edit keeps it
  * until the next submit, as for any field. An issue about a whole row is only
@@ -199,8 +239,10 @@ function connectTiming<I extends DefinitionInstance>(instance: I, timed: FormTim
  * the fields whose `submitWhen` is false. The form keeps the values as they
  * were edited, which are also in the context's `input`.
  */
-export function withValidation<Options extends ConfigOption>(define: RowsDefine<Options>): ValidatedDefine<Options> {
-  return validated(define, (instance) => instance);
+export function withValidation<D extends object>(define: D & NeedsFields<D>): ValidatedDefine<OthersOf<D>, HasRows<D>> {
+  // `NeedsFields` checked it. `D` tells whether the forms have `rows`, which `validated` finds out from each form.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  return validated(define as unknown as RowsDefine<OthersOf<D>>, (instance) => instance) as never;
 }
 
 /**
@@ -210,43 +252,50 @@ export function withValidation<Options extends ConfigOption>(define: RowsDefine<
  * submit doesn't ship what connects the timing.
  *
  * ```ts
- * const defineTimed = pipe(define, withFields, withRows, withTimedValidation(fieldTiming()));
+ * const defineTimed = pipe(define, withFields, withTimedValidation(fieldTiming()));
  * ```
  *
  * An array is checked as a whole. Edits through its rows count, and the
  * array's own handle has the `handleBlur`. While an adapter has the form
  * disconnected, nothing is checked. The first edit after that checks again.
  */
-export function withTimedValidation(timing: FieldTimingSource): <Options extends ConfigOption>(define: RowsDefine<Options>) => TimedDefine<Options> {
-  return <Options extends ConfigOption>(define: RowsDefine<Options>) =>
-    // `finish` gives the form the members that the type adds.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    validated(define, connectTiming, timing) as TimedDefine<Options>;
+export function withTimedValidation(
+  timing: FieldTimingSource,
+): <D extends object>(define: D & NeedsFields<D>) => TimedDefine<OthersOf<D>, HasRows<D>> {
+  const step = (define: RowsDefine<ConfigOption>) => validated(define, connectTiming, timing);
+  // As above. `finish` gives the form the members that the type adds.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  return step as never;
 }
 
-/** Makes the define function of both steps. `connect` ties a mounted instance to its checks. */
+/**
+ * Makes the define function of both steps. `connect` ties a mounted instance to its checks.
+ * `define` is typed as after `withRows`, but may be without that step.
+ */
 function validated<Options extends ConfigOption>(
   define: RowsDefine<Options>,
   connect: <I extends DefinitionInstance>(instance: I, timed: FormTiming | undefined) => I,
   timing?: FieldTimingSource,
-): ValidatedDefine<Options> {
+): <F extends Fieldset, Props, Result>(
+  config: OutputConfig<Options, F, Props, Result> | ((props: Props) => OutputConfig<Options, F, Props, Result>),
+) => ValidatedDefinition<Options, F, Props, Result, true> {
   return <F extends Fieldset, Props, Result>(
     config: OutputConfig<Options, F, Props, Result> | ((props: Props) => OutputConfig<Options, F, Props, Result>),
-  ): ValidatedDefinition<Options, F, Props, Result> => {
+  ): ValidatedDefinition<Options, F, Props, Result, true> => {
     const definition = define<F, Props, Result>((props: Props) => {
       // The steps before this one pass `onSubmit` and the other options on without calling them.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      const resolved = (typeof config === "function" ? config(props) : config) as unknown as FieldsConfig<Options, F, Props, Result>;
+      const resolved = (typeof config === "function" ? config(props) : config) as unknown as FieldsConfig<Options, F, Props, Result> & WholeChecks;
       // `define` copies every config key to the instance, and mounts with this one.
-      return { ...resolved, "~validation": validation(resolved.fields, timing) };
+      return { ...resolved, "~validation": validation(resolved["~checks"] ?? { fields: resolved.fields, validate: validateFieldset }, timing) };
     });
     const extended = {
       ...definition,
       "~mount": (...props) => {
         const instance = definition["~mount"](...props);
-        // `withRows` made the form from a headless one and from its tracked rows.
+        // The form is a headless one, to which `withRows` adds its tracked rows.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        const { get, rows } = instance.form as unknown as { readonly get: object; readonly rows: RowsOf };
+        const { get, rows } = instance.form as unknown as { readonly get: object; readonly rows?: RowsOf };
         const made = validations.get(get);
         made?.setRows(rows);
         return connect(instance, made?.timed);
@@ -254,6 +303,6 @@ function validated<Options extends ConfigOption>(
     } satisfies RowsDefinition<Options, F, Props, Result>;
     // As above, only the types of `onSubmit` and the options change.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    return extended as unknown as ValidatedDefinition<Options, F, Props, Result>;
+    return extended as unknown as ValidatedDefinition<Options, F, Props, Result, true>;
   };
 }

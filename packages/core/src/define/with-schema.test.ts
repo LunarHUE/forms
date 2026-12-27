@@ -1,0 +1,376 @@
+import { describe, expect, it, vi } from "vitest";
+import { each } from "../fields/each.js";
+import { field, validate } from "../fields/field.js";
+import { schemaField } from "../fields/schema.js";
+import type { StandardSchemaV1 } from "../standard-schema.js";
+import { submitWhen } from "../validation/conditions.js";
+import { debounceAsync } from "../validation/debounce-async.js";
+import { validateWith } from "../validation/dependencies.js";
+import { validateAsync } from "../validation/validate-async.js";
+import { define } from "./define.js";
+import type { Definition } from "./definition.js";
+import { fieldTiming } from "./field-timing.js";
+import type { HeadlessForm } from "./headless.js";
+import { pipe } from "./pipe.js";
+import { withFields } from "./with-fields.js";
+import { withRows } from "./with-rows.js";
+import { withSchema } from "./with-schema.js";
+import { withTimedValidation, withValidation } from "./with-validation.js";
+
+type Check<Output> = (value: never) => StandardSchemaV1.Result<Output> | Promise<StandardSchemaV1.Result<Output>>;
+
+/** A schema that records what it is given. */
+function schemaOf<Input, Output>(check: Check<Output>) {
+  const run = vi.fn<(value: unknown) => void>();
+  const schema: StandardSchemaV1<Input, Output> = {
+    "~standard": {
+      version: 1,
+      vendor: "test",
+      validate: (value) => {
+        run(value);
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+        return check(value as never);
+      },
+    },
+  };
+  return Object.assign(schema, { run });
+}
+
+const issues = (...found: [message: string, ...path: PropertyKey[]][]) => ({ issues: found.map(([message, ...path]) => ({ message, path })) });
+const text = () => schemaOf<string, string>((value: string) => (value ? { value } : issues(["Required"])));
+const count = () => schemaOf<string, number>((value: string) => (Number(value) > 0 ? { value: Number(value) } : issues(["Not a number"])));
+
+interface Account {
+  name: string;
+  password: string;
+  again: string;
+}
+/** Refines the object, once with a path and once without, and renames a key. */
+const accountCheck = ({ name, password, again }: Account) => {
+  const found: [string, ...PropertyKey[]][] = [];
+  if (!name) found.push(["Required", "name"]);
+  if (password !== again) found.push(["Different", "again"]);
+  if (name && password === name) found.push(["Too easy"]);
+  return found.length > 0 ? issues(...found) : { value: { user: name, secret: password } };
+};
+const account = () => schemaOf<Account, { user: string; secret: string }>(accountCheck);
+const empty: Account = { name: "", password: "", again: "" };
+const ada: Account = { name: "Ada", password: "x", again: "x" };
+
+const required = validate((value: string) => (value ? undefined : { message: "Missing" }));
+const defineForm = pipe(define, withFields, withValidation, withSchema());
+const defineTimed = pipe(define, withFields, withTimedValidation(fieldTiming({ on: "input" })), withSchema());
+
+/** Mounts as the adapters do. */
+function mount<Input, Output, Result, Members extends object>(
+  definition: Definition<Input, Output, undefined, Result> & { readonly "~mount": () => { readonly form: Members } },
+): Members & Omit<HeadlessForm<Input, Awaited<Result>>, keyof Members> {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  return definition["~mount"]().form as Members & HeadlessForm<Input, Awaited<Result>>;
+}
+const messages = (handle: { get(this: void): { readonly errors: readonly { readonly message: string }[] } }) => handle.get().errors.map(({ message }) => message);
+
+/** What JavaScript could pass, past the types. */
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion
+const defineLoose = (config: object) => defineForm(config as never);
+const resolveLoose = (config: object) => () => defineLoose(config).resolve();
+const submitLoose = (config: object) => mount(defineLoose(config)).submit();
+
+describe("field with a schema", () => {
+  it("is what schemaField makes, and takes steps", () => {
+    const schema = count();
+    expect(field("1", schema)).toEqual(schemaField(schema, "1"));
+    expect(field("1", schema, required)).toMatchObject({ defaultValue: "1", schema, checks: required(field("")).checks });
+    // Some libraries' schemas are functions.
+    const callable = Object.assign(() => "called", schema);
+    expect(field("1", callable)).toEqual(schemaField(callable, "1"));
+  });
+});
+
+describe("schemas as fields", () => {
+  it("takes a map with an override, an extra field and a group", async () => {
+    const schemas = { name: text(), age: count(), at: { city: text() } };
+    const form = mount(defineForm({
+      fields: { ...schemas, name: field("Custom", schemas.name), extra: field("", required) },
+      defaultValues: { age: "x", at: { city: "" } },
+      onSubmit: (values) => values,
+    }));
+    expect(form.get().values).toStrictEqual({ name: "Custom", age: "x", at: { city: "" }, extra: "" });
+    expect(await form.submit()).toMatchObject({ status: "invalid" });
+    expect(form.get().errors).toEqual({
+      age: [{ message: "Not a number", path: ["age"] }],
+      at: [{ message: "Required", path: ["at", "city"] }],
+      extra: [{ message: "Missing", path: ["extra"] }],
+    });
+    form.field("age").setValue("3");
+    form.field("at").setValue({ city: "Oslo" });
+    form.field("extra").setValue("yes");
+    expect(await form.submit()).toMatchObject({ result: { name: "Custom", age: 3, at: { city: "Oslo" }, extra: "yes" } });
+    expect(schemas.age.run.mock.calls).toEqual([["x"], ["3"]]);
+  });
+
+  it("reads defaults for each instance, only where nothing else gives one", () => {
+    const [name, tags, other] = [text(), schemaOf<string[], string[]>((value: string[]) => ({ value })), text()];
+    const defaultOf = vi.fn<(schema: StandardSchemaV1) => { value: unknown } | undefined>((schema) =>
+      schema === tags ? { value: [] } : schema === name ? { value: undefined } : undefined);
+    const definition = pipe(define, withFields, withValidation, withSchema({ defaultOf }))({
+      fields: { name, given: name, own: field("own", name), at: { tags }, wrapped: field(schemaField(tags)), other },
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      defaultValues: { given: undefined as never, other: "x" },
+    });
+    expect(defaultOf).not.toHaveBeenCalled();
+    const [first, second] = [definition.resolve().defaultValues, definition.resolve().defaultValues];
+    // A default of undefined is one, from either side.
+    expect(first).toStrictEqual({ name: undefined, given: undefined, own: "own", at: { tags: [] }, wrapped: [], other: "x" });
+    expect(second.at.tags).not.toBe(first.at.tags);
+    expect(defaultOf.mock.calls.map(([schema]) => schema)).toEqual([name, tags, tags, name, tags, tags]);
+    const missing = pipe(define, withFields, withValidation, withSchema({ defaultOf }))({ fields: { at: { other } } });
+    expect(() => missing.resolve()).toThrow('"at.other" has no default.');
+  });
+});
+
+describe("a schema for the form", () => {
+  it("runs refinements once per submit and submits the transformed output", async () => {
+    const schema = account();
+    const onSubmit = vi.fn<(output: { user: string; secret: string }, context: { readonly input: Account }) => string>((values) => values.user);
+    const form = mount(defineForm({ schema, defaultValues: { ...empty, password: "x" }, onSubmit }));
+    expect(await form.submit()).toMatchObject({ status: "invalid" });
+    expect(form.get().errors).toEqual({ name: [{ message: "Required", path: ["name"] }], again: [{ message: "Different", path: ["again"] }] });
+    form.field("name").setValue("x");
+    form.field("again").setValue("x");
+    expect(await form.submit()).toMatchObject({ status: "invalid" });
+    expect([messages(form.field("")), messages(form.field("again"))]).toEqual([["Too easy"], []]);
+    form.field("name").setValue("Ada");
+    expect(await form.submit()).toMatchObject({ status: "succeeded", result: "Ada" });
+    expect(messages(form.field(""))).toEqual([]);
+    expect(onSubmit.mock.calls.map(([output, { input }]) => [output, input])).toEqual([[{ user: "Ada", secret: "x" }, ada]]);
+    expect(schema.run).toHaveBeenCalledTimes(3);
+    // The place of the form's own errors isn't a value.
+    expect(form.get().values).toStrictEqual(ada);
+  });
+
+  it("keeps extra fields from the schema and adds their output", async () => {
+    const schema = account();
+    const seats = count();
+    const form = mount(defineForm({
+      schema,
+      fields: { name: field("Ada", required) },
+      extraFields: { terms: field("", required), seats, hidden: field("", submitWhen(["terms"], (_value: string, { terms }: { terms: string }) => terms === "all")) },
+      defaultValues: { password: "x", again: "x", seats: "2" },
+      onSubmit: (values) => values,
+    }));
+    expect(await form.submit()).toMatchObject({ status: "invalid" });
+    expect(form.get().errors).toEqual({ terms: [{ message: "Missing", path: ["terms"] }] });
+    form.field("terms").setValue("yes");
+    expect(await form.submit()).toMatchObject({ status: "succeeded", result: { user: "Ada", secret: "x", terms: "yes", seats: 2 } });
+    expect(await form.submit()).not.toHaveProperty("result.hidden");
+    expect(schema.run).toHaveBeenCalledWith(ada);
+    expect([schema.run.mock.calls.length, seats.run.mock.calls.length]).toEqual([3, 3]);
+  });
+
+  it("puts an override's own checks before the schema's issues, and an unknown path on the form", async () => {
+    const schema = schemaOf<{ name: string }, { name: string }>(() => issues(["Bad", "name"], ["Lost", "renamed", 0]));
+    const form = mount(defineForm({ schema, fields: { name: field("", required) } }));
+    await form.submit();
+    expect(messages(form.field("name"))).toEqual(["Missing", "Bad"]);
+    expect(form.field("").get().errors).toEqual([{ message: "Lost", path: ["", "renamed", 0] }]);
+  });
+
+  it("refuses the values for an empty list of issues", async () => {
+    const form = mount(defineForm({ schema: schemaOf<{ a: string }, object>(() => ({ issues: [] })), defaultValues: { a: "" } }));
+    expect(await form.submit()).toMatchObject({ status: "invalid" });
+  });
+
+  it("starts from its own default, a field's, and then defaultValues, per instance", () => {
+    const schema = schemaOf<{ a: string; b?: string; at: { c: string; d: string[] } }, object>(() => ({ value: {} }));
+    const known = withSchema({ defaultOf: (_schema: StandardSchemaV1) => ({ value: { a: "schema", b: undefined, at: { c: "schema", d: [] } } }) });
+    const defineKnown = pipe(define, withFields, withValidation, known);
+    const definition = defineKnown({
+      schema,
+      fields: { a: field("field"), at: { c: field(required), d: field(validate((_value: string[]) => undefined)) } },
+      extraFields: { more: field("extra") },
+    });
+    const first = definition.resolve().defaultValues;
+    expect(first).toStrictEqual({ a: "field", b: undefined, at: { c: "schema", d: [] }, more: "extra" });
+    expect(definition.resolve().defaultValues.at.d).not.toBe(first.at.d);
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const given = defineKnown({ schema, fields: { a: field("field") }, defaultValues: { a: undefined as never, at: { c: "given", d: [] } } });
+    expect(given.resolve().defaultValues).toStrictEqual({ a: undefined, b: undefined, at: { c: "given", d: [] } });
+  });
+
+  it("throws where the types would have refused", async () => {
+    const schema = account();
+    const none = pipe(define, withFields, withValidation, withSchema({ defaultOf: (_schema: StandardSchemaV1) => undefined }));
+    expect(() => none({ schema }).resolve()).toThrow("no default");
+    expect(none({ schema, defaultValues: ada }).resolve().defaultValues).toStrictEqual(ada);
+    expect(resolveLoose({ schema, fields: { name: field("", text()) }, defaultValues: empty })).toThrow('output of "fields.name"');
+    expect(resolveLoose({ schema, fields: { name: text() }, defaultValues: empty })).toThrow('output of "fields.name"');
+    expect(resolveLoose({ schema, fields: { rows: each({ a: field("", text()) }) }, defaultValues: empty })).toThrow('output of "fields.rows.a"');
+    expect(resolveLoose({ schema, fields: { name: field("") }, extraFields: { name: field("") }, defaultValues: empty })).toThrow('"name" is a field');
+    // Neither an extra field nor a key of the output is lost in silence.
+    expect(await submitLoose({ schema, extraFields: { user: field("") }, defaultValues: ada })).toMatchObject({ status: "failed", error: { message: expect.stringContaining('"user"') } });
+    const list = schemaOf<{ a: string }, string[]>(() => ({ value: [] }));
+    expect(await submitLoose({ schema: list, extraFields: { b: field("") }, defaultValues: { a: "" } })).toMatchObject({ status: "failed" });
+    expect(await submitLoose({ schema: list, defaultValues: { a: "" }, onSubmit: (values: unknown) => values })).toMatchObject({ result: [] });
+  });
+
+  it("settles as failed when the schema throws or rejects, and cancels on a reset", async () => {
+    const failure = new Error("offline");
+    let answer: () => ReturnType<Check<{ user: string; secret: string }>> = () => { throw failure; };
+    const onSubmit = vi.fn<() => void>();
+    const form = mount(defineForm({ schema: schemaOf<Account, { user: string; secret: string }>(() => answer()), defaultValues: ada, onSubmit }));
+    expect(await form.submit()).toMatchObject({ status: "failed", error: failure });
+    answer = () => Promise.reject(failure);
+    expect(await form.submit()).toMatchObject({ status: "failed", error: failure });
+    answer = () => Promise.resolve(issues(["Late", "name"]));
+    const pending = form.submit();
+    form.reset();
+    expect(await pending).toMatchObject({ status: "cancelled" });
+    expect([messages(form.field("name")), onSubmit.mock.calls.length]).toEqual([[], 0]);
+  });
+
+  it("submits the output of the values it started with, and drops issues that an edit may have changed", async () => {
+    const schema = schemaOf<Account, { user: string; secret: string }>((value: Account) => Promise.resolve(accountCheck(value)));
+    const form = mount(defineForm({ schema, extraFields: { note: field("") }, defaultValues: ada, onSubmit: (values) => values }));
+    const saved = form.submit();
+    form.field("name").setValue("Grace");
+    expect(await saved).toMatchObject({ result: { user: "Ada" } });
+    form.field("again").setValue("y");
+    const kept = form.submit();
+    form.field("note").setValue("Not read by the schema");
+    await kept;
+    expect(messages(form.field("again"))).toEqual(["Different"]);
+    const dropped = form.submit();
+    form.field("password").setValue("y");
+    expect(await dropped).toMatchObject({ status: "invalid" });
+    expect(messages(form.field("again"))).toEqual([]);
+  });
+});
+
+describe("a schema for a form with timed checks", () => {
+  it("parses once per edit, whichever fields that checks again", async () => {
+    const schema = account();
+    const form = mount(defineTimed({ schema, defaultValues: empty, extraFields: { note: field("") } }));
+    form.field("password").setValue("x");
+    // The other fields haven't had their first check.
+    expect(form.get().errors).toEqual({});
+    form.field("again").setValue("y");
+    expect(messages(form.field("again"))).toEqual(["Different"]);
+    schema.run.mockClear();
+    form.field("password").setValue("y");
+    expect([messages(form.field("again")), schema.run.mock.calls.length]).toEqual([[], 1]);
+    form.field("note").setValue("n");
+    expect(schema.run).toHaveBeenCalledTimes(1);
+    form.field("name").setValue("y");
+    // The form's own errors show after a submit, and then follow the edits.
+    expect(messages(form.field(""))).toEqual([]);
+    expect(await form.submit()).toMatchObject({ status: "invalid" });
+    expect(messages(form.field(""))).toEqual(["Too easy"]);
+    schema.run.mockClear();
+    form.field("name").setValue("Ada");
+    expect([form.get().errors, schema.run.mock.calls.length]).toEqual([{}, 1]);
+  });
+
+  it("validates some fields without an output, and all with one", () => {
+    const schema = account();
+    const form = mount(defineTimed({ schema, defaultValues: { ...ada, again: "y" }, extraFields: { note: field("n") } }));
+    expect(form.validate(["name", "note"])).toEqual({ status: "valid", output: undefined });
+    expect(form.validate(["again"])).toMatchObject({ status: "invalid", issues: [{ path: ["again"] }] });
+    expect(messages(form.field("again"))).toEqual(["Different"]);
+    form.field("again").setValue("x");
+    expect(form.validate()).toEqual({ status: "valid", output: { user: "Ada", secret: "x", note: "n" } });
+  });
+
+  it("doesn't ask again about a field for an edit it doesn't read", async () => {
+    vi.useFakeTimers();
+    try {
+      const asked: string[] = [];
+      const free = validateAsync(async (name: string) => {
+        asked.push(name);
+        return name === "taken" ? { message: "Taken" } : undefined;
+      });
+      const longer = vi.fn<(again: string, values: { password: string }) => undefined>();
+      const form = mount(defineTimed({
+        schema: account(),
+        fields: { name: field("", free, debounceAsync(100)), again: field("", validateWith(["password"], longer)) },
+        defaultValues: { password: "" },
+      }));
+      form.field("name").setValue("taken");
+      await vi.advanceTimersByTimeAsync(100);
+      form.field("again").setValue("y");
+      longer.mockClear();
+      form.field("password").setValue("x");
+      // It has an answer for this name, and only the other check reads the password.
+      expect([asked, form.field("name").pending.get(), longer.mock.calls.length]).toEqual([["taken"], false, 1]);
+      expect([messages(form.field("name")), messages(form.field("again"))]).toEqual([["Taken"], ["Different"]]);
+      form.field("name").setValue("Ada");
+      await vi.advanceTimersByTimeAsync(100);
+      expect([asked, messages(form.field("name"))]).toEqual([["taken", "Ada"], []]);
+      await form.submit();
+      expect(asked).toEqual(["taken", "Ada", "Ada"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lets only the latest answer of an asynchronous schema write", async () => {
+    const waiting: (() => void)[] = [];
+    const schema = schemaOf<Account, { user: string; secret: string }>(
+      (value: Account) => new Promise((resolve) => waiting.push(() => { resolve(accountCheck(value)); })),
+    );
+    const form = mount(defineTimed({ schema, defaultValues: { ...ada, name: "" } }));
+    form.field("again").setValue("y");
+    form.field("password").setValue("y");
+    expect([waiting.length, form.field("again").pending.get()]).toEqual([2, true]);
+    waiting[1]?.();
+    await vi.waitFor(() => { expect(form.field("again").pending.get()).toBe(false); });
+    waiting[0]?.();
+    await Promise.resolve();
+    expect(form.get().errors).toEqual({});
+  });
+
+  it("reports what the schema throws and keeps the issues", () => {
+    let failure: Error | undefined;
+    const onFailure = vi.fn<(failures: readonly unknown[]) => void>();
+    const schema = schemaOf<Account, { user: string; secret: string }>((value: Account) => {
+      if (failure) throw failure;
+      return accountCheck(value);
+    });
+    const form = mount(pipe(define, withFields, withTimedValidation(fieldTiming({ on: "input", onFailure })), withSchema())({ schema, defaultValues: empty }));
+    form.field("again").setValue("y");
+    failure = new Error("broken");
+    form.field("again").setValue("z");
+    expect(messages(form.field("again"))).toEqual(["Different"]);
+    expect(onFailure.mock.calls).toEqual([[[{ path: [], cause: failure }]]]);
+  });
+});
+
+const tagsSchema = () => schemaOf<{ tags: { id: string; text: string }[] }, { tags: string[] }>(({ tags }: { tags: { text: string }[] }) => {
+  const found = tags.flatMap(({ text: value }, index): [string, ...PropertyKey[]][] => (value ? [] : [["Required", "tags", index, "text"]]));
+  return found.length > 0 ? issues(...found) : { value: { tags: tags.map((tag) => tag.text) } };
+});
+
+describe("rows", () => {
+  const fields = { tags: each({ id: field(""), text: field("") }, { keyOf: ({ id }) => id }) };
+  const defaultValues = { tags: [{ id: "a", text: "" }, { id: "b", text: "b" }] };
+
+  it("gives the schema's issues to an override's rows, which they follow", async () => {
+    const form = mount(pipe(define, withFields, withRows, withValidation, withSchema())({ schema: tagsSchema(), fields, defaultValues, onSubmit: (values) => values }));
+    await form.submit();
+    const rows = form.rows("tags");
+    const [a] = rows.get().rows;
+    if (!a) throw new Error("No row.");
+    expect(messages(rows.field(a, "text"))).toEqual(["Required"]);
+    rows.move(a, 1);
+    expect(rows.field(a, "text").get().errors).toEqual([{ message: "Required", path: ["tags", 1, "text"] }]);
+    rows.field(a, "text").setValue("a");
+    expect(await form.submit()).toMatchObject({ result: { tags: ["b", "a"] } });
+  });
+
+  it("aren't needed to validate an array", async () => {
+    const form = mount(pipe(define, withFields, withValidation)({ fields: { tags: each({ text: field("", required) }) }, defaultValues: { tags: [{ text: "" }] } }));
+    expect(form).not.toHaveProperty("rows");
+    expect(await form.submit()).toMatchObject({ status: "invalid" });
+    expect(form.get().errors).toEqual({ tags: [{ message: "Missing", path: ["tags", 0, "text"] }] });
+  });
+});
