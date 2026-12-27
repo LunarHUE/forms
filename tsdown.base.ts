@@ -26,7 +26,12 @@ const shared: UserConfig = {
   failOnWarn: true,
 };
 
-export function libraryBuild(): UserConfig[] {
+/**
+ * The JS build. The package.json in dist/cjs hides the package's own, so a
+ * package whose CJS files import a `#name` passes its map for them as
+ * `cjsImports`, with paths relative to dist/cjs.
+ */
+export function libraryBuild(cjsImports?: Readonly<Record<string, unknown>>): UserConfig[] {
   return [
     { ...shared, format: "esm", outDir: "dist/esm" },
     {
@@ -40,7 +45,7 @@ export function libraryBuild(): UserConfig[] {
             this.emitFile({
               type: "asset",
               fileName: "package.json",
-              source: `${JSON.stringify({ type: "commonjs" })}\n`,
+              source: `${JSON.stringify({ type: "commonjs", imports: cjsImports })}\n`,
             });
           },
         },
