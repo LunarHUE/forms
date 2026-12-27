@@ -175,6 +175,22 @@
       "limit": "9.5 kB"
     },
     {
+      "name": "react, standalone define + fields + submit validation",
+      "import": {
+        "dist/esm/index.js": "{ define, field, withFields, useForm, useFieldState, useTextRef }",
+        "dist/esm/plugins.js": "{ validate, withValidation }"
+      },
+      "limit": "6.5 kB"
+    },
+    {
+      "name": "react, standalone define + fields + submit validation + withSchema",
+      "import": {
+        "dist/esm/index.js": "{ define, field, withFields, useForm, useFieldState, useTextRef }",
+        "dist/esm/plugins.js": "{ validate, withSchema, withValidation }"
+      },
+      "limit": "8 kB"
+    },
+    {
       "name": "0.2 and 0.3 together",
       "path": "dist/esm/index.js",
       "import": "*",
