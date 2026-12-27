@@ -1,3 +1,4 @@
+import { memo } from "../internal/memo.js";
 import type { Rollback } from "../internal/transaction.js";
 import { sameEntries } from "../internal/equality.js";
 
@@ -127,13 +128,11 @@ export function createRows<T>(keyOf?: (item: T) => RowKey): Rows<T> {
 }
 
 /** The index of each row, by the array of rows. An edit keeps that array, so only a move, an insert or a removal makes a new index. */
-const indexes = /* @__PURE__ */ new WeakMap<readonly Row[], ReadonlyMap<Row, number>>();
+const indexes = /* @__PURE__ */ memo(new WeakMap<readonly Row[], ReadonlyMap<Row, number>>(), (rows) => new Map(rows.map((each, at) => [each, at])));
 
 /** The index of `row` in `rows`, or -1. `rows` must never change. */
 export function indexOfRow(rows: readonly Row[], row: Row): number {
-  let index = indexes.get(rows);
-  if (!index) indexes.set(rows, (index = new Map(rows.map((each, at) => [each, at]))));
-  return index.get(row) ?? -1;
+  return indexes(rows).get(row) ?? -1;
 }
 
 /** The rows of one array of a form, whoever writes the array. */

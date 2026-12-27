@@ -168,12 +168,10 @@ const errorsAt = (state: Snapshot, key: string) => listAt(state.errors, key) as 
 // Every subscribed cell reads the same immutable list. Group it once per snapshot.
 export const byCell = /* @__PURE__ */ memo(new WeakMap<readonly FormError[], Map<Place, FormError[]>>(), (errors: readonly FormError[]) => {
   const groups = new Map<Place, FormError[]>();
+  const group = memo(groups, (): FormError[] => []);
   for (const error of errors) {
     const cell = places.get(error);
-    if (!cell) continue;
-    const list = groups.get(cell);
-    if (list) list.push(error);
-    else groups.set(cell, [error]);
+    if (cell) group(cell).push(error);
   }
   return groups;
 });
