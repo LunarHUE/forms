@@ -20,7 +20,7 @@ A settings form that starts from a saved profile. You can save it more than once
 <!-- bundle:start -->
 | Minified | Gzip | Brotli |
 | ---: | ---: | ---: |
-| 24,025 B | 9,474 B | 8,624 B |
+| 24,873 B | 9,796 B | 8,910 B |
 
 Production JavaScript for this entire example, excluding React and React DOM.
 <!-- bundle:end -->

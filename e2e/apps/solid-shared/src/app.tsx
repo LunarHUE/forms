@@ -1,6 +1,7 @@
 import { indexTitle, type Pages, scenarioAt, scenarios } from "@lunarhue/forms-e2e/contract";
 import { Dynamic } from "@solidjs/web";
 import { type Component, For, Show } from "solid-js";
+import { MaskedPage } from "./pages/masked.js";
 import { RowsPage } from "./pages/rows.js";
 import { StandalonePage } from "./pages/standalone.js";
 import { SubmissionPage } from "./pages/submission.js";
@@ -9,6 +10,7 @@ const pages: Pages<Component> = {
   standalone: StandalonePage,
   submission: SubmissionPage,
   rows: RowsPage,
+  masked: MaskedPage,
 };
 
 interface AppProps {

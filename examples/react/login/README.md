@@ -23,7 +23,7 @@ The sample server accepts `ada@example.com` with the password `correct horse`. I
 <!-- bundle:start -->
 | Minified | Gzip | Brotli |
 | ---: | ---: | ---: |
-| 24,840 B | 9,741 B | 8,883 B |
+| 25,689 B | 10,067 B | 9,176 B |
 
 Production JavaScript for this entire example, excluding React and React DOM.
 <!-- bundle:end -->

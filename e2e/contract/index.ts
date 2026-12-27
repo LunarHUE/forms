@@ -19,5 +19,6 @@ export {
 export { type ProbeSource, startSourceProbe } from "./probe.js";
 export { type ServerView } from "./scenario.js";
 export { type Pages, type ScenarioId, scenarioAt, scenarios } from "./scenarios.js";
+export { maskedScenario } from "./scenarios/masked.js";
 export { rowsScenario, type StockLine, type StockTag } from "./scenarios/rows.js";
 export { standaloneScenario } from "./scenarios/standalone.js";

@@ -1,5 +1,6 @@
 import { indexTitle, type Pages, scenarioAt, scenarios } from "@lunarhue/forms-e2e/contract";
 import type { ComponentType } from "react";
+import { MaskedPage } from "./pages/masked.js";
 import { RowsPage } from "./pages/rows.js";
 import { StandalonePage } from "./pages/standalone.js";
 import { SubmissionPage } from "./pages/submission.js";
@@ -8,6 +9,7 @@ const pages: Pages<ComponentType> = {
   standalone: StandalonePage,
   submission: SubmissionPage,
   rows: RowsPage,
+  masked: MaskedPage,
 };
 
 interface AppProps {
