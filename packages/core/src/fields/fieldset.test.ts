@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { define } from "../define/define.js";
 import { mountDefinition } from "../fixtures/mount.js";
 import { field, validate, type Field } from "./field.js";
-import { fieldsetDefaults } from "./fieldset.js";
+import { fieldset, fieldsetDefaults } from "./fieldset.js";
 
 const required = (value: string) => (value ? undefined : { message: "Required" });
 const limit = (max: number) => <F extends Field<string>>(target: F) => ({ ...target, maxLength: max });
@@ -103,4 +103,27 @@ it("shares a nested fieldset between two forms", async () => {
   expect(await b.form.submit()).toMatchObject({ status: "succeeded", result: ", Oslo" });
   expect(await c.form.submit()).toMatchObject({ status: "succeeded", result: "Bergen" });
   for (const { dispose } of [a, b, c]) dispose();
+});
+
+describe("fieldset", () => {
+  it("copies the map, whose names and fields stay the same", () => {
+    const map = { city: field(""), zip: field("1") };
+    const group = fieldset(map);
+    expect(group).not.toBe(map);
+    expect(Object.keys(group)).toEqual(["city", "zip"]);
+    expect(group.city).toBe(map.city);
+    expect(Object.getOwnPropertySymbols(map)).toEqual([]);
+  });
+
+  it("gives the same defaults as a plain map, with new objects for each use", () => {
+    const map = { city: field("Oslo"), geo: fieldset({ lat: field(1) }) };
+    const group = fieldset(map);
+    const values = fieldsetDefaults({ billing: group, shipping: group, plain: map }, { shipping: { geo: { lat: 2 } } });
+    expect(values).toStrictEqual({
+      billing: { city: "Oslo", geo: { lat: 1 } },
+      shipping: { city: "Oslo", geo: { lat: 2 } },
+      plain: { city: "Oslo", geo: { lat: 1 } },
+    });
+    expect(values.billing.geo).not.toBe(values.plain.geo);
+  });
 });

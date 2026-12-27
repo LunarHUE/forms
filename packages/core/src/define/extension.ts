@@ -126,7 +126,12 @@ export interface NamedDefine {
 }
 
 /** `define`, or what an earlier step made from it. */
-export type AnyDefine = typeof defineForm | NamedDefine;
+export type AnyDefine = (typeof defineForm | NamedDefine) & WithoutUI;
+
+/** Refuses a define function from `withUI`, whose components the next step's types would lose. */
+export interface WithoutUI {
+  readonly "~baseUI"?: OptionError<"Add withUI after every other step.">;
+}
 
 /** Every custom option a define function has so far. */
 export type OptionsOf<D extends AnyDefine> = D extends { readonly "~options"?: infer Options extends ConfigOption }

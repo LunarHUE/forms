@@ -1,8 +1,13 @@
+import * as v from "valibot";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { each } from "../../fields/each.js";
 import { field, validate } from "../../fields/field.js";
+import { fieldset } from "../../fields/fieldset.js";
+import { schemaField } from "../../fields/schema.js";
 import { mountDefinition } from "../../fixtures/mount.js";
-import { debounceAsync } from "../../validation/debounce-async.js";
+import type { StandardSchemaV1 } from "../../standard-schema.js";
+import { debounce } from "../../validation/debounce.js";
 import { validateWith } from "../../validation/dependencies.js";
 import type { FieldsetFailure } from "../../validation/fieldset.js";
 import type { FieldsetTimingOptions } from "../../validation/fieldset-timing.js";
@@ -39,11 +44,11 @@ function mount(options: FieldsetTimingOptions = { on: "input" }) {
   const required = validate((value: string) => (value ? undefined : error("Required")));
   const mounted = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming(options)))({
     fields: {
-      name: field("", required, ask, debounceAsync(300)),
-      slow: field("", ask, debounceAsync(1000)),
+      name: field("", required, debounce(300, ask)),
+      slow: field("", debounce(1000, ask)),
       plain: field(""),
-      confirm: field("", validateWith(["plain"], (_confirm: string, _values: { plain: string }) => undefined), ask, debounceAsync(300)),
-      address: { zip: field("", ask, debounceAsync(300)) },
+      confirm: field("", validateWith(["plain"], (_confirm: string, _values: { plain: string }) => undefined), debounce(300, ask)),
+      address: fieldset({ zip: field("", debounce(300, ask)) }),
     },
   }));
   return { ...mounted, ...requests, name: mounted.form.field("name") };
@@ -52,7 +57,7 @@ function mount(options: FieldsetTimingOptions = { on: "input" }) {
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
-describe("debounceAsync on edits", () => {
+describe("debounce on edits", () => {
   it("asks once, for the last value, when the edits pause", async () => {
     const { form, name, asked, request } = mount();
     name.setValue("a");
@@ -82,21 +87,55 @@ describe("debounceAsync on edits", () => {
     expect(asked()).toEqual(["a", "ab"]);
   });
 
-  it("keeps the earlier issues until the check settles, and orders the new ones as declared", async () => {
-    const { form, name, request } = mount();
-    void form.validate(["name"]);
+  it("keeps the earlier issues until the check settles", async () => {
+    const { name, request } = mount();
+    name.setValue("a");
+    await vi.advanceTimersByTimeAsync(300);
     request(0).answer("Taken");
     await settle();
-    const refused = [at("Required", "name"), at("Taken", "name")];
-    expect(name.get().errors).toEqual(refused);
-    name.setValue("a");
-    await vi.advanceTimersByTimeAsync(299);
-    expect(name.get().errors).toEqual(refused);
-    name.setValue("");
+    name.setValue("ab");
     await vi.advanceTimersByTimeAsync(300);
-    request(1).answer("Reserved");
+    expect(name.get().errors).toEqual([at("Taken", "name")]);
+    request(1).answer();
     await settle();
-    expect(name.get().errors).toEqual([at("Required", "name"), at("Reserved", "name")]);
+    expect(name.get().errors).toEqual([]);
+  });
+
+  it("shows at once what a synchronous step before it refuses, and drops the wait and the request", async () => {
+    const { name, asked, request } = mount();
+    name.setValue("a");
+    name.setValue("");
+    expect([name.get().errors, name.pending.get(), vi.getTimerCount()]).toEqual([[at("Required", "name")], false, 0]);
+    name.setValue("ab");
+    await vi.advanceTimersByTimeAsync(300);
+    name.setValue("");
+    expect(request(0).signal?.aborted).toBe(true);
+    request(0).answer("Taken");
+    await vi.advanceTimersByTimeAsync(300);
+    expect([name.get().errors, asked()]).toEqual([[at("Required", "name")], ["ab"]]);
+  });
+
+  it("delays only its own check, from when the steps before it passed", async () => {
+    const [first, second] = [server(), server()];
+    const { form } = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming({ on: "input" })))({ fields: { name: field("", first.ask, debounce(300, second.ask)) } }));
+    form.field("name").setValue("a");
+    expect([first.asked(), vi.getTimerCount()]).toEqual([["a"], 0]);
+    await vi.advanceTimersByTimeAsync(500);
+    first.request(0).answer();
+    await vi.advanceTimersByTimeAsync(299);
+    expect(second.asked()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(second.asked()).toEqual(["a"]);
+  });
+
+  it("doesn't wait after a blur that came while an earlier step ran", async () => {
+    const [first, second] = [server(), server()];
+    const { form } = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming({ on: "input" })))({ fields: { name: field("", first.ask, debounce(300, second.ask)) } }));
+    form.field("name").setValue("a");
+    form.field("name").handleBlur();
+    first.request(0).answer();
+    await settle();
+    expect([second.asked(), vi.getTimerCount()]).toEqual([["a"], 0]);
   });
 
   it("gives every field its own delay, in groups too", async () => {
@@ -124,7 +163,7 @@ describe("debounceAsync on edits", () => {
 
   it("delays the checks in rows, whose blur ends every row's", async () => {
     const { ask, asked } = server();
-    const row = { id: field(0), email: field("", ask, debounceAsync(300)) };
+    const row = { id: field(0), email: field("", debounce(300, ask)) };
     const { form } = mountDefinition(pipe(define, withFields, withRows, withTimedValidation(fieldTiming({ on: "input" })))({
       fields: { members: each(row, { keyOf: ({ id }) => id }) },
       defaultValues: { members: [{ id: 1, email: "a" }, { id: 2, email: "b" }] },
@@ -145,14 +184,14 @@ describe("debounceAsync on edits", () => {
     expect(asked()).toEqual(["a", "b", "b", "a"]);
   });
 
-  it("covers checks added after it, and the last delay wins", async () => {
+  it("counts the outer one of two delays", async () => {
     const { ask, asked } = server();
-    const { form } = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming({ on: "input" })))({ fields: { name: field("", ask, debounceAsync(1000), debounceAsync(100), ask) } }));
+    const { form } = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming({ on: "input" })))({ fields: { name: field("", debounce(100, debounce(1000, ask))) } }));
     form.field("name").setValue("a");
     await vi.advanceTimersByTimeAsync(99);
     expect(asked()).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
-    expect(asked()).toEqual(["a", "a"]);
+    expect(asked()).toEqual(["a"]);
   });
 
   it("reports what the check threw after the delay", async () => {
@@ -271,14 +310,14 @@ describe("cancelled delays", () => {
     expect(form.get()).toMatchObject({ values: { name: "a", slow: "" }, issues: { name: [at("Taken", "name")] } });
   });
 
-  it("skip the field's synchronous checks too", async () => {
+  it("don't delay the field's synchronous checks", async () => {
     const checked = vi.fn<(value: string) => undefined>();
     const { ask } = server();
-    const { form } = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming({ on: "input" })))({ fields: { name: field("", validate((value: string) => checked(value)), ask, debounceAsync(300)) } }));
+    const { form } = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming({ on: "input" })))({ fields: { name: field("", validate((value: string) => checked(value)), debounce(300, ask)) } }));
     form.field("name").setValue("a");
     form.field("name").setValue("ab");
     await vi.advanceTimersByTimeAsync(300);
-    expect(checked.mock.calls).toEqual([["ab"]]);
+    expect(checked.mock.calls).toEqual([["a"], ["ab"]]);
   });
 
   it.each(["outer", "nested"])("keep their deadline when a blur is taken back by the %s run", async (which) => {
@@ -362,5 +401,30 @@ describe("cancelled delays", () => {
     expect(vi.getTimerCount()).toBe(1);
     await vi.advanceTimersByTimeAsync(300);
     expect(asked()).toEqual(["b"]);
+  });
+});
+
+describe("a field with a schema of a real library", () => {
+  it.each([
+    ["zod", z.string().min(3, "Too short").regex(/^[a-z]+$/, "Letters only")],
+    ["valibot", v.pipe(v.string(), v.minLength(3, "Too short"), v.regex(/^[a-z]+$/, "Letters only"))],
+  ])("asks only about a value that %s accepted", async (_library, schema) => {
+    const { ask, asked, request } = server();
+    const reserved = validate((value: string) => (value === "admin" ? error("Reserved") : undefined));
+    const { form } = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming({ on: "input" })))({
+      fields: { name: field(schemaField<StandardSchemaV1<string, string>>(schema, ""), reserved, debounce(300, ask)) },
+    }));
+    const name = form.field("name");
+    const found = () => name.get().errors.map(({ message }) => message);
+    name.setValue("a1");
+    expect([found(), name.pending.get(), vi.getTimerCount()]).toEqual([["Too short", "Letters only"], false, 0]);
+    name.setValue("admin");
+    expect([found(), vi.getTimerCount()]).toEqual([["Reserved"], 0]);
+    name.setValue("ada");
+    expect([asked(), name.pending.get()]).toEqual([[], true]);
+    await vi.advanceTimersByTimeAsync(300);
+    request(0).answer("Taken");
+    await settle();
+    expect([asked(), found()]).toEqual([["ada"], ["Taken"]]);
   });
 });

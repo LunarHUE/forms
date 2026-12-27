@@ -5,6 +5,7 @@ import {
   define,
   each,
   field,
+  fieldset,
   pipe,
   withEngine,
   withFields,
@@ -190,7 +191,7 @@ describe("withRows", () => {
     expectTypeOf<ResultOf<typeof team>>().toEqualTypeOf<number>();
     const useRow = (row: Row) => {
       const { rows } = team["~mount"]({ title: "Lab" }).form;
-      expectTypeOf(rows("members")).toEqualTypeOf<KeyedRows<{ id: string; age: number }>>();
+      expectTypeOf(rows("members")).toExtend<KeyedRows<{ id: string; age: number }>>();
       expectTypeOf(rows("members").field(row, "age")).toEqualTypeOf<RowFieldHandle<number>>();
       expectTypeOf(rows("members").field(row, "age").get()).toEqualTypeOf<{ readonly value: number; readonly dirty: boolean; readonly touched: boolean; readonly errors: readonly FormError[] }>();
       expectTypeOf(rows("members").field(row, "age").setTouched).toEqualTypeOf<(this: void, touched?: boolean) => void>();
@@ -223,7 +224,7 @@ describe("withRows", () => {
 describe("rows inside a row", () => {
   const tags = each({ id: field(""), weight: field(1) }, { keyOf: ({ id }) => id });
   const lines = each({ sku: field(""), tags });
-  const orders = each({ id: field(""), lines, address: { phones: each({ number: field("") }) } });
+  const orders = each({ id: field(""), lines, address: fieldset({ phones: each({ number: field("") }) }) });
 
   it("have the types of their own fields at any depth", () => {
     const shop = withRows(withFields(define))({ fields: { orders } });
@@ -233,8 +234,7 @@ describe("rows inside a row", () => {
       expectTypeOf(rows).toExtend<KeyedRows<InputOf<typeof shop>["orders"][number]>>();
       expectTypeOf(rows.rows(row, "lines")).toEqualTypeOf<EachRows<typeof lines>>();
       const inner = rows.rows(row, "lines").rows(row, "tags");
-      // Without rows of its own it is the plain type.
-      expectTypeOf(inner).toEqualTypeOf<KeyedRows<{ id: string; weight: number }>>();
+      expectTypeOf(inner).toExtend<KeyedRows<{ id: string; weight: number }>>();
       expectTypeOf(inner).not.toHaveProperty("rows");
       expectTypeOf(inner.field(row, "weight")).toEqualTypeOf<RowFieldHandle<number>>();
       // @ts-expect-error id has no rows

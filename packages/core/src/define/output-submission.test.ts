@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
+import { fieldset } from "../fields/fieldset.js";
 import { schemaField } from "../fields/schema.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import { createSubmissionEngine, type SubmissionEngine } from "../submission/engine.js";
@@ -51,7 +52,7 @@ const [a, b, c]: [Member, Member, Member] = [{ id: 1, seats: "1" }, { id: 2, sea
 
 const fields = {
   title: field("", validate(required)),
-  owner: { email: field("a@b.c") },
+  owner: fieldset({ email: field("a@b.c") }),
   members: each({ id: field(0), seats: schemaField(count, "") }, { keyOf: ({ id }) => id }),
 };
 const nestedWith = (engine: SubmissionEngine) => pipe(withEngine(engine), withFields, withRows, withValidation, withSubmission<SaveArguments>(), withRowErrors);
@@ -381,7 +382,7 @@ describe("nested errors after a rejection", () => {
 
   it("stay on edits beside their field and go when it changes, in groups too", async () => {
     const definition = defineNested({
-      fields: { owner: { email: field("a@b.c"), name: field("") }, members: each({ id: field(0), seats: field(""), note: field("") }, { keyOf: ({ id }) => id }) },
+      fields: { owner: fieldset({ email: field("a@b.c"), name: field("") }), members: each({ id: field(0), seats: field(""), note: field("") }, { keyOf: ({ id }) => id }) },
       defaultValues: { members: [{ ...a, note: "" }, { ...b, note: "" }] },
       onSubmit: (_values, { reject }) => { reject({ "owner.email": taken, "members.1.seats": full, "members.0": taken }); },
     });

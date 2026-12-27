@@ -1,7 +1,6 @@
 import type { FieldsetError } from "../define/with-output.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
-import { byCell, places } from "../fields/keyed-rows.js";
-import { own, sameEntries } from "../internal/equality.js";
+import { own } from "../internal/equality.js";
 import type { CheckMark } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
 import { createTransactionState } from "../internal/transaction.js";
@@ -37,7 +36,7 @@ export interface FieldsetTimingOptions {
 /**
  * Whether a field's latest check is still running or waiting. It is true from
  * the edit, blur or `validate` that started the check until its issues are
- * written, so also during a delay from `debounceAsync`. Every field in the
+ * written, so also during a delay from `debounce`. Every field in the
  * scope of one `validate` is pending until the whole scope has settled.
  * Synchronous checks never make it true. Nor does a submit, which has the form's `status`.
  */
@@ -115,7 +114,7 @@ export interface FieldsetTiming<T extends Fieldset> extends TimedWrites<Fieldset
  * written yet aborts nothing. The promise of `validate` waits for a check that
  * ignores its signal.
  *
- * **Delays.** Only an edit gives a field with `debounceAsync` its delay. A
+ * **Delays.** Only an edit gives a check from `debounce` its delay. A
  * blur ends the delays that an edit of the same field started, once the
  * outermost `run` around it has ended. If a `run` throws and takes the blur
  * back, they go on. An abort ends them without checking.
@@ -146,7 +145,7 @@ export function createFieldsetTiming<T extends Fieldset>(
   fieldset: T & CheckSiblings<T>,
   { on, onFailure }: FieldsetTimingOptions = {},
   // Internal, as in `checkOutput`.
-  place = (error: FieldsetError) => error,
+  place: (error: FieldsetError, previous?: readonly FieldsetError[], used?: Set<FieldsetError>) => FieldsetError = (error) => error,
   validateValues = validateFieldset,
 ): FieldsetTiming<T> {
   type Key = keyof T & string;
@@ -157,10 +156,10 @@ export function createFieldsetTiming<T extends Fieldset>(
   const affected = createEditSelector<FieldRecord>(fieldset as unknown as FieldRecord);
 
   /**
-   * The signals of each pending check that aren't aborted, by field, and what
-   * ends its delays. Only for fields that asked for a signal.
+   * The signals of each pending check that aren't aborted, by field, and the
+   * delays of an edit's. Only for fields that asked for a signal.
    */
-  const pending = new Map<CheckMark, { readonly controllers: Map<string, InstanceType<typeof AbortController>>; readonly waits: CheckWaits }>();
+  const pending = new Map<CheckMark, { readonly controllers: Map<string, InstanceType<typeof AbortController>>; readonly waits: CheckWaits | undefined }>();
   /** The marks of all checks that haven't settled, superseded ones too. No rollback changes it, so what `cancel` removes stays cancelled. */
   const running = new Set<CheckMark | undefined>();
   /** Replaced whenever a field may have started or stopped being pending, so that each listener looks at its own. */
@@ -206,7 +205,10 @@ export function createFieldsetTiming<T extends Fieldset>(
         const next = new Map(checked.current);
         next.delete(mark);
         checked.current = next;
-        for (const end of waits) end();
+        if (!waits) continue;
+        // A step that the check hasn't reached yet doesn't wait either.
+        waits.ended = true;
+        for (const end of waits.ends) end();
       }
     }
   };
@@ -231,13 +233,13 @@ export function createFieldsetTiming<T extends Fieldset>(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const input = form.get().values as FieldsetInput<T>;
     const controllers = new Map<string, InstanceType<typeof AbortController>>();
-    const waits: CheckWaits = new Set();
+    const waits: CheckWaits | undefined = edited ? { ended: false, ends: new Set() } : undefined;
     const signalFor = (key: string) => {
       const controller = controllers.get(key) ?? new AbortController();
       controllers.set(key, controller);
       return controller.signal;
     };
-    const result = validateValues<T, readonly Key[]>(fieldset, input, { keys, signalFor, waits: edited ? waits : undefined, batch });
+    const result = validateValues<T, readonly Key[]>(fieldset, input, { keys, signalFor, waits, batch });
     const mark: CheckMark | undefined = result instanceof Promise ? {} : undefined;
     if (mark && !disposed) running.add(mark);
     if (mark && controllers.size > 0) pending.set(mark, { controllers, waits });
@@ -263,18 +265,8 @@ export function createFieldsetTiming<T extends Fieldset>(
           const issues = outdated ? [] : found.filter(({ path }) => path[0] === key);
           const previous = form.get().issues[key];
           const used = new Set<FieldsetError>();
-          const next = issues.map((issue) => {
-            const error = place(toError(issue));
-            const cell = places.get(error);
-            if (!cell || !previous) return error;
-            // Rechecking a sibling must not wake a cell whose issues stayed the same.
-            const match = byCell(previous).get(cell)?.find((old: FieldsetError) =>
-              !used.has(old) && sameEntries(old.path ?? [], error.path ?? []) && sameEntries(old, { ...error, path: old.path }),
-            );
-            if (!match) return error;
-            used.add(match);
-            return match;
-          });
+          // Rechecking a sibling must not wake a cell whose issues stayed the same, so `place` may give the old one.
+          const next = issues.map((issue) => place(toError(issue), previous, used));
           setIssues<Record<string, unknown>>(form, key, next);
         }
         // Without its mark, a field says that nothing newer than its issues is on the way.
@@ -326,7 +318,7 @@ export function createFieldsetTiming<T extends Fieldset>(
         writes.blur(key);
         const names = affected([key]);
         // An edit checks its fields one by one, so all the waits of a check are of the same field.
-        const ended = [...pending].filter(([, { controllers, waits }]) => waits.size > 0 && names.some((name) => controllers.has(name)));
+        const ended = [...pending].filter(([, { controllers, waits }]) => waits?.ended === false && names.some((name) => controllers.has(name)));
         if (ended.length > 0) markChecked(form, ended.map(([mark]) => mark));
       });
     },

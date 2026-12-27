@@ -93,7 +93,7 @@ describe("withSubmission after withValidation", () => {
       onSubmit: async (values) => ({ dates: values.members.map(({ due }) => due) }),
     }));
     const { form } = mountDefinition(definition, props);
-    expectTypeOf(form.rows("members")).toEqualTypeOf<KeyedRows<Input["members"][number]>>();
+    expectTypeOf(form.rows("members")).toExtend<KeyedRows<Input["members"][number]>>();
     expectTypeOf(form.submit).parameters.toEqualTypeOf<[overrides?: Partial<SaveArguments>]>();
     expectTypeOf(form.submit({ notify: true })).toEqualTypeOf<Promise<Settled>>();
     // @ts-expect-error `title` has no rows.
@@ -196,7 +196,7 @@ describe("withRowErrors", () => {
     }));
     const { form } = mountDefinition(definition, props);
     expectTypeOf(form.submit({ notify: true })).toEqualTypeOf<Promise<Settlement<SaveArguments, number>>>();
-    expectTypeOf(form.rows("members")).toEqualTypeOf<KeyedRows<Input["members"][number]>>();
+    expectTypeOf(form.rows("members")).toExtend<KeyedRows<Input["members"][number]>>();
     expectTypeOf(form.submit).parameters.toEqualTypeOf<[overrides?: Partial<SaveArguments>]>();
     // @ts-expect-error The props are still required.
     mountDefinition(definition);
@@ -256,7 +256,7 @@ it("keeps submission arguments and scoped validation with timed rows", () => {
   });
   const { form } = mountDefinition(definition);
   form.field("title").handleBlur();
-  expectTypeOf(form.rows("members")).toEqualTypeOf<KeyedRows<Input["members"][number]>>();
+  expectTypeOf(form.rows("members")).toExtend<KeyedRows<Input["members"][number]>>();
   expectTypeOf(form.submit({ action: "publish" })).toEqualTypeOf<Promise<Settlement<SaveArguments, Date[]>>>();
   // @ts-expect-error Only top-level field names are in scope.
   void form.validate(["due"]);

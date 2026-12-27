@@ -10,6 +10,32 @@ const { define, each, field, pipe, validate, withFeatures, withFields, withHisto
 const required = createRequire(import.meta.url)("@lunarhue/forms-core");
 assert.deepEqual(Object.keys(required).toSorted(), Object.keys(core).toSorted());
 
+for (const api of [core, required]) {
+  const address = api.fieldset({ city: api.field("Oslo") });
+  const contact = api.withFields(api.define)({ fields: { home: address, work: address } });
+  const instance = contact["~mount"]();
+  const home = instance.form.field("home").field("city");
+  home.setValue("Paris");
+  assert.deepEqual(instance.form.get().values, { home: { city: "Paris" }, work: { city: "Oslo" } });
+  instance.dispose();
+}
+
+// Each schema step comes from its own entry, in both formats, and works with the root entry's steps.
+for (const load of [(entry) => import(entry), createRequire(import.meta.url)]) {
+  const { withZod } = await load("@lunarhue/forms-core/zod");
+  const { withValibot } = await load("@lunarhue/forms-core/valibot");
+  const { z } = await load("zod");
+  const v = await load("valibot");
+  const checked = pipe(define, withFields, withValidation);
+  const office = withZod()(checked)({ fields: { address: core.fieldset({ city: field("Oslo", z.string()) }) } });
+  const mounted = office["~mount"]();
+  assert.equal(mounted.form.field("address").field("city").get().value, "Oslo");
+  mounted.dispose();
+  const zod = withZod()(checked)({ schema: z.object({ name: z.string(), role: z.string().default("user") }), defaultValues: { name: "Ada" } });
+  const valibot = withValibot()(checked)({ schema: v.object({ name: v.string(), role: v.optional(v.string(), "user") }), defaultValues: { name: "Ada" } });
+  for (const definition of [zod, valibot]) assert.deepEqual(definition.resolve().defaultValues, { name: "Ada", role: "user" });
+}
+
 /** Mounts forms as the adapters do. */
 function editor(save) {
   const title = field("", validate((value) => (value ? undefined : { message: "Required" })));

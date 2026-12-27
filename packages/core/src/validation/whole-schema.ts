@@ -1,9 +1,11 @@
+import type { Field } from "../fields/field.js";
 import type { Fieldset } from "../fields/fieldset.js";
 import { issuePath } from "../fields/schema.js";
 import { hasOwn, isPlainObject, own, sameAt } from "../internal/equality.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { PlatformAbortSignal } from "../value.js";
-import { type CheckBatch, type FieldsetIssue, type FieldsetResult, validateFieldset } from "./fieldset.js";
+import { type CheckBatch, type FieldsetIssue, type FieldsetPath, type FieldsetResult, validateFieldset } from "./fieldset.js";
+import { childAt } from "./child-at.js";
 import type { CheckWaits } from "./validate-async.js";
 
 /** The field that has the issues a schema puts on no other. It has no value. */
@@ -22,14 +24,23 @@ interface Options {
 }
 
 type Result = FieldsetResult<unknown>;
+type Refused = Map<string, Set<string>> | undefined;
 
+/** A schema may report an index as a string. */
+const idOf = (path: FieldsetPath): string => JSON.stringify(path.map(String));
+
+const isField = (node: unknown): node is Field<unknown> => typeof node === "object" && node !== null && own(node, "~field") === true;
 const threw = (cause: unknown): Answer => ({ cause });
 
 /**
  * Makes the `validateFieldset` of one form whose `schema` validates all the
- * fields but those named in `extras`. The checks of the fields run as usual.
- * The schema gets the values without the extras, and its output is the form's,
- * with the output of the extras added.
+ * fields but those named in `extras`. The schema gets the values without the
+ * extras, and its output is the form's, with the output of the extras added.
+ *
+ * It is the first step of each field it covers. A field, or one in a group or
+ * row, that has an issue from the schema doesn't run its own checks. The
+ * others do, once the schema has settled. An issue on a group or on the form
+ * stops no field. When the schema throws, only the extras run their checks.
  *
  * The schema runs once for each submit, `validate`, blur and edit, however many
  * fields that checks again. After an edit it may change the issues of every
@@ -45,20 +56,48 @@ const threw = (cause: unknown): Answer => ({ cause });
 export function validateWhole(schema: StandardSchemaV1, fields: Fieldset, extras: Fieldset): typeof validateFieldset {
   const isExtra = (key: string) => hasOwn(extras, key);
   const names = Object.keys(fields).filter((key) => !isExtra(key));
+  /** The entries of the extras, or all the others. */
+  const pick = (values: unknown, extra: boolean) => Object.entries(values ?? {}).filter(([key]) => isExtra(key) === extra);
   /** By field, what its own checks last found, and in which values. */
-  const known = new Map<string, { readonly input: object; readonly issues: readonly FieldsetIssue[] }>();
+  const known = new Map<string, { readonly input: object; readonly refused: string; readonly issues: readonly FieldsetIssue[] }>();
 
-  /** Tells whether nothing that the checks of the field read has changed since they last settled. */
-  const isKnown = (key: string, input: object): boolean => {
-    const last = known.get(key);
-    const reads = Object.keys(own(own(fields, key) ?? {}, "~dependsOn") ?? {});
-    return last !== undefined && [key, ...reads].every((name) => sameAt(last.input, input, name));
+  /** Group rejected paths by top-level field. An absent map means the schema threw. */
+  const refusedBy = (issues: readonly FieldsetIssue[]): Refused => {
+    const refused = new Map<string, Set<string>>();
+    for (const { path } of issues) {
+      const key = String(path[0]);
+      if (key === formLevel) continue;
+      // Only the deepest field skips its checks. Its parent array can still run its own.
+      let node: unknown = fields;
+      let owner = 0;
+      for (const [at, segment] of path.entries()) {
+        node = childAt(node, segment);
+        if (node === undefined) break;
+        if (isField(node)) owner = at + 1;
+      }
+      if (!owner) continue;
+      let paths = refused.get(key);
+      if (!paths) refused.set(key, (paths = new Set()));
+      paths.add(idOf(path.slice(0, owner)));
+    }
+    return refused;
   };
 
-  const checkOwn = (checked: Fieldset, input: object, options: Options): Result | Promise<Result> => {
+  const refusedIn = (key: string, refused: Refused): string =>
+    !refused && !isExtra(key) ? "all" : [...(refused?.get(key) ?? [])].join("\n");
+
+  /** Tells whether nothing that the checks of the field read has changed since they last settled. */
+  const isKnown = (key: string, input: object, refused: Refused): boolean => {
+    const last = known.get(key);
+    if (last?.refused !== refusedIn(key, refused)) return false;
+    const reads = Object.keys(own(own(fields, key) ?? {}, "~dependsOn") ?? {});
+    return [key, ...reads].every((name) => sameAt(last.input, input, name));
+  };
+
+  const checkOwn = (checked: Fieldset, input: object, options: Options, refused: Refused): Result | Promise<Result> => {
     const { keys = Object.keys(checked), waits } = options;
     // Only an edit has `waits`. Anything else is there to run the checks.
-    if (waits && keys.every((key) => isKnown(key, input))) {
+    if (waits && keys.every((key) => isKnown(key, input, refused))) {
       const issues = keys.flatMap((key) => known.get(key)?.issues ?? []);
       return issues.length > 0 ? { status: "invalid", issues } : { status: "valid", output: {} };
     }
@@ -75,20 +114,21 @@ export function validateWhole(schema: StandardSchemaV1, fields: Fieldset, extras
         for (const key of keys) {
           // An aborted check says nothing, and neither does a delay that the abort ended.
           if (signals.get(key)?.aborted) continue;
-          known.set(key, { input, issues: issues.filter(({ path }) => path[0] === key) });
+          known.set(key, { input, refused: refusedIn(key, refused), issues: issues.filter(({ path }) => path[0] === key) });
         }
       }
       return result;
     };
+    const skip = (path: FieldsetPath) => !isExtra(String(path[0])) && (!refused || refused.get(String(path[0]))?.has(idOf(path)) === true);
     // `withSchema` checked the types of the fields against each other.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    const result = validateFieldset(checked, input as never, { ...options, signalFor } as never) as Result | Promise<Result>;
+    const result = validateFieldset(checked, input as never, { ...options, signalFor, skip } as never) as Result | Promise<Result>;
     return result instanceof Promise ? result.then(keep) : keep(result);
   };
 
   const parse = (input: object): Answer | Promise<Answer> => {
     try {
-      const result = schema["~standard"].validate(Object.fromEntries(Object.entries(input).filter(([key]) => !isExtra(key))));
+      const result = schema["~standard"].validate(Object.fromEntries(pick(input, false)));
       return "then" in result ? Promise.resolve(result).catch(threw) : result;
     } catch (cause) {
       return threw(cause);
@@ -99,7 +139,7 @@ export function validateWhole(schema: StandardSchemaV1, fields: Fieldset, extras
   const merge = (output: unknown, checked: unknown): unknown => {
     if (Object.keys(extras).length === 0) return output;
     if (!isPlainObject(output)) throw new Error("The schema's output has to be a plain object to add extraFields to it.");
-    const added = Object.entries(isPlainObject(checked) ? checked : {}).filter(([key]) => isExtra(key));
+    const added = pick(checked, true);
     for (const [key] of added) if (hasOwn(output, key)) throw new Error(`"${key}" in extraFields is also in the schema's output.`);
     return { ...output, ...Object.fromEntries(added) };
   };
@@ -115,9 +155,7 @@ export function validateWhole(schema: StandardSchemaV1, fields: Fieldset, extras
     const { signal, keys, batch } = options;
     const inScope = (key: string) => !keys || keys.includes(key);
     const full = Object.keys(checked).every(inScope);
-    const fieldResult = checkOwn(checked, input, options);
-
-    const finish = (result: Result, answer: Answer | undefined): Result => {
+    const finish = (result: Result, answer: Answer | undefined, schemaIssues: readonly FieldsetIssue[]): Result => {
       if (result.status === "cancelled" || signal?.aborted) return { status: "cancelled" };
       const issues = "issues" in result ? [...result.issues] : [];
       const failures = "failures" in result ? [...result.failures] : [];
@@ -125,7 +163,7 @@ export function validateWhole(schema: StandardSchemaV1, fields: Fieldset, extras
       let output: unknown;
       if (answer && "cause" in answer) failures.push({ path: [], cause: answer.cause });
       else if (answer?.issues) {
-        const found = answer.issues.map(placed).filter(({ path: [key] }) => inScope(String(key)));
+        const found = schemaIssues.filter(({ path: [key] }) => inScope(String(key)));
         issues.push(...found);
         // The schema refused the values even if its list is empty.
         refused ||= full || found.length > 0;
@@ -140,18 +178,28 @@ export function validateWhole(schema: StandardSchemaV1, fields: Fieldset, extras
       return refused ? { status: "invalid", issues } : { status: "valid", output };
     };
 
-    // A check may have aborted. An extra field alone needs nothing from the schema.
-    if (signal?.aborted || (keys?.every(isExtra) ?? false)) {
-      return fieldResult instanceof Promise ? fieldResult.then((result) => finish(result, undefined)) : finish(fieldResult, undefined);
-    }
+    const settle = (answer: Answer | undefined): Result | Promise<Result> => {
+      const failed = answer && "cause" in answer;
+      const issues = failed ? [] : answer?.issues?.map(placed) ?? [];
+      const result = checkOwn(checked, input, options, failed ? undefined : refusedBy(issues));
+      return result instanceof Promise ? result.then((settled) => finish(settled, answer, issues)) : finish(result, answer, issues);
+    };
+    // An extra field alone needs nothing from the schema.
+    if (signal?.aborted || (keys?.every(isExtra) ?? false)) return settle(undefined);
     // A listener may have written since the batch's first field.
     // Only this puts an answer in a batch.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const answer = batch && batch.input === input ? (batch.answer as Answer | Promise<Answer>) : parse(input);
     if (batch) Object.assign(batch, { input, answer });
-    return fieldResult instanceof Promise || answer instanceof Promise
-      ? Promise.all([fieldResult, answer]).then(([result, settled]) => finish(result, settled))
-      : finish(fieldResult, answer);
+    if (!(answer instanceof Promise)) return settle(answer);
+    // The caller has to know the signals now, to abort what hasn't started yet.
+    const { signalFor } = options;
+    const signals = signalFor && (keys ?? Object.keys(checked)).map((key) => signalFor(key));
+    return answer.then((settled) => {
+      // Every field was checked again meanwhile, so nothing needs the answer.
+      if (signals?.length && signals.every(({ aborted }) => aborted)) return { status: "cancelled" };
+      return settle(settled);
+    });
   };
   // The definition's types say what the output is. The callers only pass it on.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion

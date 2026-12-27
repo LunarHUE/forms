@@ -1,12 +1,11 @@
-import type { FormError } from "../errors.js";
 import type { Field } from "../fields/field.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
-import { findPlace, type Place, places, type TrackedRows } from "../fields/keyed-rows.js";
-import { own, sameEntries } from "../internal/equality.js";
-import { listAt, type FormState } from "../internal/form-state.js";
+import type { FieldsetMembers } from "../fields/nested-handles.js";
+import { isPlainObject, own } from "../internal/equality.js";
+import type { FormState } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
 import { validateFieldset } from "../validation/fieldset.js";
-import { followNested, nodeAt } from "../validation/follow-rows.js";
+import type { RowReconciler, RowsOf } from "../validation/reconcile-rows.js";
 import type { DefinitionInstance } from "./definition.js";
 import type { ConfigOption, ExtendedDefinition, OptionError } from "./extension.js";
 import type { FieldTimingConnection, FieldTimingSource, TimedMembers } from "./field-timing.js";
@@ -23,7 +22,7 @@ export type RowsMember<F extends Fieldset, Rows extends boolean> = Rows extends 
 export interface ValidatedDefinition<Options extends ConfigOption, F extends Fieldset, Props, Result, Rows extends boolean = false>
   extends ExtendedDefinition<Options & FieldsOption<F>, FieldsetInput<F>, FieldsetOutput<F>, Props, Result> {
   /** Internal, as in `Definition`. */
-  readonly "~mount": (...props: readonly unknown[]) => DefinitionInstance & { readonly form: RowsMember<F, Rows> };
+  readonly "~mount": (...props: readonly unknown[]) => DefinitionInstance & { readonly form: RowsMember<F, Rows> & FieldsetMembers<F> };
 }
 
 /** What a validation step tells `withSchema` about the define function it made. */
@@ -84,7 +83,6 @@ export interface WholeChecks {
 
 type Values = Record<string, unknown>;
 type HeadlessMembers = Parameters<NonNullable<ValidationHooks<Values>["~validation"]["finish"]>>[0];
-type RowsOf = (this: void, key: string) => TrackedRows | undefined;
 
 /** What a mounted form connects to its checks. */
 interface FormValidation {
@@ -101,70 +99,38 @@ interface FormTiming extends Pick<FieldTimingConnection<Fieldset>, "pause"> {
 /** By the form's `get`, since a definition may make another form while it still makes one. */
 const validations = new WeakMap<object, FormValidation>();
 
-/** The error with another path, still on its `place` if it has one. */
-function placed(error: FormError, place: Place | undefined, path: readonly PropertyKey[]): FieldsetError {
-  const copy = { ...error, path };
-  if (place) places.set(copy, place);
-  return copy;
+/** What an `each` field anywhere in `node` brings to move issues with their rows. They all bring the same. */
+function reconcilerIn(node: unknown): RowReconciler | undefined {
+  if (!isPlainObject(node)) return undefined;
+  // Only `each` sets it.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  if (own(node, "~field") === true) return own(node, "~reconcile") as RowReconciler | undefined;
+  for (const child of Object.values(node)) {
+    const found = reconcilerIn(child);
+    if (found) return found;
+  }
+  return undefined;
 }
 
 /** Checks the fields on every submit and when `timing` says, and keeps the issues on their rows between checks. */
-function validation({ fields, validate, finish = (form) => form }: NonNullable<WholeChecks["~checks"]>, timing: FieldTimingSource | undefined): ValidationHooks<Values>["~validation"] {
+function validation({ fields, validate, finish = (form) => form }: NonNullable<WholeChecks["~checks"]>, timing: ReturnType<typeof timingOf> | undefined): ValidationHooks<Values>["~validation"] {
+  const reconciler = reconcilerIn(fields);
   let rowsOf: RowsOf | undefined;
   const setRows = (rows: RowsOf | undefined) => { rowsOf = rows; };
-  /** Runs each commit of a timed form. An adapter sets it through `~batch`. */
-  let batch: (<T>(fn: () => T) => T) | undefined;
-  const setBatch: FormTiming["setBatch"] = (given) => { batch = given; };
-  const placeOnRow = (error: FieldsetError): FieldsetError => {
-    const { path = [] } = error;
-    const key = String(path[0]);
-    const rows = rowsOf?.(key);
-    const found = rows && findPlace(rows, () => ({ path: [key] }), path, 1);
-    const now = found?.();
-    return found && now ? placed(error, found, [...now.path, ...path.slice(now.path.length)]) : error;
-  };
-  const follow = (state: FormState<Values>): FormState<Values> => ({
+  const placeOnRow = (error: FieldsetError, previous?: readonly FieldsetError[], used?: Set<FieldsetError>) => (rowsOf && reconciler ? reconciler.place(rowsOf, error, previous, used) : error);
+  const follow = (state: FormState<Values>): FormState<Values> => reconciler ? {
     ...state,
     setValue(key, value, options) {
-      // One transaction, so nobody sees the new rows with the old paths.
-      state.run(() => {
-        // Only the checks and this put issues on the form.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        const issues = listAt(state.get().issues, key) as readonly FieldsetError[];
-        // Where an issue without a place starts, which is on a group, a plain field or the array itself.
-        const root = () => ({ path: [key], value: own(state.get().values, key) });
-        const held = issues.map((error) => {
-          const place = places.get(error);
-          return { error, place, was: (place ?? root)() };
-        });
-        state.setValue(key, value, options);
-        const next = held.flatMap(({ error, place, was }) => {
-          const now = (place ?? root)();
-          if (!now || !was) return [];
-          const { path = [] } = error;
-          const at = was.path.length;
-          const moved = [...now.path, ...path.slice(at)];
-          // A place is a row or a field directly in one. Arrays in a group have no tracked rows, so this finds theirs.
-          const found = rowsOf ? followNested(nodeAt(fields, was.path), moved, at, was.value, now.value) : moved;
-          if (!found) return [];
-          return sameEntries(found, path) ? error : placed(error, place, found);
-        });
-        if (next.some((error, at) => error !== issues[at]) || next.length < issues.length) setIssues(state, key, next);
-      });
+      const write = () => { state.setValue(key, value, options); };
+      if (rowsOf) reconciler.follow(state, fields, key, rowsOf, write, (at, issues) => { setIssues(state, at, issues); });
+      else write();
     },
-  });
-  // Typed as flat fields, so that their input is `Values`. The checks read what each field is.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const timed = timing?.(fields as Record<string, Field<unknown>>, placeOnRow, validate);
+  } : state;
+  const timed = timing?.(fields, placeOnRow, validate);
   return {
     wrapState(state) {
-      if (!timed) {
-        validations.set(state.get, { setRows });
-        return follow(state);
-      }
-      validations.set(state.get, { setRows, timed: { pause: timed.pause, setBatch } });
-      // The checks run after the issues moved with their rows, and all of them write through this `run`.
-      return timed.wrapState(follow({ ...state, run: (fn) => (batch ? batch(() => state.run(fn)) : state.run(fn)) }));
+      validations.set(state.get, { setRows, timed });
+      return timed ? timed.wrap(state, follow) : follow(state);
     },
     check: checkWith<Values, Values>((form, context) =>
       // The values come from `fields`, and the define function's type checked them.
@@ -175,6 +141,22 @@ function validation({ fields, validate, finish = (form) => form }: NonNullable<W
     finish: (form) => finish(timed ? timed.extend(form) : form),
   };
 }
+
+/** Only timed forms wrap writes in the adapter's batch. */
+const timingOf = (source: FieldTimingSource) => (fields: Fieldset, place: NonNullable<Parameters<FieldTimingSource>[1]>, validate: typeof validateFieldset) => {
+  let batch: (<T>(fn: () => T) => T) | undefined;
+  // Typed as flat fields so that their input is Values. The checks read the declarations.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const timed = source(fields as Record<string, Field<unknown>>, place, validate);
+  const setBatch: FormTiming["setBatch"] = (given) => { batch = given; };
+  return {
+    ...timed,
+    setBatch,
+    wrap(state: FormState<Values>, follow: (state: FormState<Values>) => FormState<Values>) {
+      return timed.wrapState(follow({ ...state, run: (fn) => (batch ? batch(() => state.run(fn)) : state.run(fn)) }));
+    },
+  };
+};
 
 /** Stops the checks of `instance` while it is disconnected, and for good once it is disposed. */
 function connectTiming<I extends DefinitionInstance>(instance: I, timed: FormTiming | undefined): I {
@@ -260,7 +242,7 @@ export function withValidation<D extends object>(define: D & NeedsFields<D>): Va
 export function withTimedValidation(
   timing: FieldTimingSource,
 ): <D extends object>(define: D & NeedsFields<D>) => TimedDefine<OthersOf<D>, HasRows<D>> {
-  const step = (define: RowsDefine<ConfigOption>) => validated(define, connectTiming, timing);
+  const step = (define: RowsDefine<ConfigOption>) => validated(define, connectTiming, timingOf(timing));
   // As above. `finish` gives the form the members that the type adds.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   return step as never;
@@ -273,7 +255,7 @@ export function withTimedValidation(
 function validated<Options extends ConfigOption>(
   define: RowsDefine<Options> & { readonly optionNames?: readonly string[] },
   connect: <I extends DefinitionInstance>(instance: I, timed: FormTiming | undefined) => I,
-  timing?: FieldTimingSource,
+  timing?: ReturnType<typeof timingOf>,
 ): <F extends Fieldset, Props, Result>(
   config: OutputConfig<Options, F, Props, Result> | ((props: Props) => OutputConfig<Options, F, Props, Result>),
 ) => ValidatedDefinition<Options, F, Props, Result, true> {

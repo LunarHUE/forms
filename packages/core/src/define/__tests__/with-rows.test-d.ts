@@ -1,6 +1,7 @@
 import { describe, expectTypeOf, it } from "vitest";
 import { each } from "../../fields/each.js";
 import { field, validate } from "../../fields/field.js";
+import { fieldset } from "../../fields/fieldset.js";
 import type { EachKey, KeyedRows } from "../../fields/keyed-rows.js";
 import { schemaField } from "../../fields/schema.js";
 import { mountDefinition } from "../../fixtures/mount.js";
@@ -17,7 +18,7 @@ declare const notEmpty: (rows: readonly unknown[]) => { message: string } | unde
 
 const line = { id: field(0), due: schemaField(date, ""), parts: each({ size: field(0) }) };
 const lines = field(each(line, { keyOf: ({ id }) => id }), validate(notEmpty));
-const fields = { name: field(""), tags: field<string[]>([]), group: { inner: each(line) }, lines };
+const fields = { name: field(""), tags: field<string[]>([]), group: fieldset({ inner: each(line) }), lines };
 const definition = pipe(define, withFields, withRows, withValidation)(({ name }: { name: string }) => ({
   fields,
   defaultValues: { name },

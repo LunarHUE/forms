@@ -20,18 +20,26 @@ export type AsyncFieldCheck<V> = (
   context: AsyncCheckContext,
 ) => ValidatorResult<FormError> | PromiseLike<ValidatorResult<FormError>>;
 
-/** The failures of a field in the order its checks are declared. A promise has those of one check, and never rejects. */
-export type StartedChecks = readonly (CheckFailure | Promise<readonly CheckFailure[]>)[];
+/** What the first step that failed found, or an empty list once all passed. A promise never rejects. */
+export type StartedChecks = readonly CheckFailure[] | Promise<readonly CheckFailure[]>;
 
-/** What ends each delay that a field's checks are waiting for. There is one only for the checks of an edit. */
-export type CheckWaits = Set<() => void>;
+/** The delays of one check after an edit. */
+export interface CheckWaits {
+  /** Whether a blur ended them, so that a step the check reaches later doesn't wait either. */
+  ended: boolean;
+  /** What ends each delay that is running. */
+  readonly ends: Set<() => void>;
+}
+
+/** What `debounce` puts on a check. It calls `run` once the delay is over, unless the check was aborted. */
+export type CheckDelay = (run: () => unknown, signal: PlatformAbortSignal | undefined, waits: CheckWaits) => unknown;
 
 /** A field with asynchronous checks. The functions that only check synchronously refuse it. */
 export interface AsyncField {
   readonly "~async": {
     /** What `validateAsync` added, in order. `after` counts the synchronous checks declared before it. */
-    readonly checks: readonly { readonly after: number; readonly check: AsyncFieldCheck<never> }[];
-    /** Runs all the field's checks. On the field, so that a form without such a field doesn't ship it. */
+    readonly checks: readonly { readonly after: number; readonly check: AsyncFieldCheck<never>; readonly delay?: CheckDelay }[];
+    /** Runs the field's checks in order, until one fails. On the field, so that a form without such a field doesn't ship it. */
     readonly start: (
       this: void,
       field: Field<unknown> & AsyncField,
@@ -43,37 +51,43 @@ export interface AsyncField {
   };
 }
 
-const failuresOf = (result: ValidatorResult<FormError>): readonly CheckFailure[] =>
-  // `concat` takes one error or a list of them.
-  ([] as readonly FormError[]).concat(result ?? []).map((error) => ({ source: "returned", error }));
-const thrown = (cause: unknown): CheckFailure => ({ source: "thrown", cause });
+/** The step that `validateAsync` returns, for a field whose value a check of `V` takes. */
+export interface AsyncStep<V> {
+  <F extends Field<V>>(field: F): F & AsyncField;
+  /** Only a type, which `debounce` infers `V` from. */
+  readonly "~value"?: (value: V) => void;
+}
+
+const failuresOf = (result: unknown): readonly CheckFailure[] =>
+  // `concat` takes one error or a list of them. The check's type says it is one of those.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  ([] as readonly FormError[]).concat((result as ValidatorResult<FormError>) ?? []).map((error) => ({ source: "returned", error }));
+const thrown = (cause: unknown): readonly CheckFailure[] => [{ source: "thrown", cause }];
 
 const isPromise = (result: unknown): result is PromiseLike<unknown> =>
   typeof result === "object" && result !== null && "then" in result;
 
-const start: AsyncField["~async"]["start"] = (field, value, siblings, signal) => {
-  const started: (CheckFailure | Promise<readonly CheckFailure[]>)[] = [];
-  let from = 0;
-  const checkUntil = (to?: number) => {
-    started.push(...checkField<Field<unknown>>({ ...field, checks: field.checks.slice(from, to) }, value, siblings));
-    from = to ?? from;
-  };
-  for (const { after, check } of field["~async"].checks) {
-    checkUntil(after);
+const start: AsyncField["~async"]["start"] = (field, value, siblings, signal, waits) => {
+  const { checks } = field["~async"];
+  /** Runs what is left from the asynchronous check at `index` on, with the synchronous ones since the check before it. */
+  const runFrom = (index: number): StartedChecks => {
+    const next = checks[index];
+    const between = field.checks.slice(checks[index - 1]?.after ?? 0, next?.after);
+    const refused = checkField<Field<unknown>>({ ...field, checks: between }, value, siblings);
     // The caller drops the results of an aborted run, so don't start more work for it.
-    if (signal?.aborted) return started;
+    if (!next || refused.length > 0 || signal?.aborted) return refused;
+    const goOn = (found: readonly CheckFailure[]) => (found.length > 0 || signal?.aborted ? found : runFrom(index + 1));
+    // Each check takes the field's input, which the list can't say.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const run = () => (next.check as AsyncFieldCheck<unknown>)(value, { signal });
     try {
-      // Each check takes the field's input, which the list can't say.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      const result = (check as AsyncFieldCheck<unknown>)(value, { signal });
-      if (isPromise(result)) started.push(Promise.resolve(result).then(failuresOf).catch((cause: unknown) => [thrown(cause)]));
-      else started.push(...failuresOf(result));
+      const result = next.delay && waits ? next.delay(run, signal, waits) : run();
+      return isPromise(result) ? Promise.resolve(result).then(failuresOf).catch(thrown).then(goOn) : goOn(failuresOf(result));
     } catch (cause) {
-      started.push(thrown(cause));
+      return thrown(cause);
     }
-  }
-  checkUntil();
-  return started;
+  };
+  return runFrom(0);
 };
 
 /**
@@ -84,11 +98,11 @@ const start: AsyncField["~async"]["start"] = (field, value, siblings, signal) =>
  * It works in groups and rows and on an `each` field, with `withValidation`
  * and `withTimedValidation`.
  *
- * Every check starts in declaration order without waiting for the ones before
- * it, even if one refused the value. Return early for a value that isn't worth
- * asking about. Its issues also come in that order, whichever check settles
- * first. A check that returns a plain value, such as a cached answer, keeps
- * the validation synchronous.
+ * The field's schema and checks run in declaration order, the schema first.
+ * Each one waits for those before it, and none runs after one that refused the
+ * value or threw. So put the cheap checks before this one, and it only gets
+ * values that passed them. A check that returns a plain value, such as a
+ * cached answer, keeps the validation synchronous.
  *
  * What it throws or rejects with is a failure and not an issue, as for a
  * schema. Pass `signal` on to `fetch`. When it aborts, the validation is
@@ -96,13 +110,12 @@ const start: AsyncField["~async"]["start"] = (field, value, siblings, signal) =>
  *
  * ```ts
  * const free = async (name: string, { signal }: AsyncCheckContext) => {
- *   if (name === "") return undefined;
  *   return (await isTaken(name, signal)) ? { message: "Taken" } : undefined;
  * };
  * const username = field("", validate(required), validateAsync(free));
  * ```
  */
-export function validateAsync<V>(check: AsyncFieldCheck<V>): <F extends Field<V>>(field: F) => F & AsyncField {
+export function validateAsync<V>(check: AsyncFieldCheck<V>): AsyncStep<V> {
   return (target) => {
     const { "~async": earlier }: Field<unknown> & Partial<AsyncField> = target;
     const checks = [...(earlier?.checks ?? []), { after: target.checks.length, check }];

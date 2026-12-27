@@ -3,7 +3,7 @@ import type { FeatureError } from "../features/feature.js";
 import { autosaveEngine } from "../submission/autosave-engine.js";
 import { slotOf } from "../submission/watch.js";
 import { connected } from "./plan-steps.js";
-import { prepareMount } from "./with-engine.js";
+import { prepareMount } from "./prepare-mount.js";
 import { type CheckFeature, type FeaturedDefinition, type FormFrom, type MountableDefinition, withFeature } from "./with-feature.js";
 
 export interface AutosaveOptions<Args> {

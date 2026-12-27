@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { deferred } from "../fixtures/deferred.js";
 import { each } from "../../fields/each.js";
 import { field, validate } from "../../fields/field.js";
+import { fieldset } from "../../fields/fieldset.js";
 import { createSubmissionEngine } from "../../submission/engine.js";
 import { latestWins } from "../../submission/latest-wins.js";
 import { quietSaves } from "../../submission/quiet-saves.js";
@@ -42,7 +43,7 @@ const [a, b, c]: [Member, Member, Member] = [
 ];
 const fields = {
   title: field("", validate((value) => (value ? undefined : { message: "Required" }))),
-  owner: { email: field("o"), name: field("") },
+  owner: fieldset({ email: field("o"), name: field("") }),
   members: each({ id: field(0), email: field(""), note: field("") }, { keyOf: ({ id }) => id }),
 };
 

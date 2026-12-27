@@ -1,0 +1,5 @@
+{
+  "main": "../dist/cjs/adapter.js",
+  "module": "../dist/esm/adapter.js",
+  "types": "../dist/cjs/adapter.d.ts"
+}

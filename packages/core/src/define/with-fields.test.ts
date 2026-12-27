@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { field, validate, type Field } from "../fields/field.js";
+import { fieldset } from "../fields/fieldset.js";
 import { mountDefinition } from "../fixtures/mount.js";
 import { define } from "./define.js";
 import { defineForm } from "./definition.js";
@@ -15,12 +16,12 @@ const required = (value: string) => (value ? undefined : { message: "Required" }
 const limit = (max: number) => <F extends Field<string>>(target: F) => ({ ...target, maxLength: max });
 
 const address = { street: field("", validate(required)), city: field("Oslo", limit(40)) };
-const contact = { role: field(validate(required)), address };
+const contact = { role: field(validate(required)), address: fieldset(address) };
 const defineFields = pipe(define, withFields);
 
 describe("starting values", () => {
   it("come from the fields, with the given ones on top", () => {
-    const fields = { name: field(""), address };
+    const fields = { name: field(""), address: fieldset(address) };
     expect(defineFields({ fields }).resolve().defaultValues).toStrictEqual({ name: "", address: { street: "", city: "Oslo" } });
     expect(defineFields({ fields, defaultValues: { address: { city: "Bergen" } } }).resolve().defaultValues).toStrictEqual({
       name: "",
@@ -33,7 +34,7 @@ describe("starting values", () => {
   });
 
   it("have their own objects in every instance and every use of a fieldset", () => {
-    const form = defineFields({ fields: { billing: address, shipping: address }, defaultValues: { billing: { city: "Bergen" } } });
+    const form = defineFields({ fields: { billing: fieldset(address), shipping: fieldset(address) }, defaultValues: { billing: { city: "Bergen" } } });
     const first = form.resolve().defaultValues;
     const second = form.resolve().defaultValues;
     first.billing.city = "Paris";
@@ -88,7 +89,7 @@ describe("a config without fields", () => {
 describe("composition", () => {
   it("takes other options before and after it", () => {
     for (const both of [pipe(defineForm, summary, withFields), pipe(defineForm, withFields, summary)]) {
-      const resolved = both({ fields: { address }, summary: (values) => values.address.city }).resolve();
+      const resolved = both({ fields: { address: fieldset(address) }, summary: (values) => values.address.city }).resolve();
       expect(resolved.summary?.(resolved.defaultValues)).toBe("Oslo");
       const plain = both({ defaultValues: { name: "Ada" }, summary: (values) => values.name }).resolve();
       expect(plain.summary?.(plain.defaultValues)).toBe("Ada");

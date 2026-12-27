@@ -8,7 +8,7 @@ import { withSubmission } from "../../define/with-submission.js";
 import { withTimedValidation, withValidation } from "../../define/with-validation.js";
 import { each } from "../../fields/each.js";
 import { field, validate, type Field } from "../../fields/field.js";
-import type { Fieldset } from "../../fields/fieldset.js";
+import { fieldset, type Fieldset } from "../../fields/fieldset.js";
 import type { EachRows } from "../../fields/keyed-rows.js";
 import { dependsOn, validateWith, type DependencyName } from "../dependencies.js";
 import { validateFieldset, type CheckSiblings } from "../fieldset.js";
@@ -32,12 +32,12 @@ const value = field("", validate(required), dependsOn("kind"));
 const misspelled = field("", dependsOn("knid"));
 const group = { kind, value };
 const rows = each({ ...group, inner: each(group) });
-const check = <T extends Fieldset>(fieldset: T & CheckSiblings<T>): T => fieldset;
+const check = <T extends Fieldset>(fields: T & CheckSiblings<T>): T => fields;
 
 describe("dependsOn in a definition", () => {
   it("takes names beside the field, in groups and rows too, and keeps the types", () => {
     const limited = field(rows, dependsOn("kind", "group"));
-    const definition = defineTimed({ fields: { ...group, group, rows: limited }, onSubmit: (values) => values.rows[0]?.inner[0]?.value });
+    const definition = defineTimed({ fields: { ...group, group: fieldset(group), rows: limited }, onSubmit: (values) => values.rows[0]?.inner[0]?.value });
     const { form } = definition["~mount"]();
     interface Inner { kind: string; value: string }
     interface Row extends Inner { inner: Inner[] }
@@ -76,17 +76,17 @@ describe("dependsOn in a definition", () => {
       CheckSiblings<{ kind: typeof kind; group: { value: typeof value } }>
     >();
     // @ts-expect-error "kind" is outside the group.
-    define({ fields: { kind, group: { value } } });
+    define({ fields: { kind, group: fieldset({ value }) } });
     // @ts-expect-error "kind" is outside the row.
     define({ fields: { kind, rows: each({ value }) } });
     // @ts-expect-error The row around the nested one has "kind", but the nested one doesn't.
     define({ fields: { kind, rows: each({ kind, inner: each({ value }) }) } });
     // @ts-expect-error Nor does a group in a row.
-    define({ fields: { rows: each({ kind, group: { value } }) } });
+    define({ fields: { rows: each({ kind, group: fieldset({ value }) }) } });
     // @ts-expect-error A field can't name one inside a group beside it.
-    define({ fields: { group, value } });
+    define({ fields: { group: fieldset(group), value } });
     // @ts-expect-error Nor by a path.
-    define({ fields: { group, value: field("", dependsOn("group.kind")) } });
+    define({ fields: { group: fieldset(group), value: field("", dependsOn("group.kind")) } });
   });
 
   it("still checks what validateWith reads", () => {
@@ -103,7 +103,7 @@ describe("dependsOn in a definition", () => {
   it("takes declarations whose names aren't known", () => {
     expectTypeOf(loose).toExtend<CheckSiblings<Fieldset>>();
     define({ fields: loose, defaultValues: {} });
-    define({ fields: { rows: each(loose), group: loose }, defaultValues: { group: {} } });
+    define({ fields: { rows: each(loose), group: fieldset(loose) }, defaultValues: { group: {} } });
     define({ fields: { value: widened }, defaultValues: { value: "" } });
     define({ fields: { kind, value: field("", dependsOn(anyName)) } });
     define({ fields: { kind, value: field("", dependsOn(lineName)) } });

@@ -1,7 +1,7 @@
 import type { RowErrorPlacement, SubmittedRowErrors } from "../submission/place-rows.js";
 import type { SubmitContext } from "./definition.js";
 import type { FieldsetError } from "./with-output.js";
-import type { SubmissionContext } from "./with-submission.js";
+import type { IntentContext, RejectKind, SubmissionContext } from "./with-submission.js";
 
 /** What `onSubmit` gets besides the output in a form made with `withRowErrors`. */
 export interface RowSubmissionContext<Input, Props, Intent> extends SubmitContext<Input, Props> {
@@ -15,6 +15,8 @@ export interface RowSubmissionContext<Input, Props, Intent> extends SubmitContex
   readonly reject: (this: void, errors?: SubmittedRowErrors<Input, FieldsetError>) => RowErrorPlacement<FieldsetError> | undefined;
 }
 
-export type ContextFor<Nested extends boolean, Input, Props, Intent> = Nested extends true
+export type ContextFor<Nested extends RejectKind, Input, Props, Intent> = Nested extends true
   ? RowSubmissionContext<Input, Props, Intent>
-  : SubmissionContext<Input, Props, Intent>;
+  : Nested extends false
+    ? SubmissionContext<Input, Props, Intent>
+    : IntentContext<Input, Props, Intent>;

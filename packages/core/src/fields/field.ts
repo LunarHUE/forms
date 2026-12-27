@@ -138,18 +138,13 @@ export function field<S extends StandardSchemaV1, A extends Field<unknown>, B ex
   s3: Step<B, C>,
 ): C;
 export function field(first: unknown, ...steps: Step<never, unknown>[]): unknown {
-  let current: Field<unknown>;
-  if (isField(first)) {
-    current = first;
-  } else if (typeof first === "function") {
-    current = { "~field": true, checks: [] };
-    // The overloads take a function only when it is a step.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    steps = [first as Step<never, unknown>, ...steps];
-  } else {
-    const start: DefaultField<unknown, unknown> = { "~field": true, checks: [], defaultValue: first };
-    current = start;
-  }
+  const start: Field<unknown> & { defaultValue?: unknown } = { "~field": true, checks: [] };
+  let current: Field<unknown> = start;
+  if (isField(first)) current = first;
+  // The overloads take a function only when it is a step.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  else if (typeof first === "function") steps.unshift(first as Step<never, unknown>);
+  else start.defaultValue = first;
   for (const step of steps) {
     // The overloads checked that each step takes what the one before it returned.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion

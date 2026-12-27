@@ -8,6 +8,7 @@ import { withTimedValidation } from "../define/with-validation.js";
 import type { FormError } from "../errors.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
+import { fieldset } from "../fields/fieldset.js";
 import { schemaField } from "../fields/schema.js";
 import { mountDefinition } from "../fixtures/mount.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
@@ -55,38 +56,53 @@ const refusing: StandardSchemaV1<string, string> = {
 };
 
 describe("one field", () => {
-  it("starts the checks in declaration order and orders the issues the same way", async () => {
+  it("runs the schema and the checks in order, each after the ones before it passed", async () => {
     const started: string[] = [];
-    const slow = deferred();
-    const fast = deferred();
-    const sync = (name: string) => () => {
-      started.push(name);
-      return error(name);
-    };
-    const base = field("", validate(sync("a")), validateAsync((value: string, context) => {
-      started.push("b");
-      return slow.check(value, context);
-    }), validate(sync("c")));
-    const name = field(base, validateAsync((value: string, context) => {
-      started.push("d");
-      return fast.check(value, context);
-    }), validate(sync("e")));
-    const result = validateFieldset({ name, last: field("", validate(sync("last"))) }, { name: "Ada", last: "" });
-    expect(started).toEqual(["a", "b", "c", "d", "e", "last"]);
-    fast.run(0).resolve(error("d"));
+    const first = deferred();
+    const second = deferred();
+    const sync = (name: string) => validate((_value: string) => { started.push(name); });
+    const parsing: StandardSchemaV1<string, string> = { "~standard": { version: 1, vendor: "test", validate: () => {
+      started.push("schema");
+      return { value: "out" };
+    } } };
+    const base = field("", sync("a"), validateAsync(first.check), sync("c"));
+    const name = { ...field(base, validateAsync(second.check), sync("e")), schema: parsing };
+    const result = validateFieldset({ name, last: field("", sync("last")) }, { name: "Ada", last: "" });
+    expect([started, first.values(), second.values()]).toEqual([["schema", "a", "last"], ["Ada"], []]);
+    first.run(0).resolve();
     await settle();
-    slow.run(0).resolve(error("b"));
-    expect(await result).toEqual({
-      status: "invalid",
-      issues: [...["a", "b", "c", "d", "e"].map((message) => returned(message, "name")), returned("last", "last")],
-    });
+    expect([started.slice(3), second.values()]).toEqual([["c"], ["Ada"]]);
+    second.run(0).resolve();
+    expect(await result).toMatchObject({ status: "valid" });
+    expect(started.slice(4)).toEqual(["e"]);
   });
 
-  it("puts a schema's issues after those of a slower check", async () => {
+  it.each(["issues", "a throw"])("stops a field at the first step with %s, and only that field", async (failing) => {
     const { check, run } = deferred();
-    const result = validateFieldset({ name: field(schemaField(refusing, ""), validateAsync(check)) }, { name: "" });
-    run(0).resolve(error("Taken"));
-    expect(await result).toMatchObject({ issues: [returned("Taken", "name"), { source: "schema", path: ["name"] }] });
+    const later = vi.fn<(value: string) => FormError>(() => error("Later"));
+    const steps = [validateAsync(check), validate(later), validateAsync(later)] as const;
+    const result = validateFieldset({ one: field("", ...steps), two: field("", ...steps) }, { one: "1", two: "2" });
+    if (failing === "issues") run(0).resolve(error("Taken"));
+    else run(0).reject(undefined);
+    run(1).resolve();
+    const issues = [returned("Later", "two")];
+    expect(await result).toEqual(failing === "issues"
+      ? { status: "invalid", issues: [returned("Taken", "one"), ...issues] }
+      : { status: "failed", failures: [{ path: ["one"], cause: undefined }], issues });
+    expect(later.mock.calls.map(([value]) => value)).toEqual(["2"]);
+  });
+
+  it("doesn't ask about a value that a schema or a synchronous check refused", () => {
+    const { check, values } = deferred();
+    const fields = {
+      name: field(schemaField(refusing, ""), validateAsync(check)),
+      other: field("", validate(() => error("Refused")), validateAsync(check)),
+    };
+    expect(validateFieldset(fields, { name: "", other: "" })).toMatchObject({
+      status: "invalid",
+      issues: [{ source: "schema", path: ["name"] }, returned("Refused", "other")],
+    });
+    expect(values()).toEqual([]);
   });
 
   it("stays synchronous while every check returns a plain value", () => {
@@ -96,25 +112,11 @@ describe("one field", () => {
     expect(validateFieldset(fields, { name: "taken" })).toEqual({ status: "invalid", issues: [returned("Taken", "name")] });
   });
 
-  it("takes a list, null and a promise that isn't native", async () => {
+  it("takes null, an empty list and a promise that isn't native, with all its issues", async () => {
     // oxlint-disable-next-line unicorn/no-thenable
     const foreign: PromiseLike<FormError[]> = { then: (...args) => Promise.resolve([error("a"), error("b")]).then(...args) };
-    const fields = { name: field("", validateAsync(() => foreign), validateAsync(async () => null), validateAsync(async () => [])) };
+    const fields = { name: field("", validateAsync(async () => null), validateAsync(async () => []), validateAsync(() => foreign)) };
     expect(await validateFieldset(fields, { name: "" })).toEqual({ status: "invalid", issues: [returned("a", "name"), returned("b", "name")] });
-  });
-
-  it("reports a throw and a rejection as failures, in order and next to the issues", async () => {
-    const { check, run } = deferred();
-    const fields = {
-      name: field("", validateAsync(check), validateAsync(() => { throw new Error("sync"); }), validate(() => error("Refused"))),
-    };
-    const result = validateFieldset(fields, { name: "" });
-    run(0).reject(undefined);
-    expect(await result).toEqual({
-      status: "failed",
-      failures: [{ path: ["name"], cause: undefined }, { path: ["name"], cause: new Error("sync") }],
-      issues: [returned("Refused", "name")],
-    });
   });
 
   it("leaves the field it was added to as it was", () => {
@@ -143,6 +145,17 @@ describe("cancellation", () => {
     expect(await result).toEqual({ status: "cancelled" });
   });
 
+  it("starts no later step once it aborts while one runs", async () => {
+    const { check, run } = deferred();
+    const later = vi.fn<() => undefined>();
+    const controller = new AbortController();
+    const result = validateFieldset({ name: field("", validateAsync(check), validate(later), validateAsync(later)) }, { name: "" }, { signal: controller.signal });
+    controller.abort();
+    run(0).resolve();
+    expect(await result).toEqual({ status: "cancelled" });
+    expect(later).not.toHaveBeenCalled();
+  });
+
   it("starts no later check once a check aborted", async () => {
     const { check, values } = deferred();
     const controller = new AbortController();
@@ -168,7 +181,7 @@ function mount() {
   const mounted = mountDefinition(pipe(define, withFields, withRows, withTimedValidation(fieldTiming({ onFailure })))({
     fields: {
       name: field("", validateAsync(top.check)),
-      address: { on: field(false), zip: field("", submitWhen(["on"], enabled), validateWhen(["on"], enabled), validateAsync(nested.check)) },
+      address: fieldset({ on: field(false), zip: field("", submitWhen(["on"], enabled), validateWhen(["on"], enabled), validateAsync(nested.check)) }),
       members: field(each(member, { keyOf: ({ id }) => id }), validateAsync(list)),
     },
     defaultValues: { members: [{ id: "1", email: "a" }, { id: "2", email: "b" }] },

@@ -2,6 +2,7 @@ import { describe, expectTypeOf, it } from "vitest";
 import type { FormError } from "../../errors.js";
 import { each } from "../../fields/each.js";
 import { field, validate, type Field } from "../../fields/field.js";
+import { fieldset } from "../../fields/fieldset.js";
 import { schemaField } from "../../fields/schema.js";
 import { mountDefinition } from "../../fixtures/mount.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
@@ -31,7 +32,7 @@ declare const date: StandardSchemaV1<string, Date>;
 declare const save: (values: Output) => Promise<{ id: number }>;
 declare const required: (value: string) => { message: string } | undefined;
 
-const event = { due: schemaField(date) };
+const event = fieldset({ due: schemaField(date) });
 const define = pipe(publicDefine, withFields, withValidation);
 const booking = define(({ due }: { due: string }) => ({
   fields: { name: field("", validate(required)), event },
@@ -146,7 +147,7 @@ describe("rows and sibling checks", () => {
 
   it("takes checks that find what they read beside their field", () => {
     const form = define((props: { max: number }) => ({
-      fields: { ...range, max: field(props.max), group: range, rows: limited },
+      fields: { ...range, max: field(props.max), group: fieldset(range), rows: limited },
       onSubmit: (values) => values.rows.map((row) => row.end),
     }));
     expectTypeOf(mountDefinition(form, { max: 1 }).form.submit()).toEqualTypeOf<Promise<Settlement<undefined, number[]>>>();
@@ -163,7 +164,7 @@ describe("rows and sibling checks", () => {
     // @ts-expect-error The check reads the edited string, not the schema's output.
     define({ fields: { start: schemaField(numeric, ""), end } });
     // @ts-expect-error "start" is outside the group.
-    define({ fields: { start: field(0), group: { end } } });
+    define({ fields: { start: field(0), group: fieldset({ end }) } });
     // @ts-expect-error "start" is outside the row.
     define({ fields: { start: field(0), rows: each({ end }) } });
     // @ts-expect-error A nested row lacks "start".

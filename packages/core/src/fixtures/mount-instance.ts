@@ -1,6 +1,6 @@
-import type { OnCleanup } from "../features/plan.js";
+import type { Cleanups } from "../define/cleanups.js";
 import type { Settlement, SubmissionEngine, SubmissionHooks } from "../submission/engine.js";
-import type { ResolveArgs, ResolvedDefinition } from "./definition.js";
+import type { ResolveArgs, ResolvedDefinition } from "../define/definition.js";
 
 /** Starts and cancels one instance's submissions. */
 export interface Submission<Intent, Result> {
@@ -32,42 +32,6 @@ export interface MountHooks<Input, Output, Result, Intent, Errors, Placed>
 interface MountDefinition<Input, Output, Props, Result, Resolved> {
   // Infer the raw handler return here. The definition metadata already unwraps promises.
   readonly resolve: (...args: ResolveArgs<Props>) => Resolved & ResolvedDefinition<Input, Output, Props, Result>;
-}
-
-/** What one instance's features and form have to release. `createCleanups` makes it. */
-export interface Cleanups {
-  /** Throws once `dispose` was called. */
-  readonly add: OnCleanup;
-  /** Calls `cancel` and then every cleanup, last registered first. A throw doesn't stop the rest. Once all have run, the first error is thrown. */
-  readonly dispose: (this: void, cancel: () => void) => void;
-}
-
-/** Makes the `cleanups` of one instance. It is apart so that a form that can't have features doesn't ship it. */
-export function createCleanups(): Cleanups {
-  let disposed = false;
-  // Made by the first registration, so features without cleanups cost no array.
-  let cleanups: (() => void)[] | undefined;
-  return {
-    add(cleanup) {
-      if (disposed) throw new Error("A feature can't register a cleanup after its form is disposed.");
-      (cleanups ??= []).push(cleanup);
-    },
-    dispose(cancel) {
-      disposed = true;
-      const errors: unknown[] = [];
-      const attempt = (fn: () => void) => {
-        try {
-          fn();
-        } catch (caught) {
-          errors.push(caught);
-        }
-      };
-      // Before the cleanups, so features still work when the cancellation is published.
-      attempt(cancel);
-      for (let cleanup = cleanups?.pop(); cleanup; cleanup = cleanups?.pop()) attempt(cleanup);
-      if (errors.length > 0) throw errors[0];
-    },
-  };
 }
 
 /** What `mountInstance` takes. */

@@ -62,7 +62,7 @@ describe("fieldTiming", () => {
 
   it("goes with rows", () => {
     const { form, dispose } = mountDefinition(timedRows, { name: "" });
-    expectTypeOf(form.rows("lines")).toEqualTypeOf<KeyedRows<{ id: number; due: string }>>();
+    expectTypeOf(form.rows("lines")).toExtend<KeyedRows<{ id: number; due: string }>>();
     expectTypeOf(form.validate(["name"])).toEqualTypeOf<Validated<{ name: string }>>();
     expectTypeOf(form.field("name").handleBlur).toEqualTypeOf<() => void>();
     expectTypeOf(dispose).toEqualTypeOf<() => void>();

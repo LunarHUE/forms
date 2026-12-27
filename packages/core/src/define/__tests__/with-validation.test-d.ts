@@ -49,7 +49,7 @@ describe("withValidation", () => {
     const useRow = (row: Row) => {
       const { rows } = team["~mount"]({ title: "Lab" }).form;
       expectTypeOf(rows("members").field(row, "name")).toEqualTypeOf<RowFieldHandle<string>>();
-      expectTypeOf(rows("members").rows(row, "tags")).toEqualTypeOf<KeyedRows<{ id: string; weight: number }>>();
+      expectTypeOf(rows("members").rows(row, "tags")).toExtend<KeyedRows<{ id: string; weight: number }>>();
       // @ts-expect-error title has no rows
       rows("title");
     };
@@ -77,7 +77,7 @@ describe("withValidation", () => {
     const useRow = (row: Row) => {
       const rows = plan["~mount"]({ due: "" }).form.rows("lines");
       expectTypeOf(rows.field(row, "due")).toEqualTypeOf<RowFieldHandle<string>>();
-      expectTypeOf(rows.rows(row, "parts")).toEqualTypeOf<KeyedRows<{ due: string }>>();
+      expectTypeOf(rows.rows(row, "parts")).toExtend<KeyedRows<{ due: string }>>();
     };
     expectTypeOf(useRow).toBeFunction();
     // @ts-expect-error onSubmit gets a date

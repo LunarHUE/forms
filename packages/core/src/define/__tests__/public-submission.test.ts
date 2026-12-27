@@ -3,6 +3,7 @@ import { deferred } from "../fixtures/deferred.js";
 import type { RowErrorPlacement } from "../../submission/place-rows.js";
 import { each } from "../../fields/each.js";
 import { field, validate } from "../../fields/field.js";
+import { fieldset } from "../../fields/fieldset.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
 import { webSubmit } from "../../submission/web.js";
 import { define } from "../define.js";
@@ -117,11 +118,11 @@ describe("withSubmission on define", () => {
     connect();
     form.field("nights").setValue("3");
     form.history.undo();
-    const { formProps, submitProps } = webSubmit(form, { fallback: submitDefaults });
+    const { handleSubmit, submitProps } = webSubmit(form, { fallback: submitDefaults });
     const button = {};
     submitProps({ action: "publish", notify: true }).ref(button);
     const target = {};
-    formProps.onSubmit({ target, currentTarget: target, submitter: button, preventDefault() {} });
+    handleSubmit({ target, currentTarget: target, submitter: button, preventDefault() {} });
     await new Promise<void>((done) => { form.status.subscribe(({ status }) => { if (status === "succeeded") done(); }); });
     expect(form.status.get()).toEqual({ status: "succeeded", intent: { action: "publish", notify: true }, result: 3 });
   });
@@ -175,7 +176,7 @@ describe("withRowErrors on define", () => {
 
 it("keeps group errors through sibling edits and skips stale or missing rows", async () => {
   const team = pipe(define, withFields, withValidation, withReject, withRowErrors)({
-    fields: { members, owner: { name: field(""), email: field("") } },
+    fields: { members, owner: fieldset({ name: field(""), email: field("") }) },
     defaultValues: { members: [...start.members, { id: "b", name: "Grace" }] },
     onSubmit: (_, { reject }) => {
       form.field("members").setValue([{ id: "a", name: "Edited" }]);
@@ -193,7 +194,7 @@ it("keeps group errors through sibling edits and skips stale or missing rows", a
 });
 
 it("keeps the rest of a nested path when a keyed group moves", async () => {
-  const fields = { people: each({ id: field(""), address: { city: field(""), zip: field("") } }, { keyOf: (row) => row.id }) };
+  const fields = { people: each({ id: field(""), address: fieldset({ city: field(""), zip: field("") }) }, { keyOf: (row) => row.id }) };
   const a = { id: "a", address: { city: "London", zip: "" } };
   const b = { ...a, id: "b" };
   const { form } = pipe(define, withFields, withRows, withReject, withRowErrors)({

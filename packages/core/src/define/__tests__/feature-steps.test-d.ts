@@ -51,7 +51,7 @@ describe("feature steps", () => {
     }));
     const featured = withFeatures(team, withHistory(), withPersist(({ title }: { title: string }) => title));
     const { form } = featured["~mount"]();
-    expectTypeOf(form.rows("members")).toEqualTypeOf<KeyedRows<{ name: string }>>();
+    expectTypeOf(form.rows("members")).toExtend<KeyedRows<{ name: string }>>();
     expectTypeOf(form.field("members").pending.get()).toEqualTypeOf<boolean>();
     expectTypeOf(form.history).toEqualTypeOf<History>();
     expectTypeOf<PropsOf<typeof featured>>().toEqualTypeOf<{ title: string }>();

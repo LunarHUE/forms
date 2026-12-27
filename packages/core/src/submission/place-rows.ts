@@ -1,10 +1,11 @@
 import type { FormError, Many } from "../errors.js";
-import type { EachField } from "../fields/each.js";
-import type { Field } from "../fields/field.js";
+import { errorList } from "../internal/write.js";
 import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
-import { hasOwn, own } from "../internal/equality.js";
+import { valueAt } from "../fields/scoped-handle.js";
+import { hasOwn } from "../internal/equality.js";
+import { follow, keepFollowed } from "../validation/follow-rows.js";
 import { createRowFinder } from "../internal/find-row.js";
-import { listAt, type FormKey, type FormState } from "../internal/form-state.js";
+import type { FormKey, FormState } from "../internal/form-state.js";
 import type { DeepReadonly } from "../value.js";
 import { placeErrors, type SubmittedErrors } from "./place.js";
 
@@ -41,47 +42,6 @@ export interface RowErrorPlacement<E = PathError> {
   /** `path` is where the field is now, so its row index can differ from the one in `name`. */
   readonly applied: readonly { readonly name: string; readonly path: RowErrorPath }[];
   readonly unapplied: readonly UnappliedRowErrors<E>[];
-}
-
-type Target = { readonly path: RowErrorPath; readonly changed: boolean } | "removed" | "ambiguous" | "unknown";
-
-const isField = (node: Field<unknown> | Fieldset): node is Field<unknown> => own(node, "~field") === true;
-const isEachField = (field: Field<unknown>): field is EachField => own(field, "~each") === true;
-
-const isList = <E>(errors: Many<E>): errors is readonly E[] => Array.isArray(errors);
-const listOf = <E>(errors: Many<E>): readonly E[] => (isList(errors) ? errors : [errors]);
-
-/** The value at `key`, or undefined when an edit left no object to read it from. */
-const read = (value: unknown, key: string): unknown => (typeof value === "object" && value !== null ? own(value, key) : undefined);
-
-/** Finds the field that was at `from` in `input` in the current `values`. Lookups between the same two can share `findRow`. */
-function locate(fields: Fieldset, input: unknown, values: unknown, from: readonly string[], findRow: ReturnType<typeof createRowFinder>): Target {
-  const path: (string | number)[] = [];
-  let node: Field<unknown> | Fieldset = fields;
-  let submitted = input;
-  let current = values;
-  for (const segment of from) {
-    if (!isField(node)) {
-      const child: Field<unknown> | Fieldset | undefined = hasOwn(node, segment) ? node[segment] : undefined;
-      if (!child) return "unknown";
-      node = child;
-      path.push(segment);
-      submitted = read(submitted, segment);
-      current = read(current, segment);
-    } else {
-      // `length` is an own key too, so look for digits.
-      if (!isEachField(node) || !Array.isArray(submitted) || !/^\d+$/.test(segment) || !hasOwn(submitted, segment)) return "unknown";
-      const at = findRow(submitted, Array.isArray(current) ? current : [], Number(segment), node.keyOf);
-      if (at === undefined) return "ambiguous";
-      // Without `keyOf` an edited row looks the same as a removed one.
-      if (at < 0) return node.keyOf ? "removed" : "ambiguous";
-      node = node.row;
-      path.push(at);
-      submitted = read(submitted, segment);
-      current = read(current, String(at));
-    }
-  }
-  return { path, changed: !Object.is(submitted, current) };
 }
 
 /**
@@ -147,18 +107,19 @@ export function placeRowErrors<E extends PathError>(
     const findRow = createRowFinder();
     for (const [name, entry] of entries) {
       if (entry === undefined || !isNested(name)) continue;
-      const list = listOf(entry);
+      const list = errorList(entry);
       if (list.length === 0) continue;
-      const target = locate(fields, input, values, name.split("."), findRow);
-      if (typeof target === "string") unapplied.push({ name, reason: target, errors: list });
-      else if (target.changed) unapplied.push({ name, reason: "changed", path: target.path, errors: list });
+      const from = name.split(".");
+      // Finds the field that was at `from` in `input` in the current values. Lookups between the same two share `findRow`.
+      const path = follow(fields, from, input, values, findRow);
+      if (typeof path === "string") unapplied.push({ name, reason: path, errors: list });
+      else if (!Object.is(from.reduce(valueAt, input), path.reduce(valueAt, values))) unapplied.push({ name, reason: "changed", path, errors: list });
       else {
-        const { path } = target;
         const key = String(path[0]);
         // Errors for the whole field, such as "Too many members", stay in front.
         let placed = lists.get(key);
         // Later errors are pushed onto this list, so it has to be a copy of the caller's.
-        if (!placed) lists.set(key, (placed = top.applied.includes(key) ? [...listOf(errors[key] ?? [])] : []));
+        if (!placed) lists.set(key, (placed = top.applied.includes(key) ? [...errorList(errors[key] ?? [])] : []));
         for (const error of list) {
           const copy = { ...error, path };
           placed.push(copy);
@@ -183,43 +144,21 @@ export function placeRowErrors<E extends PathError>(
  * does for all user errors. The other user errors stay as they were without
  * this. If the state tracks rows, wrap what that returns.
  */
-export function keepRowErrors<V>(state: FormState<V>, fields: Fieldset, nested: WeakSet<object>): FormState<V>;
+export function keepRowErrors<V>(state: FormState<V>, fields: Fieldset, nested: WeakSet<object>, tracked?: (key: string) => unknown): FormState<V>;
 // In here the keys are plain strings, as in `placeRowErrors`.
-export function keepRowErrors(state: FormState<Record<string, unknown>, PathError>, fields: Fieldset, nested: WeakSet<object>): typeof state {
-  const userErrors = (key: string): readonly PathError[] => {
-    const { errors, issues } = state.get();
-    // The record holds only lists of this state's errors.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    return listAt(errors, key).slice(listAt(issues, key).length) as readonly PathError[];
-  };
+export function keepRowErrors(
+  state: FormState<Record<string, unknown>, PathError>,
+  fields: Fieldset,
+  nested: WeakSet<object>,
+  /** True for a field whose tracked rows keep its errors themselves. */
+  tracked?: (key: string) => unknown,
+): typeof state {
   return {
     ...state,
     setValue(key, value, options) {
-      const { values: before } = state.get();
-      const errors = userErrors(key);
-      if (Object.is(own(before, key), value) || !errors.some((error) => nested.has(error))) {
-        state.setValue(key, value, options);
-        return;
-      }
-      const edited = options?.edited !== false;
-      state.run(() => {
-        // Clear nested errors before a non-edit write. A row edit needs its own write to happen first.
-        if (!edited) state.setErrors(key, errors.filter((error) => !nested.has(error)));
-        state.setValue(key, value, options);
-        const { values } = state.get();
-        const findRow = createRowFinder();
-        const kept = errors.flatMap((error): readonly PathError[] => {
-          const { path = [] } = error;
-          if (!nested.has(error)) return [];
-          const target = locate(fields, before, values, path.map(String), findRow);
-          if (typeof target === "string" || (edited && target.changed)) return [];
-          if (target.path.every((segment, index) => segment === path[index])) return [error];
-          const moved = { ...error, path: target.path };
-          nested.add(moved);
-          return [moved];
-        });
-        state.setErrors(key, [...userErrors(key), ...kept]);
-      });
+      const write = () => { state.setValue(key, value, options); };
+      if (tracked?.(key)) write();
+      else keepFollowed(state, fields, key, nested, createRowFinder(), undefined, options?.edited !== false, write, (errors) => { state.setErrors(key, errors); });
     },
   };
 }

@@ -48,13 +48,14 @@ describe("checkField", () => {
     expect(failure?.source === "returned" && failure.error).toBe(error);
   });
 
-  it("keeps thrown values apart, in order, and runs the later checks", () => {
-    const cause = new Error("broken");
-    const target = field("", validate(fails("first")), validate(throws(cause)), validate(throws(undefined)), validate(fails("last")));
-    const failures = checkField(target, "");
-    expect(failures).toEqual([returned("first"), { source: "thrown", cause }, { source: "thrown", cause: undefined }, returned("last")]);
-    expect(failures[1]).toHaveProperty("cause", cause);
-  });
+  it.each([["an error", fails("first"), returned("first")], ["a throw", throws(undefined), { source: "thrown", cause: undefined }]])(
+    "stops at %s and doesn't run the later checks",
+    (_, check, failure) => {
+      const later = vi.fn<() => { message: string }>(() => ({ message: "last" }));
+      expect(checkField(field("", validate(() => null), validate(check), validate(later)), "")).toEqual([failure]);
+      expect(later).not.toHaveBeenCalled();
+    },
+  );
 
   it("doesn't share results between runs or with the check", () => {
     const errors = [{ message: "a" }];
@@ -131,12 +132,8 @@ describe("checkFields", () => {
   });
 });
 
-it("finds every error in check order, whichever way each check reports it", () => {
-  const checks = [fails("one"), throws(new Error("broken")), () => null, () => [], () => [{ message: "two" }, { message: "three" }], throws("text")];
+it("keeps every error of the first check that fails", () => {
+  const checks = [() => null, () => [], () => [{ message: "two" }, { message: "three" }], throws("text")];
   const target = checks.reduce((built, check) => field(built, validate(check)), field(""));
-  const messages = checkField(target, "").map((failure) => {
-    if (failure.source === "returned") return failure.error.message;
-    return failure.cause instanceof Error ? failure.cause.message : String(failure.cause);
-  });
-  expect(messages).toEqual(["one", "broken", "two", "three", "text"]);
+  expect(checkField(target, "")).toEqual([returned("two"), returned("three")]);
 });

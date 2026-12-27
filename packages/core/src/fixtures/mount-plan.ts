@@ -1,5 +1,6 @@
 import type { ResolveArgs, ResolvedDefinition } from "../define/definition.js";
-import { createCleanups, mountInstance, type InstanceOptions, type Mounted, type Submission } from "../define/mount.js";
+import { createCleanups } from "../define/cleanups.js";
+import { mountInstance, type InstanceOptions, type Mounted, type Submission } from "./mount-instance.js";
 import { installPlan, type FeaturePlan, type OnCleanup } from "../features/plan.js";
 
 export interface MountOptions<

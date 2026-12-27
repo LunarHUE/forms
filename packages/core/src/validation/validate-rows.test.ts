@@ -43,7 +43,7 @@ const failure = (path: string, index: number) =>
   [[["members"], `Error: A row check returned the path "${path}", but there is no row ${index}.`]];
 
 describe("validateRows in validateFieldset", () => {
-  it("puts its issues between the array's other checks and the rows' own, with the path of the row", () => {
+  it("puts its issues before the rows' own, with the path of the row, and stops the array's later checks", () => {
     const small = validate((rows: unknown[]) => (rows.length > 2 ? { message: "Full" } : undefined));
     const values = { members: [person(1, "a"), person(2, "b@"), person(3, "a")] };
     expect(validateFieldset({ members: field(members, small) }, values)).toEqual({
@@ -51,7 +51,6 @@ describe("validateRows in validateFieldset", () => {
       issues: [
         { source: "returned", path: ["members", 0, "email"], error: { message: "Taken", path: [0, "email"] }, from: ["members"] },
         { source: "returned", path: ["members", 2, "email"], error: { message: "Taken", path: [2, "email"] }, from: ["members"] },
-        { source: "returned", path: ["members"], error: { message: "Full" } },
         { source: "returned", path: ["members", 0, "email"], error: { message: "Not mail" } },
         { source: "returned", path: ["members", 2, "email"], error: { message: "Not mail" } },
       ],
@@ -92,15 +91,17 @@ describe("validateRows in validateFieldset", () => {
     });
   });
 
-  it("runs beside asynchronous checks and not while validateWhen is false", async () => {
+  it("runs before a later asynchronous check and not while validateWhen is false", async () => {
     const values = { on: true, members: [person(1, "a@"), person(2, "a@")] };
+    const unique = { on: true, members: [person(1, "a@"), person(2, "b@")] };
     const slow = validateAsync((_rows: Member[]) => Promise.resolve({ message: "Slow" }));
     const when = validateWhen(["on"], (_rows: Member[], { on }: { on: boolean }) => on);
     const fields = { on: field(true), members: field(members, slow, when) };
     expect(await validateFieldset(fields, values)).toMatchObject({
       status: "invalid",
-      issues: [{ path: ["members", 0, "email"] }, { path: ["members", 1, "email"] }, { path: ["members"], error: { message: "Slow" } }],
+      issues: [{ path: ["members", 0, "email"] }, { path: ["members", 1, "email"] }],
     });
+    expect(await validateFieldset(fields, unique)).toMatchObject({ status: "invalid", issues: [{ path: ["members"], error: { message: "Slow" } }] });
     expect(await validateFieldset(fields, { ...values, on: false })).toMatchObject({ status: "valid" });
   });
 });

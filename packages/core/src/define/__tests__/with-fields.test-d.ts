@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from "vitest";
 import { field, validate, type DefaultField, type Field } from "../../fields/field.js";
-import type { Fieldset } from "../../fields/fieldset.js";
+import { fieldset, type Fieldset } from "../../fields/fieldset.js";
 import { mountDefinition } from "../../fixtures/mount.js";
 import { define as publicDefine } from "../define.js";
 import { defineForm, type InputOf, type OutputOf, type PropsOf, type ResultOf, type SubmitContext } from "../definition.js";
@@ -39,7 +39,7 @@ const limit = (max: number) => <F extends Field<string>>(target: F) => ({ ...tar
 const summary = configOption<Summary>("summary");
 const audit = configOption<Audit>("audit");
 
-const address = { street: field("", validate(required)), city: field("Oslo", limit(40)) };
+const address = fieldset({ street: field("", validate(required)), city: field("Oslo", limit(40)) });
 const complete = { name: field(""), role: field(role), address };
 const incomplete = { name: field(""), role: field(validate((_value: Role) => undefined)), address };
 const define = pipe(defineForm, withFields);
@@ -134,7 +134,7 @@ describe("defaults", () => {
     // @ts-expect-error The role is still missing.
     define({ fields: incomplete, defaultValues: { name: "Ada" } });
     // @ts-expect-error The nested role is missing.
-    define({ fields: { contact: incomplete }, defaultValues: { contact: {} } });
+    define({ fields: { contact: fieldset(incomplete) }, defaultValues: { contact: {} } });
     // @ts-expect-error The role has no default in a callback's config.
     define(() => ({ fields: incomplete }));
     // @ts-expect-error Nothing says that a loosely typed fieldset is complete.

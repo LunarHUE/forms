@@ -54,21 +54,25 @@ export interface ValidateFieldsetOptions {
   readonly signalFor?: undefined;
   readonly waits?: undefined;
   readonly batch?: undefined;
+  readonly skip?: undefined;
 }
 
 export interface ValidateScopeOptions<Keys extends readonly string[]> extends Pick<ValidateFieldsetOptions, "signal"> {
   /** The top-level fields and groups to validate, in any order. None for an empty list. */
   readonly keys: Keys;
   /**
-   * Gives the checks from `validateAsync` in one top-level field, its rows
-   * included, a signal of their own instead of `signal`. Called only for a
-   * field that has such a check. Aborting it stops nothing else.
+   * Gives the checks in one top-level field, its rows included, a signal of
+   * their own instead of `signal`. Called for a field that has a check from
+   * `validateAsync`, or checks that wait for its schema. Aborting it stops
+   * nothing else.
    */
   readonly signalFor?: ((key: string) => PlatformAbortSignal) | undefined;
-  /** Lets fields with `debounceAsync` wait, which add here what ends their wait. Without it they check at once. */
+  /** Lets the checks from `debounce` wait, which add here what ends their wait. Without it they run at once. */
   readonly waits?: CheckWaits | undefined;
   /** Not read here, since each field has its own checks and schema. */
   readonly batch?: CheckBatch | undefined;
+  /** Tells whether something else already refused the field at `path`, so that its schema and checks don't run. */
+  readonly skip?: ((path: FieldsetPath) => boolean) | undefined;
 }
 
 /** `K`, or never when it is a union, which doesn't say which of its names is there. */
@@ -146,8 +150,10 @@ const holds = (conditions: readonly FieldCondition[] = [], value: unknown, sibli
 
 /**
  * Validates `values` against every field of a nested fieldset and makes the
- * output to submit. A field's checks and then its schema get the value as it
- * was edited. The schema runs once, even when a check refused the value.
+ * output to submit. A field's schema and then its checks get the value as it
+ * was edited, in the order they are declared. They stop at the first one that
+ * refuses the value or throws, so a field has the issues of one step, all of
+ * them. This never stops another field.
  *
  * A check from `validateWith` reads the fields beside its own: the ones in the
  * same nested group, or in the same row. It gets that group or row itself, as
@@ -155,7 +161,7 @@ const holds = (conditions: readonly FieldCondition[] = [], value: unknown, sibli
  *
  * An `each` field's own checks run once on the whole array and come before its
  * rows. Every row is then validated like a nested fieldset, with its index in
- * the path.
+ * the path, whatever the array's checks said.
  *
  * A field whose `submitWhen` is false has no key in the output but is still
  * validated. A false `validateWhen` skips the field's checks and those in its
@@ -163,7 +169,7 @@ const holds = (conditions: readonly FieldCondition[] = [], value: unknown, sibli
  * A condition that throws is a failure, and nothing else of its field runs.
  *
  * Fields start in the order they are declared, without waiting for the
- * asynchronous checks and schemas before them. Issues and failures come in
+ * asynchronous checks and schemas of the ones before them. Issues and failures come in
  * that order too, whichever settles first. The result is a promise only when a
  * check from `validateAsync` or a schema returned one, so look before awaiting it.
  *
@@ -202,7 +208,7 @@ export function validateFieldset<T extends Fieldset, const Keys extends readonly
 export function validateFieldset<T extends Fieldset>(
   fieldset: T,
   values: FieldsetInput<T>,
-  { signal, keys, signalFor, waits }: ValidateFieldsetOptions | ValidateScopeOptions<readonly string[]> = {},
+  { signal, keys, signalFor, waits, skip }: ValidateFieldsetOptions | ValidateScopeOptions<readonly string[]> = {},
 ): FieldsetResult<FieldsetOutput<T>> | Promise<FieldsetResult<FieldsetOutput<T>>> {
   const entries: Entry[] = [];
   const pending: Promise<void>[] = [];
@@ -214,44 +220,55 @@ export function validateFieldset<T extends Fieldset>(
     return entry;
   };
 
+  /** Runs the schema of one field and then its checks, up to the first of them that fails. */
   const start = (field: Field<unknown>, value: unknown, siblings: object, path: FieldsetPath, checks: boolean): Entry => {
-    const all: StartedChecks = !checks
-      ? []
-      : isAsyncField(field)
-        ? field["~async"].start(field, value, siblings, signalFor?.(String(path[0])) ?? signal, waits)
-        : checkField(field, value, siblings);
-    for (const started of all) {
-      // An entry of its own keeps its place, whenever it settles.
-      const { issues, failures } = add(undefined);
-      const record = (failure: CheckFailure) => {
-        if (failure.source === "thrown") failures.push({ path, cause: failure.cause });
-        else if (failure.inside) issues.push({ source: "returned", path: [...path, ...failure.inside], error: failure.error, from: path });
-        else issues.push({ source: "returned", path, error: failure.error });
-      };
-      if ("then" in started) pending.push(started.then((found) => { found.forEach(record); }));
-      else record(started);
-    }
     const entry = add(value);
-    // A check may have aborted.
-    if (!isSchemaField(field) || aborted()) return entry;
+    if (skip?.(path)) return entry;
+    const signalOf = () => signalFor?.(String(path[0])) ?? signal;
+    // Before the schema, whose promise the caller may have to give up on before the checks start.
+    let ownSignal = checks && isAsyncField(field) ? signalOf() : signal;
 
-    const accept = (result: StandardSchemaV1.Result<unknown>) => {
+    const record = (found: readonly CheckFailure[]) => {
+      for (const failure of found) {
+        if (failure.source === "thrown") entry.failures.push({ path, cause: failure.cause });
+        else if (failure.inside) entry.issues.push({ source: "returned", path: [...path, ...failure.inside], error: failure.error, from: path });
+        else entry.issues.push({ source: "returned", path, error: failure.error });
+      }
+    };
+    const check = (): Promise<void> | undefined => {
+      // The schema may have aborted, or something else while it ran.
+      if (!checks || ownSignal?.aborted) return undefined;
+      const found: StartedChecks = isAsyncField(field)
+        ? field["~async"].start(field, value, siblings, ownSignal, waits)
+        : checkField(field, value, siblings);
+      if ("then" in found) return found.then(record);
+      record(found);
+      return undefined;
+    };
+    const accept = (result: StandardSchemaV1.Result<unknown>): Promise<void> | undefined => {
       if (!result.issues) {
         entry.output = result.value;
-        return;
+        return check();
       }
       // The schema refused the value even if its list is empty.
       entry.refused = true;
       for (const issue of result.issues) {
         entry.issues.push({ source: "schema", path: [...path, ...issuePath(issue)], issue });
       }
+      return undefined;
     };
     const fail = (cause: unknown) => { entry.failures.push({ path, cause }); };
     try {
-      const result = parseField(field, value);
-      // `instanceof` would miss another realm's promise and pass it on as an output of undefined.
-      if ("then" in result) pending.push(Promise.resolve(result).then(accept).catch(fail));
-      else accept(result);
+      let started: Promise<void> | undefined;
+      if (isSchemaField(field)) {
+        const result = parseField(field, value);
+        // `instanceof` would miss another realm's promise and pass it on as an output of undefined.
+        if ("then" in result) {
+          if (checks && field.checks.length > 0) ownSignal = signalOf();
+          started = Promise.resolve(result).then(accept).catch(fail);
+        } else started = accept(result);
+      } else started = check();
+      if (started) pending.push(started);
     } catch (cause) {
       fail(cause);
     }

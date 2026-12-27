@@ -1,12 +1,12 @@
 import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
-import { findPlace, places, type TrackedRows } from "../fields/keyed-rows.js";
 import type { FormState } from "../internal/form-state.js";
-import { keepRowErrors, placeRowErrors, type PathError, type SubmittedRowErrors } from "../submission/place-rows.js";
+import { keepRowErrors, placeRowErrors, type SubmittedRowErrors } from "../submission/place-rows.js";
+import { followed } from "../validation/follow-rows.js";
 import type { DefinitionInstance } from "./definition.js";
-import { prepareMount } from "./with-engine.js";
+import { prepareMount } from "./prepare-mount.js";
 
 type Input = FieldsetInput<Fieldset>;
-type Rows = (key: string) => TrackedRows | undefined;
+type Rows = (key: string) => unknown;
 type Mount = (...props: readonly unknown[]) => DefinitionInstance;
 
 /**
@@ -29,22 +29,13 @@ export function withRowErrors(define: unknown): unknown {
         // The preceding steps supply the normalized fields and per-instance wiring.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         const { fields, "~submission": wiring } = resolved as typeof resolved & { fields: Fieldset; "~submission": object };
-        const nested = new WeakSet();
-        // Keyed handles already move their own errors. Only track other paths here.
-        const add = (error: PathError) => {
-          const path = error.path ?? [];
-          const key = String(path[0]);
-          const list = rows?.(key);
-          const cell = list && findPlace(list, () => ({ path: [key] }), path, 1);
-          if (cell) places.set(error, cell);
-          else nested.add(error);
-        };
+        // The same set as the row handles', so the errors on a tracked row follow it as theirs do.
         const place = (form: FormState<Input>, input: Input, errors: SubmittedRowErrors<Input>) =>
-          placeRowErrors(form, fields, input, errors, { add });
+          placeRowErrors(form, fields, input, errors, followed);
         return {
           ...options,
           definition: { resolve: () => ({ ...resolved, "~submission": { ...wiring, place } }) },
-          wrapState: (state) => keepRowErrors(options.wrapState?.(state) ?? state, fields, nested),
+          wrapState: (state) => keepRowErrors(options.wrapState?.(state) ?? state, fields, followed, (key) => rows?.(key)),
         };
       });
       const instance = prepared["~mount"](...props);

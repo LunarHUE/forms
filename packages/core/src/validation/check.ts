@@ -43,8 +43,9 @@ export type FieldReads<F> = (
 type ReadArgs<Reads> = unknown extends Reads ? [values?: unknown] : [values: Reads];
 
 /**
- * Runs every check of `field` on `value`, in order. Neither an error nor a throw
- * stops the checks after it. An empty list means it passed.
+ * Runs the checks of `field` on `value`, in order, up to the first one that
+ * returns errors or throws. The result has all the errors of that check. An
+ * empty list means every check passed.
  *
  * `values` goes only to the checks marked with `~reads`. Another check may
  * have an optional second parameter of its own.
@@ -67,8 +68,9 @@ export function checkField<F extends SyncField>(
         failures.push({ source: "returned", error, ...("~rows" in check && { inside: error.path }) });
       }
     } catch (cause) {
-      failures.push({ source: "thrown", cause });
+      return [{ source: "thrown", cause }];
     }
+    if (failures.length > 0) break;
   }
   return failures;
 }

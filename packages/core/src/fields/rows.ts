@@ -81,24 +81,20 @@ export function createRows<T>(keyOf?: (item: T) => RowKey): Rows<T> {
     return { items, rows: sameEntries(rows, list.rows) ? list.rows : rows };
   };
 
-  /** A copy of `list` with `change` made to its items and to its rows alike. */
-  const edit = (list: RowList<T>, change: (entries: unknown[]) => void): RowList<T> => {
+  /** A copy of `list` with `change` made to its items and to its rows alike. It also gets `item` or `row`, for an insert. */
+  const edit = (list: RowList<T>, change: (entries: unknown[], added: unknown) => void, item?: T, row?: Row): RowList<T> => {
     const copy = { items: [...list.items], rows: [...list.rows] };
-    change(copy.items);
-    change(copy.rows);
+    change(copy.items, item);
+    change(copy.rows, row);
     return copy;
   };
 
   return {
     replace,
     insert(list, index, item) {
-      const at = Math.max(0, index);
-      const items = [...list.items];
-      items.splice(at, 0, item);
-      indexKeys(items);
-      const rows = [...list.rows];
-      rows.splice(at, 0, fresh());
-      return { items, rows };
+      // First, so that a refused item uses no id.
+      indexKeys([...list.items, item]);
+      return edit(list, (entries, added) => { entries.splice(Math.max(0, index), 0, added); }, item, fresh());
     },
     set(list, row, item) {
       const at = indexOfRow(list.rows, row);

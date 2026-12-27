@@ -76,19 +76,41 @@ describe("output", () => {
 });
 
 describe("issues", () => {
-  it("come from the checks and then one schema run, both on the edited value", () => {
+  it("come from the schema, or else from the first check that refuses the edited value", () => {
     const check = vi.fn<(value: string) => { message: string }>(() => ({ message: "Check" }));
-    const run = vi.fn<(value: unknown) => Result<number>>(() => refuse({ message: "Schema" }));
-    const n = field(schemaField(schema<string, number>(run)), validate(check));
-    expect(validateFieldset({ group: { n } }, { group: { n: " 1 " } })).toEqual({
+    const run = vi.fn<(value: unknown) => Result<number>>((value) => (value === "" ? refuse({ message: "One" }, { message: "Two" }) : { value: 1 }));
+    // The schema runs first, even when it isn't the first step.
+    const n = { ...field("", validate(check)), schema: schema<string, number>(run) };
+    expect(validateFieldset({ group: { n } }, { group: { n: "" } })).toEqual({
       status: "invalid",
       issues: [
-        { source: "returned", path: ["group", "n"], error: { message: "Check" } },
-        { source: "schema", path: ["group", "n"], issue: { message: "Schema" } },
+        { source: "schema", path: ["group", "n"], issue: { message: "One" } },
+        { source: "schema", path: ["group", "n"], issue: { message: "Two" } },
       ],
     });
+    expect(check).not.toHaveBeenCalled();
+    expect(validateFieldset({ group: { n } }, { group: { n: " 1 " } })).toEqual({
+      status: "invalid",
+      issues: [{ source: "returned", path: ["group", "n"], error: { message: "Check" } }],
+    });
     expect(check.mock.calls).toEqual([[" 1 "]]);
-    expect(run.mock.calls).toEqual([[" 1 "]]);
+    expect(run.mock.calls).toEqual([[""], [" 1 "]]);
+  });
+
+  it("wait for an asynchronous schema, and a check that it refused or failed never runs", async () => {
+    const check = vi.fn<(value: string) => { message: string }>(() => ({ message: "Check" }));
+    const run = (finish: (slow: ReturnType<typeof deferred<string>>) => void) => {
+      const slow = deferred<string>();
+      const result = validateFieldset({ slow: field("", slow.schema, validate(check)) }, { slow: "a" });
+      expect(check).not.toHaveBeenCalled();
+      finish(slow);
+      return result;
+    };
+    expect(await run((slow) => { slow.resolve(refuse({ message: "Schema" })); })).toMatchObject({ status: "invalid", issues: [{ source: "schema" }] });
+    expect(await run((slow) => { slow.resolve(refuse()); })).toEqual({ status: "invalid", issues: [] });
+    expect(await run((slow) => { slow.reject("offline"); })).toEqual({ status: "failed", failures: [{ path: ["slow"], cause: "offline" }], issues: [] });
+    expect(await run((slow) => { slow.resolve({ value: "b" }); })).toMatchObject({ status: "invalid", issues: [{ source: "returned" }] });
+    expect(check.mock.calls).toEqual([["a"]]);
   });
 
   it("have the field's path before the schema's, with path objects as plain keys", () => {
@@ -194,11 +216,14 @@ describe("cancellation", () => {
     expect(check).not.toHaveBeenCalled();
   });
 
-  it("starts neither the schema nor later fields once a check aborts", () => {
+  it("starts neither the checks nor later fields once a schema aborts", () => {
     const controller = new AbortController();
-    const run = vi.fn<(value: unknown) => Result<string>>(() => ({ value: "" }));
-    const parsed = schemaField(schema<string, string>(run));
-    const fields = { group: { a: field(parsed, validate(() => { controller.abort(); })) }, b: parsed };
+    const run = vi.fn<() => undefined>();
+    const aborting = schema<string, string>(() => {
+      controller.abort();
+      return { value: "" };
+    });
+    const fields = { group: { a: field(schemaField(aborting), validate(run)) }, b: field("", validate(run)) };
     const { signal } = controller;
     expect(validateFieldset(fields, { group: { a: "" }, b: "" }, { signal })).toEqual({ status: "cancelled" });
     expect(run).not.toHaveBeenCalled();
@@ -268,11 +293,11 @@ describe("rows", () => {
     expect(result).toHaveProperty("output.lines", expect.toSatisfy((value) => value !== lines.defaultValue));
   });
 
-  it("run the array's checks once, then each row's checks and schema once", () => {
+  it("run the array's checks once, then each row's schema and checks once, whatever the array's said", () => {
     const calls: unknown[] = [];
     const run = vi.fn<(value: unknown) => Result<number>>((value) => {
       calls.push(["schema", value]);
-      return refuse({ message: "Schema", path: ["x"] });
+      return value === "b" ? refuse({ message: "Schema", path: ["x"] }) : { value: 1 };
     });
     const n = field(schemaField(schema<string, number>(run)), validate((value: string) => {
       calls.push(["row", value]);
@@ -284,15 +309,13 @@ describe("rows", () => {
     }));
     const values = { lines: [{ n: "a" }, { n: "b" }], after: "" };
     const result = validateFieldset({ lines, after: text }, values);
-    expect(calls).toEqual([["array", values.lines], ["row", "a"], ["schema", "a"], ["row", "b"], ["schema", "b"]]);
+    expect(calls).toEqual([["array", values.lines], ["schema", "a"], ["row", "a"], ["schema", "b"]]);
     expect(calls).toHaveProperty("0.1", expect.toSatisfy((value) => value === values.lines));
     expect(result).toMatchObject({
       status: "invalid",
       issues: [
         { path: ["lines"], error: { message: "Array" } },
         { path: ["lines", 0, "n"], error: { message: "Row" } },
-        { path: ["lines", 0, "n", "x"], issue: { message: "Schema" } },
-        { path: ["lines", 1, "n"], error: { message: "Row" } },
         { path: ["lines", 1, "n", "x"], issue: { message: "Schema" } },
         { path: ["after"] },
       ],

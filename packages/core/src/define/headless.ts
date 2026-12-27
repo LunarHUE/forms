@@ -2,15 +2,13 @@ import type { FormError } from "../errors.js";
 import { equalValues } from "../internal/equality.js";
 import { createFieldHandles, type FieldHandles } from "../internal/field-handle.js";
 import { createFormState, type FormState } from "../internal/form-state.js";
-import { type ResetHook, resetHooks } from "../internal/reset-hooks.js";
-import { saveHooks } from "../internal/save-hooks.js";
+import type { ResetHook } from "../internal/reset-hooks.js";
+import type { ConnectSteps, Wired } from "./connect-steps.js";
 import { createTransactionState, type TransactionState } from "../internal/transaction.js";
 import type { FormResetOptions } from "../handle.js";
 import type { Settlement, Snapshot, SubmissionEngine, SubmissionHooks } from "../submission/engine.js";
 import type { PlatformAbortSignal } from "../value.js";
-import type { Definition, ResolveArgs, ResolvedDefinition } from "./definition.js";
-import { mountInstance } from "./mount.js";
-import type { SubmissionWiring } from "./with-submission.js";
+import type { ResolveArgs, ResolvedDefinition } from "./definition.js";
 
 /**
  * The form's current or last submission. A cancelled one is shown as idle.
@@ -31,7 +29,7 @@ export interface HeadlessForm<V, Result, E = FormError, Intent = undefined, Call
   /** Returns the handle of a top-level field, the same one on every call. */
   readonly field: FieldHandles<V, E>;
   /** It changes on its own, so subscribe to it apart from the form's state. */
-  readonly status: Pick<TransactionState<SubmitStatus<Result, Intent>>, "get" | "subscribe">;
+  readonly status: Pick<TransactionState<SubmitStatus<Result, Intent>>, "get" | "subscribe"> & { readonly "~initial"?: () => SubmitStatus<Result, Intent> };
   /**
    * Passes the current values to `onSubmit`, or settles as `invalid` without
    * calling it when a check refused them. Throws inside `run`, whose
@@ -80,11 +78,9 @@ export type ValidateForm<V, Output> = (
 /** `FormState`'s `update` for a mounted `Form`. */
 export type UpdateOf<Form> = Form extends { get(this: void): infer S } ? (this: void, change: Partial<S>) => void : never;
 
-interface Wired<V extends object> {
-  readonly "~submission": SubmissionWiring<V, unknown, unknown[]>;
-}
-
-type LooseForm<V, Result> = HeadlessForm<V, Awaited<Result>, FormError, unknown, unknown[]>;
+type LooseForm<V, Result> = HeadlessForm<V, Awaited<Result>, FormError, unknown, unknown[]> & {
+  readonly "~initial"?: FormState<V>["get"];
+};
 
 /** What `mountHeadless` takes. The call and its intent are unknown in it. Only the definition's type ties them to it. */
 export interface MountHeadlessOptions<V extends object, Output, Props, Result, Form extends object> {
@@ -101,10 +97,9 @@ export interface MountHeadlessOptions<V extends object, Output, Props, Result, F
   /** Makes the form that the caller gets from the plain one, with the form's `update`. */
   readonly finish: (form: LooseForm<V, Result>, update: FormState<V>["update"]) => Form;
   /**
-   * Connects what a definition and features can hook into. Only `connectSteps`
-   * does. A form that can have neither leaves it out, and so doesn't ship it.
+   * Submission and feature steps supply the connections they need.
    */
-  readonly connect?: typeof connectSteps | undefined;
+  readonly connect?: ConnectSteps | undefined;
 }
 
 /** The `check` of a form whose fields are checked. */
@@ -122,56 +117,6 @@ export const checkWith =
       context,
     );
 
-/** What `connectSteps` adds to one form. */
-interface Connected<V extends object, Result> extends Partial<Pick<SubmissionWiring<V, unknown, unknown[]>, "intent">> {
-  readonly state: FormState<V>;
-  readonly hooks: Pick<SubmissionHooks<V, unknown, unknown, never, Result, void>, "publish" | "quiet" | "key"> & { readonly sending: (input: V) => void };
-  /** Called when a submission has read the form's values, before the checks. */
-  readonly reading: (baseline: object) => void;
-  /** Called inside a reset's transaction. */
-  readonly resetting: () => ReturnType<ResetHook> | undefined;
-}
-
-/** Connects a submission step of the definition, and the hooks that features set for the form. */
-export function connectSteps<V extends object, Result>(
-  { "~submission": wiring }: Partial<Wired<V>>,
-  given: FormState<V>,
-  status: TransactionState<SubmitStatus<Result, unknown>>,
-  show: (next: SubmitStatus<Result, unknown> | Settlement<unknown, Result>) => void,
-): Connected<V, Result> {
-  const state = wiring ? wiring.track(given) : given;
-  // What the running or last `onSubmit` got.
-  let sent: V;
-  let sentBaseline: object;
-  const settled = (next: { readonly status: string }) => {
-    if (next.status === "succeeded") saveHooks.get(state.get)?.(sent, sentBaseline);
-  };
-  // One transaction, so a listener that the hook wakes sees the new status, and one that submits then isn't overwritten.
-  const publish = (next: Parameters<typeof show>[0]) => {
-    status.run(() => {
-      show(next);
-      settled(next);
-    });
-  };
-  const wired = wiring?.hooks(wiring.place, state, status, publish);
-  return {
-    state,
-    ...(wiring && { intent: wiring.intent }),
-    resetting: () => resetHooks.get(state.get)?.(),
-    reading: (baseline) => { sentBaseline = baseline; },
-    hooks: {
-      key: state.get,
-      sending: (input) => { sent = input; },
-      publish,
-      ...wired,
-      quiet(next) {
-        settled(next);
-        wired?.quiet(next);
-      },
-    },
-  };
-}
-
 const idle = { status: "idle" } as const;
 
 /**
@@ -184,110 +129,132 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
   { definition, engine, check, wrapState, connect, finish }: MountHeadlessOptions<V, Output, Props, Result, Form>,
   ...props: ResolveArgs<Props>
 ): { readonly form: Form; dispose(this: void): void; readonly "~batch": (batch: <T>(fn: () => T) => T) => void } {
-  type Status = SubmitStatus<Awaited<Result>, unknown>;
+  type Settled = Awaited<Result>;
+  type Status = SubmitStatus<Settled, unknown>;
   let batch: ((notify: () => void) => void) | undefined;
-  const { form, dispose } = mountInstance(
-    {
-      // `mountInstance` adds `intent` and `reject` to the handler's context when the hooks have `place`.
+  // One stage: the config, the state, the engine and the form are made here, with no store handed between them.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const resolved = definition.resolve(...props) as unknown as ResolvedDefinition<V, Output, Props, Result> & Partial<Wired<V>>;
+  const created = createFormState(resolved.defaultValues, equalValues, (notify) => (batch ? batch(notify) : notify()));
+  const wrapped = wrapState?.(created) ?? created;
+  const status = createTransactionState<Status>(idle);
+  const publish = (next: Status) => { status.set(next.status === "cancelled" ? idle : next); };
+  const connected = connect?.(resolved, wrapped, status, publish);
+  const state = connected?.state ?? wrapped;
+  let stale = false;
+  let depth = 0;
+  let disposed = false;
+  const refuseInRun = (name: string) => {
+    if (depth > 0) throw new Error(`Call ${name}() after run(), not inside it.`);
+  };
+  const run: typeof state.run = (fn) =>
+    state.run(() => {
+      // Counted in here, so it is over when the commit calls listeners.
+      depth++;
+      try {
+        return fn();
+      } finally {
+        depth--;
+      }
+    });
+  const hooks = {
+    prepare: (signal: PlatformAbortSignal, _intent: unknown) => {
+      // `onSubmit` takes the form's own type, which is only readonly in snapshots.
+      // Read before the checks, which may write to the form.
+      const { values, baseline } = state.get();
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      definition: definition as Pick<Definition<V, Output, Props, Result>, "resolve">,
-      engine,
-      createStore: (resolved: ResolvedDefinition<V, Output, Props, Result> & Partial<Wired<V>>) => {
-        const created = createFormState(resolved.defaultValues, equalValues, (notify) => (batch ? batch(notify) : notify()));
-        const wrapped = wrapState?.(created) ?? created;
-        const status = createTransactionState<Status>(idle);
-        const publish = (next: Status) => { status.set(next.status === "cancelled" ? idle : next); };
-        const connected = connect?.(resolved, wrapped, status, publish);
-        const state = connected?.state ?? wrapped;
-        let stale = false;
-        let depth = 0;
-        const refuseInRun = (name: string) => {
-          if (depth > 0) throw new Error(`Call ${name}() after run(), not inside it.`);
-        };
-        const run: typeof state.run = (fn) =>
-          state.run(() => {
-            // Counted in here, so it is over when the commit calls listeners.
-            depth++;
-            try {
-              return fn();
-            } finally {
-              depth--;
-            }
-          });
-        return {
-          store: { state, status, run, refuseInRun, connected, field: createFieldHandles(state) },
-          hooks: {
-            prepare: (signal, _intent: unknown) => {
-              // `onSubmit` takes the form's own type, which is only readonly in snapshots.
-              // Read before the checks, which may write to the form.
-              const { values, baseline } = state.get();
-              // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-              const input = values as V;
-              connected?.reading(baseline);
-              stale = false;
-              if (check) return check(state, run, { input, signal, "~discard": () => { stale = true; } });
-              // A definition without checks can only be mounted when its output's type is the input's.
-              // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-              return { input, output: input as unknown as Output };
-            },
-            stale: () => stale,
-            publish,
-            ...connected?.hooks,
-          },
-        };
-      },
-      createForm: ({ state, status, run, refuseInRun, connected, field }, submission) => {
-        const plain: LooseForm<V, Result> = {
-          field,
-          get: state.get,
-          subscribe: state.subscribe,
-          beforeWrite: state.beforeWrite,
-          run,
-          status: { get: status.get, subscribe: status.subscribe },
-          submit(...call) {
-            refuseInRun("submit");
-            // An ordinary form ignores what it is called with, such as a click event.
-            return submission.submit(connected?.intent?.(...call));
-          },
-          reset(options) {
-            refuseInRun("reset");
-            let thrown: { readonly error: unknown } | undefined;
-            // Everything is in place before any listener runs. That includes the
-            // aborted signal's, which may submit again as soon as `cancel` is called.
-            status.run(() => {
-              let end: ReturnType<ResetHook> | undefined;
-              let kept = false;
-              try {
-                state.run(() => {
-                  // Its end may still write, which a `beforeWrite` hook can refuse. The outer one then has
-                  // nothing left to write, so after `kept` only listeners can throw.
-                  state.run(() => {
-                    // First, since it may throw. The submission is then still pending, and its status stays.
-                    state.reset(options);
-                    // Before `cancel`, whose abort listeners may already edit the form again.
-                    end = connected?.resetting();
-                    status.set(idle);
-                    submission.cancel();
-                  });
-                  kept = true;
-                });
-              } catch (error) {
-                // A state listener threw. Leaving `status.run` by a throw would undo the status.
-                thrown = { error };
-              }
-              try {
-                end?.(kept);
-              } catch (error) {
-                thrown ??= { error };
-              }
-            });
-            if (thrown) throw thrown.error;
-          },
-        };
-        return finish(plain, state.update);
-      },
+      const input = values as V;
+      connected?.reading(baseline);
+      stale = false;
+      if (check) return check(state, run, { input, signal, "~discard": () => { stale = true; } });
+      // A definition without checks can only be mounted when its output's type is the input's.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      return { input, output: input as unknown as Output };
     },
-    ...props,
-  );
-  return { form, dispose, "~batch": (given) => { batch = given; } };
+    stale: () => stale,
+    publish,
+    ...connected?.hooks,
+  };
+  // The hooks of a wired form have `place`, whose errors the engine's types can't see from here.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const loose = hooks as unknown as SubmissionHooks<V, Output, unknown, unknown, Settled, unknown> & { readonly sending?: (input: V) => void };
+  const attempts = engine<V, Output, unknown, unknown, Settled, unknown>({
+    ...loose,
+    execute: (output, context) => {
+      loose.sending?.(context.input);
+      const ctx = { input: context.input, props: resolved.props, signal: context.signal, ...connected?.hooks.context?.(context) };
+      // The engine awaits this. Without an onSubmit, `Result` is undefined.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      return (resolved.onSubmit as ((values: Output, ctx: object) => unknown) | undefined)?.(output, ctx) as Settled | Promise<Settled>;
+    },
+  });
+  const cancel = () => attempts.cancel();
+  const dispose = () => {
+    if (disposed) return;
+    // Set first, because cancelling notifies listeners and one of them may submit.
+    disposed = true;
+    cancel();
+  };
+  const initial = state.get();
+  const plain: LooseForm<V, Result> = {
+    "~initial": () => initial,
+    field: createFieldHandles(state),
+    get: state.get,
+    subscribe: state.subscribe,
+    beforeWrite: state.beforeWrite,
+    run,
+    status: { get: status.get, subscribe: status.subscribe, "~initial": () => idle },
+    submit(...call) {
+      refuseInRun("submit");
+      // An ordinary form ignores what it is called with, such as a click event.
+      const intent = connected?.intent?.(...call);
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      return disposed ? Promise.resolve({ status: "cancelled", intent } as Settlement<unknown, Settled>) : attempts.submit(intent);
+    },
+    reset(options) {
+      refuseInRun("reset");
+      let thrown: { readonly error: unknown } | undefined;
+      // Everything is in place before any listener runs. That includes the
+      // aborted signal's, which may submit again as soon as `cancel` is called.
+      status.run(() => {
+        let end: ReturnType<ResetHook> | undefined;
+        let kept = false;
+        try {
+          state.run(() => {
+            // Its end may still write, which a `beforeWrite` hook can refuse. The outer one then has
+            // nothing left to write, so after `kept` only listeners can throw.
+            state.run(() => {
+              // First, since it may throw. The submission is then still pending, and its status stays.
+              state.reset(options);
+              // Before `cancel`, whose abort listeners may already edit the form again.
+              end = connected?.resetting();
+              status.set(idle);
+              cancel();
+            });
+            kept = true;
+          });
+        } catch (error) {
+          // A state listener threw. Leaving `status.run` by a throw would undo the status.
+          thrown = { error };
+        }
+        try {
+          end?.(kept);
+        } catch (error) {
+          thrown ??= { error };
+        }
+      });
+      if (thrown) throw thrown.error;
+    },
+  };
+  try {
+    return { form: finish(plain, state.update), dispose, "~batch": (given) => { batch = given; } };
+  } catch (error) {
+    // `finish` may have started a submission.
+    try {
+      dispose();
+    } catch {
+      // The setup's error is why there is no form, so report that one.
+    }
+    throw error;
+  }
 }

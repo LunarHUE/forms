@@ -1,7 +1,7 @@
 // Schemas from Valibot as the fields of a form.
 import * as v from "valibot";
 import { describe, expect, it, vi } from "vitest";
-import { define, each, field, pipe, schemaField, validate, validateWith, withFields, withRows, withSchema, withValidation } from "../../index.js";
+import { define, each, field, fieldset, pipe, schemaField, validate, validateWith, withFields, withRows, withSchema, withValidation } from "../../index.js";
 import { mount } from "./fixtures/mount.js";
 import { defaultOf } from "./fixtures/valibot.js";
 
@@ -78,7 +78,7 @@ describe("instances", () => {
     const definition = defineForm({
       fields: {
         billing: shared,
-        nested: { shipping: field(shared, labelled), place: v.object({ address, notes: v.array(v.string()) }) },
+        nested: fieldset({ shipping: field(shared, labelled), place: v.object({ address, notes: v.array(v.string()) }) }),
       },
     });
     const empty = { city: "", tags: [] };

@@ -1,6 +1,7 @@
 import { describe, expectTypeOf, it } from "vitest";
 import { each } from "../../fields/each.js";
 import { field } from "../../fields/field.js";
+import { fieldset } from "../../fields/fieldset.js";
 import type { EachRows } from "../../fields/keyed-rows.js";
 import { mountDefinition } from "../../fixtures/mount.js";
 import { validateWhen } from "../../validation/conditions.js";
@@ -23,7 +24,7 @@ const define = pipe(publicDefine, withFields, withRows, withTimedValidation(fiel
 const value = field("", validateWhen(["kind"], applies), validateWith(["kind"], beside), validateAsync(ask));
 const row = { kind: field(""), value, inner: each({ kind: field(""), value }) };
 const rows = each(row);
-const range = { min: field(0), max: field(9) };
+const range = fieldset({ min: field(0), max: field(9) });
 const count = field(0, validateWith(["range", "rows"], overLimit));
 
 interface Inner { kind: string; value: string }
@@ -55,7 +56,7 @@ describe("nested checks in a timed form with rows", () => {
     // @ts-expect-error "kind" is a number in this row.
     define({ fields: { rows: each({ kind: field(0), value }) } });
     // @ts-expect-error The group lacks "kind".
-    define({ fields: { kind: field(""), group: { value } } });
+    define({ fields: { kind: field(""), group: fieldset({ value }) } });
   });
 
   it("refuse a check that reads a group or an array of another shape", () => {
@@ -63,7 +64,7 @@ describe("nested checks in a timed form with rows", () => {
     expectTypeOf<Fields>().toExtend<CheckSiblings<Fields>>();
     expectTypeOf<Omit<Fields, "range">>().not.toExtend<CheckSiblings<Omit<Fields, "range">>>();
     // @ts-expect-error The group has no "max".
-    define({ fields: { rows, range: { min: field(0) }, count } });
+    define({ fields: { rows, range: fieldset({ min: field(0) }), count } });
     // @ts-expect-error The rows have no "value".
     define({ fields: { rows: each({ kind: field("") }), range, count } });
   });

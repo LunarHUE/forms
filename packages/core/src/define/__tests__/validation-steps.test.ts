@@ -3,7 +3,7 @@ import {
   type AsyncCheckContext,
   configOption,
   type ConfigOption,
-  debounceAsync,
+  debounce,
   define,
   type DefinedForm,
   each,
@@ -105,7 +105,7 @@ describe("withTimedValidation", () => {
       };
       const same = validateWith(["name"], (again: string, { name }: { name: string }) => (again === name ? undefined : { message: "Different" }));
       const form = mount(pipe(define, withFields, withRows, withTimedValidation(fieldTiming({ on: "input" })))({
-        fields: { name: field("", validateAsync(free), debounceAsync(300)), again: field("", same), count: schemaField(amount, "1") },
+        fields: { name: field("", debounce(300, validateAsync(free))), again: field("", same), count: schemaField(amount, "1") },
       }));
       const name = form.field("name");
       const again = form.field("again");

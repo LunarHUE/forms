@@ -7,7 +7,8 @@ import { withSubmission } from "../../define/with-submission.js";
 import { withValidation } from "../../define/with-validation.js";
 import { field } from "../../fields/field.js";
 import { mountDefinition } from "../../fixtures/mount.js";
-import { webSubmit, type WebFormProps, type WebSubmit, type WebSubmitProps } from "../web.js";
+import type { WebSubmitHandler } from "../handle-submit.js";
+import { webSubmit, type WebSubmit, type WebSubmitProps } from "../web.js";
 
 interface SaveArguments {
   action: "draft" | "publish";
@@ -24,7 +25,7 @@ describe("webSubmit", () => {
     const definition = defineSaved({ defaultValues, submitDefaults: { action: "draft", notify: false } });
     const { form } = definition["~mount"]();
     const web = webSubmit(form);
-    expectTypeOf(web.formProps).toEqualTypeOf<WebFormProps>();
+    expectTypeOf(web.handleSubmit).toEqualTypeOf<WebSubmitHandler>();
     expectTypeOf(web.submitProps).parameters.toEqualTypeOf<[overrides?: Partial<SaveArguments>]>();
     expectTypeOf(web.submitProps({ action: "publish" })).toEqualTypeOf<WebSubmitProps>();
     web.submitProps();

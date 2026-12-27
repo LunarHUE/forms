@@ -1,21 +1,4 @@
-/** What this needs of a form. */
-export interface SubmitTarget<Call extends readonly [unknown?]> {
-  readonly submit: (...call: Call) => Promise<unknown>;
-}
-
-/** A DOM submit event, or a framework's wrapper with the DOM event as `nativeEvent`, as in React. */
-export interface WebSubmitEvent {
-  readonly target: object | null;
-  readonly currentTarget: object | null;
-  readonly submitter?: object | null;
-  readonly nativeEvent?: object;
-  preventDefault(): void;
-}
-
-/** Props for the `<form>` element. */
-export interface WebFormProps {
-  readonly onSubmit: (event: WebSubmitEvent) => void;
-}
+import { handleSubmit, type SubmitTarget, type WebSubmitHandler } from "./handle-submit.js";
 
 /** Props for one submit button. Core has no DOM types, so the adapters fill in `Button`. */
 export interface WebSubmitProps<Button extends object = object> {
@@ -30,18 +13,20 @@ export type WebSubmitOptions<Call extends readonly [unknown?]> = [] extends Call
   : [options: { readonly fallback: Call[0] }];
 
 export interface WebSubmit<Call extends readonly [unknown?], Button extends object = object> {
-  readonly formProps: WebFormProps;
+  /** The `onSubmit` of the `<form>`. */
+  readonly handleSubmit: WebSubmitHandler;
   /** Takes what the form's `submit` takes. The form gets the same objects, not copies. */
   readonly submitProps: (...call: Call) => WebSubmitProps<Button>;
 }
 
 /**
  * Connects one mounted form to a `<form>` element and its typed submit
- * buttons. In React use `useWebSubmit`, and in Solid `createWebSubmit`.
+ * buttons. If every button submits the same way, use the smaller
+ * `handleSubmit(form)`. In React use `useWebSubmit`, and in Solid `createWebSubmit`.
  *
  * ```ts
- * const { formProps, submitProps } = webSubmit(form);
- * element.addEventListener("submit", formProps.onSubmit);
+ * const { handleSubmit, submitProps } = webSubmit(form);
+ * element.addEventListener("submit", handleSubmit);
  * submitProps("draft").ref(saveButton);
  * submitProps("publish").ref(publishButton);
  * ```
@@ -72,14 +57,9 @@ export function webSubmit<Call extends readonly [unknown?]>(
     return (fallback === undefined ? [] : [fallback]) as readonly unknown[] as Call;
   };
   return {
-    formProps: {
-      onSubmit(event) {
-        // React also bubbles the submit of a form in a portal, which isn't this one.
-        if (event.target !== event.currentTarget) return;
-        event.preventDefault();
-        const { submitter }: { readonly submitter?: object | null } = event.nativeEvent ?? event;
-        void form.submit(...((submitter && calls.get(submitter)) || otherwise()));
-      },
+    handleSubmit(event) {
+      const { submitter }: { readonly submitter?: object | null } = event.nativeEvent ?? event;
+      handleSubmit(form, ...((submitter && calls.get(submitter)) || otherwise()))(event);
     },
     submitProps(...call) {
       const linked = new Set<object>();

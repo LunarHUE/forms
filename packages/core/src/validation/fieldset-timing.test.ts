@@ -5,14 +5,14 @@ import { withFields } from "../define/with-fields.js";
 import { withValidation } from "../define/with-validation.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
-import type { FieldsetInput } from "../fields/fieldset.js";
+import { fieldset, type FieldsetInput } from "../fields/fieldset.js";
 import { schemaField } from "../fields/schema.js";
 import { mountDefinition } from "../fixtures/mount.js";
 import { equalValues } from "../internal/equality.js";
 import { createFormState } from "../internal/form-state.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import { submitWhen, validateWhen } from "./conditions.js";
-import { debounceAsync } from "./debounce-async.js";
+import { debounce } from "./debounce.js";
 import { validateWith } from "./dependencies.js";
 import { createFieldsetTiming, type FieldsetTimingOptions } from "./fieldset-timing.js";
 import { validateAsync, type AsyncCheckContext } from "./validate-async.js";
@@ -55,7 +55,7 @@ const makeFields = (count: StandardSchemaV1<string, number>) => {
     token: provider.token,
     note: field("", submitWhen(["source"], custom), validate(required)),
     amount: field(schemaField(count, ""), validateWhen(["source"], custom), validate(required)),
-    group: { ...provider, count: schemaField(count, "") },
+    group: fieldset({ ...provider, count: schemaField(count, "") }),
     rows: field(
       each({ ...provider, count: schemaField(count, ""), inner: each(provider) }),
       validate((rows: readonly unknown[]) => (rows.length > 1 ? error("Too many") : undefined)),
@@ -439,7 +439,7 @@ function request() {
       calls.push({ value, signal, answer: (message) => resolve(message === undefined ? undefined : error(message)) });
     }));
   const form = createFormState({ name: "", slow: "" }, equalValues);
-  const timing = createFieldsetTiming(form, { name: field("", check), slow: field("", check, debounceAsync(300)) }, { on: "input" });
+  const timing = createFieldsetTiming(form, { name: field("", check), slow: field("", debounce(300, check)) }, { on: "input" });
   return { form, timing, calls, live: () => calls.filter(({ signal }) => !signal?.aborted).map(({ value }) => value) };
 }
 

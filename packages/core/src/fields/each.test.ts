@@ -6,7 +6,7 @@ import { mountDefinition } from "../fixtures/mount.js";
 import { checkField } from "../validation/check.js";
 import { each, type EachField } from "./each.js";
 import { field, validate, type Field } from "./field.js";
-import { fieldsetDefaults } from "./fieldset.js";
+import { fieldset, fieldsetDefaults } from "./fieldset.js";
 
 const required = (value: string) => (value ? undefined : { message: "Required" });
 const limit = (max: number) => <F extends Field<string>>(target: F) => ({ ...target, maxLength: max });
@@ -48,7 +48,7 @@ describe("the declaration", () => {
 
 describe("defaults", () => {
   it("start empty, also when a row field has no default", () => {
-    const form = defineFields({ fields: { name: field(""), team: { members } } });
+    const form = defineFields({ fields: { name: field(""), team: fieldset({ members }) } });
     expect(form.resolve().defaultValues).toStrictEqual({ name: "", team: { members: [] } });
   });
 

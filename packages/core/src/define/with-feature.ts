@@ -3,8 +3,9 @@ import { featurePlanOf, type FeaturePlan, installPlan, type NoFeatures } from ".
 import type { AnySnapshot } from "../features/journal.js";
 import type { Connection } from "../features/connection.js";
 import type { AnyDefinition, DefinitionInstance, InputOf, ResultOf } from "./definition.js";
-import { connectSteps, type HeadlessForm } from "./headless.js";
-import { createCleanups } from "./mount.js";
+import { connectSteps } from "./connect-steps.js";
+import type { HeadlessForm } from "./headless.js";
+import { createCleanups } from "./cleanups.js";
 import type { PrepareMount } from "./with-engine.js";
 
 /** A definition from `define`, whatever steps made its define function. */

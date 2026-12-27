@@ -6,7 +6,8 @@ import { withSubmission } from "../define/with-submission.js";
 import { withValidation } from "../define/with-validation.js";
 import { field, validate } from "../fields/field.js";
 import { mountDefinition } from "../fixtures/mount.js";
-import { webSubmit, type WebFormProps, type WebSubmitProps } from "./web.js";
+import type { WebSubmitHandler } from "./handle-submit.js";
+import { webSubmit, type WebSubmitProps } from "./web.js";
 
 // Core has no DOM, so plain objects stand in for elements and events. The
 // adapters' web-submit tests click real buttons in real forms.
@@ -41,10 +42,10 @@ function button(props?: WebSubmitProps): object {
 }
 
 /** Sends a submit event, as a browser does, and waits for the submission. Returns whether it was prevented. */
-async function send({ onSubmit }: WebFormProps, submitter: object | null = null) {
+async function send(handler: WebSubmitHandler, submitter: object | null = null) {
   const form = {};
   const preventDefault = vi.fn<() => void>();
-  onSubmit({ target: form, currentTarget: form, submitter, preventDefault });
+  handler({ target: form, currentTarget: form, submitter, preventDefault });
   await settled();
   return preventDefault.mock.calls.length === 1;
 }
@@ -57,7 +58,7 @@ describe("submitProps", () => {
     const at = new Date(0);
     button(web.submitProps());
     const publish = button(web.submitProps({ action: "publish", at }));
-    expect(await send(web.formProps, publish)).toBe(true);
+    expect(await send(web.handleSubmit, publish)).toBe(true);
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ title: "Post" }, { action: "publish", at });
     expect(onSubmit.mock.calls[0]?.[1].at).toBe(at);
     expect(publish).toEqual({});
@@ -71,9 +72,9 @@ describe("submitProps", () => {
     first.ref(null);
     const next = web.submitProps({ action: "publish" });
     next.ref(save);
-    await send(web.formProps, save);
+    await send(web.handleSubmit, save);
     next.ref(null);
-    await send(web.formProps, save);
+    await send(web.handleSubmit, save);
     expect(onSubmit.mock.calls.map(([, intent]) => intent)).toEqual([{ action: "publish" }, { action: "draft" }]);
   });
 
@@ -83,7 +84,7 @@ describe("submitProps", () => {
     const save = button(first);
     web.submitProps({ action: "publish" }).ref(save);
     first.ref(null);
-    await send(web.formProps, save);
+    await send(web.handleSubmit, save);
     expect(onSubmit.mock.calls).toEqual([[{ title: "Post" }, { action: "publish" }]]);
   });
 
@@ -92,15 +93,15 @@ describe("submitProps", () => {
     const publish = web.submitProps({ action: "publish" });
     const [top, bottom] = [button(publish), button(publish)];
     publish.ref(null);
-    await send(web.formProps, top);
-    await send(web.formProps, bottom);
+    await send(web.handleSubmit, top);
+    await send(web.handleSubmit, bottom);
     publish.ref(null);
     // One null too many, as from a ref that was never given an element.
     publish.ref(null);
-    await send(web.formProps, top);
-    await send(web.formProps, bottom);
+    await send(web.handleSubmit, top);
+    await send(web.handleSubmit, bottom);
     publish.ref(top);
-    await send(web.formProps, top);
+    await send(web.handleSubmit, top);
     expect(onSubmit.mock.calls.map(([, { action }]) => action)).toEqual(["publish", "publish", "draft", "draft", "publish"]);
   });
 });
@@ -108,7 +109,7 @@ describe("submitProps", () => {
 describe("without a button of its own", () => {
   it("submits with the form's defaults", async () => {
     const { onSubmit, web } = setup();
-    expect([await send(web.formProps), await send(web.formProps, button())]).toEqual([true, true]);
+    expect([await send(web.handleSubmit), await send(web.handleSubmit, button())]).toEqual([true, true]);
     expect(onSubmit.mock.calls.map(([, intent]) => intent)).toEqual([{ action: "draft" }, { action: "draft" }]);
   });
 
@@ -118,20 +119,20 @@ describe("without a button of its own", () => {
     const { form } = mountDefinition(definition);
     const options: { fallback: SaveArguments } = { fallback: { action: "draft" } };
     const web = webSubmit(form, options);
-    await send(web.formProps);
-    await send(web.formProps, button(web.submitProps({ action: "publish" })));
+    await send(web.handleSubmit);
+    await send(web.handleSubmit, button(web.submitProps({ action: "publish" })));
     options.fallback = { action: "publish", at: new Date(0) };
-    await send(web.formProps);
+    await send(web.handleSubmit);
     expect(intents).toEqual([{ action: "draft" }, { action: "publish" }, { action: "publish", at: new Date(0) }]);
   });
 });
 
-describe("formProps", () => {
+describe("handleSubmit", () => {
   it("joins the pending submission on a second submit", async () => {
     let finish: (() => void) | undefined;
     const { form, onSubmit, web } = setup(() => new Promise<void>((done) => { finish = done; }));
-    expect(await send(web.formProps, button(web.submitProps({ action: "publish" })))).toBe(true);
-    expect(await send(web.formProps, button(web.submitProps()))).toBe(true);
+    expect(await send(web.handleSubmit, button(web.submitProps({ action: "publish" })))).toBe(true);
+    expect(await send(web.handleSubmit, button(web.submitProps()))).toBe(true);
     expect(onSubmit).toHaveBeenCalledTimes(1);
     finish?.();
     await settled();
@@ -141,9 +142,9 @@ describe("formProps", () => {
   it("keeps instances apart", async () => {
     const [one, two] = [setup(), setup()];
     const publish = button(one.web.submitProps({ action: "publish" }));
-    await send(one.web.formProps, publish);
+    await send(one.web.handleSubmit, publish);
     // The other form's button isn't one of this form's.
-    await send(two.web.formProps, publish);
+    await send(two.web.handleSubmit, publish);
     expect(one.onSubmit.mock.calls).toEqual([[{ title: "Post" }, { action: "publish" }]]);
     expect(two.onSubmit.mock.calls).toEqual([[{ title: "Post" }, { action: "draft" }]]);
   });
@@ -153,11 +154,11 @@ describe("formProps", () => {
     const target = {};
     const nativeEvent = { submitter: button(web.submitProps({ action: "publish" })) };
     const preventDefault = vi.fn<() => void>();
-    web.formProps.onSubmit({ target: {}, currentTarget: target, nativeEvent, preventDefault });
+    web.handleSubmit({ target: {}, currentTarget: target, nativeEvent, preventDefault });
     await settled();
     expect(preventDefault).not.toHaveBeenCalled();
     expect(onSubmit).not.toHaveBeenCalled();
-    web.formProps.onSubmit({ target, currentTarget: target, nativeEvent, preventDefault });
+    web.handleSubmit({ target, currentTarget: target, nativeEvent, preventDefault });
     await settled();
     expect(preventDefault).toHaveBeenCalledOnce();
     expect(onSubmit.mock.calls).toEqual([[{ title: "Post" }, { action: "publish" }]]);
@@ -174,11 +175,11 @@ describe("formProps", () => {
     const { form } = mountDefinition(definition);
     const web = webSubmit(form);
     const publish = button(web.submitProps({ action: "publish" }));
-    await send(web.formProps, publish);
+    await send(web.handleSubmit, publish);
     expect(form.status.get()).toEqual({ status: "invalid", reason: "validation", intent: { action: "publish" } });
     expect(saves).toEqual([]);
     form.field("title").setValue("Post");
-    await send(web.formProps, publish);
+    await send(web.handleSubmit, publish);
     expect(saves).toEqual([[{ title: "Post" }, { action: "publish" }]]);
   });
 });

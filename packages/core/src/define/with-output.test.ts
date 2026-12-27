@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
-import type { Fieldset } from "../fields/fieldset.js";
+import { fieldset, type Fieldset } from "../fields/fieldset.js";
 import { schemaField } from "../fields/schema.js";
 import { errorPath, mountDefinition } from "../fixtures/mount.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
@@ -36,7 +36,7 @@ function deferred() {
 function make() {
   const { slow, runs } = deferred();
   const onSubmit = vi.fn<(values: unknown) => string>(() => "saved");
-  const fields = { slow: schemaField(slow, "1"), name: field("", validate(required)), group: { count: schemaField(count, "2") } };
+  const fields = { slow: schemaField(slow, "1"), name: field("", validate(required)), group: fieldset({ count: schemaField(count, "2") }) };
   const mounted = mountDefinition(pipe(define, withFields, withValidation)({ fields, onSubmit: (values) => onSubmit(values) }));
   const settle = (result: Parsed<number>) => runs[runs.length - 1]?.resolve(result);
   return { ...mounted, runs, settle, onSubmit };
@@ -50,7 +50,7 @@ describe("a valid submission", () => {
     const run = vi.fn<(value: unknown) => Parsed<number>>(toCount);
     const onSubmit = vi.fn<(values: unknown, input: unknown) => void>();
     const { form } = mountDefinition(pipe(define, withFields, withValidation)({
-      fields: { name: field("", validate(check)), item: { count: field(schemaField(schema(run), "1"), validate(check)) } },
+      fields: { name: field("", validate(check)), item: fieldset({ count: field(schemaField(schema(run), "1"), validate(check)) }) },
       onSubmit: (values, { input }) => {
         onSubmit(values, input);
         return values.item.count + 1;
@@ -97,7 +97,7 @@ describe("an invalid submission", () => {
   it("puts issues with their full path before the user errors, in one commit", async () => {
     const place = schema<never>(() => ({ issues: [{ message: "Zip", path: ["lines", { key: 0 }] }] }));
     const onSubmit = vi.fn<() => void>();
-    const { form } = mountDefinition(pipe(define, withFields, withValidation)({ fields: { name: field("", validate(required)), billing: { place: schemaField(place, "") }, other: field("") }, onSubmit }));
+    const { form } = mountDefinition(pipe(define, withFields, withValidation)({ fields: { name: field("", validate(required)), billing: fieldset({ place: schemaField(place, "") }), other: field("") }, onSubmit }));
     form.field("name").setErrors({ message: "User" });
     form.field("other").setErrors({ message: "Other" });
     const heard = vi.fn<() => void>();
@@ -315,9 +315,9 @@ describe("edits while validation is pending", () => {
   });
 
   it("keep the errors beside an edited field in nested groups", async () => {
-    const place = { city: field("", validate(required)), zip: field("", validate(required)) };
+    const place = fieldset({ city: field("", validate(required)), zip: field("", validate(required)) });
     const errors = await editing(
-      { billing: { place, name: field("", validate(required)) } },
+      { billing: fieldset({ place, name: field("", validate(required)) }) },
       {},
       { billing: { place: { city: "Oslo", zip: "" }, name: "" } },
     );
@@ -328,12 +328,12 @@ describe("edits while validation is pending", () => {
 
   it("drop the error of a check or condition that reads the edited field, but not its schema's", async () => {
     const after = validateWith(["from"], (to: string, { from }: { from: string }) => (to < from ? { message: "Early" } : undefined));
-    const dates = { from: field("5"), to: field(schemaField(schema<never>(() => ({ issues: [{ message: "Not a date" }] })), "3"), after) };
+    const dates = fieldset({ from: field("5"), to: field(schemaField(schema<never>(() => ({ issues: [{ message: "Not a date" }] })), "3"), after) });
     expect(await editing({ dates }, {}, { dates: { from: "1", to: "3" } })).toEqual({
       dates: [{ message: "Not a date", path: ["dates", "to"] }],
     });
     const lines = field(keyed, validateWhen(["on"], (_rows: readonly unknown[], { on }: { on: boolean }) => on));
-    const group = { on: field(true), other: field(""), lines };
+    const group = fieldset({ on: field(true), other: field(""), lines });
     const held = { on: true, other: "", lines: [a] };
     expect(await editing({ group }, { group: held }, { group: { ...held, on: false } })).toEqual({});
     expect((await editing({ group }, { group: held }, { group: { ...held, other: "x" } }))["group"]).toHaveLength(2);

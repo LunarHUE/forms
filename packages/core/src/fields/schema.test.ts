@@ -5,6 +5,7 @@ import { withFields } from "../define/with-fields.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import { checkField } from "../validation/check.js";
 import { field, validate, type Field } from "./field.js";
+import { fieldset } from "./fieldset.js";
 import { parseField, schemaField } from "./schema.js";
 
 type Validate<Output> = StandardSchemaV1.Props<unknown, Output>["validate"];
@@ -117,7 +118,7 @@ describe("parseField", () => {
 
 describe("in a form", () => {
   const define = pipe(defineForm, withFields);
-  const fields = { name: field("Ada"), order: { quantity: field(schemaField(count), limit(3)), note: schemaField(trimmed, " hi ") } };
+  const fields = { name: field("Ada"), order: fieldset({ quantity: field(schemaField(count), limit(3)), note: schemaField(trimmed, " hi ") }) };
 
   it("takes defaults from the field and from outside, untransformed", () => {
     const form = define(({ quantity }: { quantity: string }) => ({ fields, defaultValues: { order: { quantity } } }));

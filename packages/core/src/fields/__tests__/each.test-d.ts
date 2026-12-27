@@ -5,7 +5,7 @@ import { withFields } from "../../define/with-fields.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
 import { each, type EachField } from "../each.js";
 import { field, validate, type Field, type FieldInput, type FieldOutput } from "../field.js";
-import { fieldsetDefaults, type Fieldset, type FieldsetInput, type FieldsetOutput } from "../fieldset.js";
+import { fieldset, fieldsetDefaults, type Fieldset, type FieldsetInput, type FieldsetOutput } from "../fieldset.js";
 import { schemaField } from "../schema.js";
 
 const required = (value: string) => (value ? undefined : { message: "Required" });
@@ -99,7 +99,7 @@ describe("defaults", () => {
 
   it("work through withFields", () => {
     const form = define(({ first }: { first: MemberInput }) => ({
-      fields: { staff: { members } },
+      fields: { staff: fieldset({ members }) },
       defaultValues: { staff: { members: [first] } },
       onSubmit: (values) => values.staff.members,
     }));

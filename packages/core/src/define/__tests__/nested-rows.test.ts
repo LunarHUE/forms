@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { each } from "../../fields/each.js";
 import { field } from "../../fields/field.js";
+import { fieldset } from "../../fields/fieldset.js";
 import { schemaField } from "../../fields/schema.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
 import type { FieldsetFailure } from "../../validation/fieldset.js";
@@ -49,7 +50,7 @@ function mount(structure: "group" | "row", { people = [a, b, c], beside = people
   const row = { id: field(""), email: field("", ask), tags: each({ id: field(""), label: field("", ask) }, { keyOf }) };
   const declared = each(row, keyed ? { keyOf } : {});
   const config = {
-    fields: { group: { title: field("Team"), people: declared }, rows: each({ id: field(""), people: declared }, { keyOf }), other: field("bad other", ask) },
+    fields: { group: fieldset({ title: field("Team"), people: declared }), rows: each({ id: field(""), people: declared }, { keyOf }), other: field("bad other", ask) },
     defaultValues: { group: { title: "Team", people }, rows: [{ id: "first", people: [] }, { id: "second", people: beside }] },
   };
   const { form } = mountDefinition(pipe(define, withFields, withRows, withTimedValidation(fieldTiming(options)))(config));
@@ -283,7 +284,7 @@ describe("nested rows without timing", () => {
     const first = { id: "a", email: "bad" };
     const second = { id: "b", email: "ok" };
     const { form } = mountDefinition(definition({
-      fields: { group: { people }, name: field("") },
+      fields: { group: fieldset({ people }), name: field("") },
       defaultValues: { group: { people: [first, second] } },
       onSubmit: (_values, { reject }) => { reject({ "group.people.1.email": { message: "Taken" } }); },
     }));
@@ -305,7 +306,7 @@ describe("nested rows without timing", () => {
   });
 
   it("stay with their own field when two groups hold the same object", async () => {
-    const group = { people: each({ id: field(""), email: schemaField(email, "") }, { keyOf }) };
+    const group = fieldset({ people: each({ id: field(""), email: schemaField(email, "") }, { keyOf }) });
     const { form } = mountDefinition(defineChecked({ fields: { left: group, right: group }, defaultValues: {} }));
     const [left, right] = [form.field("left"), form.field("right")];
     const shared = { people: [{ id: "a", email: "bad" }] };

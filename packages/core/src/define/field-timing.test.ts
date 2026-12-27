@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
+import { fieldset } from "../fields/fieldset.js";
 import { schemaField } from "../fields/schema.js";
 import { mountDefinition } from "../fixtures/mount.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
@@ -61,7 +62,7 @@ function mount(options?: FieldsetTimingOptions) {
       name: field("", validate(required)),
       password: field(""),
       confirm: field("", validateWith(["password"], matches)),
-      address: { city: field(""), zip: field("", validateWhen(["city"], (_zip: string, { city }: { city: string }) => city !== ""), validate((zip: string) => (zip ? undefined : error("No zip")))) },
+      address: fieldset({ city: field(""), zip: field("", validateWhen(["city"], (_zip: string, { city }: { city: string }) => city !== ""), validate((zip: string) => (zip ? undefined : error("No zip")))) }),
     },
     onSubmit: (values) => { onSubmit(values); },
   }));

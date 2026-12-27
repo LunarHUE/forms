@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
+import { fieldset } from "../fields/fieldset.js";
 import type { Row } from "../fields/rows.js";
 import { schemaField } from "../fields/schema.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
@@ -14,7 +15,7 @@ import { withValidation } from "./with-validation.js";
 
 const required = validate((value: string) => (value ? undefined : { message: "Required" }));
 const notes = each({ id: field(""), text: field("", required) }, { keyOf: ({ id }) => id });
-const tasks = each({ id: field(""), name: field("", required), at: { city: field("", required) }, notes }, { keyOf: ({ id }) => id });
+const tasks = each({ id: field(""), name: field("", required), at: fieldset({ city: field("", required) }), notes }, { keyOf: ({ id }) => id });
 type Note = { id: string; text: string };
 type Task = { id: string; name: string; at: { city: string }; notes: Note[] };
 type Values = { tasks: Task[] };
@@ -119,8 +120,9 @@ describe("withValidation", () => {
   it("follows the issues of a group, a row and the array, and rolls them back", async () => {
     const checked = field(
       tasks,
-      validateRows<Task>(() => [{ message: "Row", path: [0] }]),
-      validate<Task[]>(() => ({ message: "All" })),
+      // One check, since a second one wouldn't run. The types only allow a path to a row.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      validateRows<Task>(() => [{ message: "Row", path: [0] }, { message: "All", path: [] as never }]),
     );
     const { form, rows } = mount([{ ...task("a", "A"), at: { city: "" } }, task("b", "B")], checked);
     const a = at(rows, 0);
@@ -149,7 +151,7 @@ describe("withValidation", () => {
   it("drops the issue of a whole nested row with its parent, and brings it back with a rollback", async () => {
     const plain = each({ id: field(""), text: field("") }, { keyOf: ({ id }) => id });
     const inner = field(plain, validateRows<Note>((rows) => rows.flatMap(({ text }, index) => (text ? [] : [{ message: "Empty", path: [index] }]))));
-    const checked = each({ id: field(""), name: field(""), at: { city: field("") }, notes: inner }, { keyOf: ({ id }) => id });
+    const checked = each({ id: field(""), name: field(""), at: fieldset({ city: field("") }), notes: inner }, { keyOf: ({ id }) => id });
     const { form, rows } = mount([task("a", "A", note("n1", "ok"), note("n2")), task("b", "B", note("n1"))], checked);
     const a = at(rows, 0);
     await form.submit();

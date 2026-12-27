@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { each } from "../../fields/each.js";
 import { field, validate } from "../../fields/field.js";
+import { fieldset } from "../../fields/fieldset.js";
 import { mountDefinition } from "../../fixtures/mount.js";
 import { validateWhen } from "../../validation/conditions.js";
 import { validateWith } from "../../validation/dependencies.js";
@@ -58,13 +59,13 @@ function mount(members: readonly Member[], options?: FieldsetTimingOptions) {
   const mounted = mountDefinition(pipe(define, withFields, withRows, withTimedValidation(fieldTiming(options)))({
     fields: {
       members: each(row, { keyOf: ({ id }) => id }),
-      range: {
+      range: fieldset({
         min: field(0),
         max: field(9, validateWith(["min"], (max: number, { min }: { min: number }) => {
           if (max < 0) throw offline;
           return max < min ? error("Below min") : undefined;
         })),
-      },
+      }),
       // Reads a whole group and a whole array.
       size: field(0, validateWith(["range", "members"], (size: number, values: { range: Range; members: readonly { id: number }[] }) => {
         checkedSize(size);

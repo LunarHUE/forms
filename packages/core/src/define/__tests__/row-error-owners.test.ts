@@ -122,3 +122,14 @@ describe("a success after a rejection and a manual row error", () => {
     expect(errors()).toEqual([at(0, taken), at(1, manual)]);
   });
 });
+
+it("keeps a path supplied to the array separate from errors owned by a row", async () => {
+  const { form, first, errors } = await mount();
+  const arrayError = { ...manual, path: ["members", 0, "name"] };
+  form.field("members").setErrors([arrayError]);
+  expect(first.get().errors).toEqual([]);
+  first.setErrors(taken);
+  expect(errors()).toEqual([arrayError, at(0, taken)]);
+  first.setErrors([]);
+  expect(errors()).toEqual([arrayError]);
+});

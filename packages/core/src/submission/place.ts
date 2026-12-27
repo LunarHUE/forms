@@ -1,4 +1,5 @@
 import type { FormError, Many } from "../errors.js";
+import { errorList } from "../internal/write.js";
 import { hasOwn, own } from "../internal/equality.js";
 import type { FormKey, FormState } from "../internal/form-state.js";
 import type { DeepReadonly } from "../value.js";
@@ -18,8 +19,6 @@ export interface ErrorPlacement<V, E = FormError> {
   readonly applied: readonly FormKey<V>[];
   readonly unapplied: readonly UnappliedErrors<V, E>[];
 }
-
-const isList = <E>(errors: Many<E>): errors is readonly E[] => Array.isArray(errors);
 
 /**
  * Puts a refused submission's errors on the fields that still hold what was
@@ -57,7 +56,7 @@ export function placeErrors<E>(
     const { values } = form.get();
     for (const [name, entry] of Object.entries(errors)) {
       if (entry === undefined) continue;
-      const list = isList(entry) ? entry : [entry];
+      const list = errorList(entry);
       if (list.length === 0) continue;
       if (!hasOwn(input, name) && !hasOwn(values, name)) unapplied.push({ name, reason: "unknown", errors: list });
       else if (!Object.is(own(input, name), own(values, name))) unapplied.push({ name, reason: "changed", errors: list });

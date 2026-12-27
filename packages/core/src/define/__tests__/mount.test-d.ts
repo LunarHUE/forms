@@ -4,7 +4,7 @@ import { featurePlan, type PlannedFeature } from "../../features/plan.js";
 import type { Settlement, SubmissionEngine } from "../../submission/engine.js";
 import type { PlatformAbortSignal } from "../../value.js";
 import { defineForm, type Definition, type ResolvedDefinition } from "../definition.js";
-import type { Submission } from "../mount.js";
+import type { Submission } from "../../fixtures/mount-instance.js";
 import { mount } from "../../fixtures/mount-plan.js";
 import { pipe } from "../pipe.js";
 

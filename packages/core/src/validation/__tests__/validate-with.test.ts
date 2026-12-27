@@ -30,10 +30,8 @@ describe("validateWith", () => {
     expect(target.checks[2]).toBe(required);
     expect(base.checks).toHaveLength(1);
     expect(Object.keys(base["~dependsOn"])).toEqual(["name"]);
-    expect(checkField(target, "", { password: "b" })).toEqual([
-      { source: "returned", error: error("Passwords differ") },
-      { source: "returned", error: error("Required") },
-    ]);
+    expect(checkField(target, "", { password: "b" })).toEqual([{ source: "returned", error: error("Passwords differ") }]);
+    expect(checkField(target, "", { password: "" })).toEqual([{ source: "returned", error: error("Required") }]);
   });
 
   it("starts a field without a default", () => {

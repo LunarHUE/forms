@@ -4,7 +4,7 @@ import { pipe } from "../../define/pipe.js";
 import { withFields } from "../../define/with-fields.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
 import { field, validate, type DefaultField, type Field, type FieldInput, type FieldOutput } from "../field.js";
-import type { FieldsetInput, FieldsetOutput } from "../fieldset.js";
+import { fieldset, type FieldsetInput, type FieldsetOutput } from "../fieldset.js";
 import { parseField, schemaField, type DefaultSchemaField, type SchemaField } from "../schema.js";
 
 type Role = "admin" | "user";
@@ -88,7 +88,7 @@ it("types the parsed output and may return a promise", () => {
 
 it("composes with withFields", () => {
   const define = pipe(defineForm, withFields);
-  const fields = { name: field(""), event: { due: field(schemaField(date), limit(10)), role: schemaField(roles, "user") } };
+  const fields = { name: field(""), event: fieldset({ due: field(schemaField(date), limit(10)), role: schemaField(roles, "user") }) };
   interface Input {
     name: string;
     event: { due: string; role: Role };

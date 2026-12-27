@@ -1,8 +1,8 @@
 import type { FieldsetError } from "../define/with-output.js";
 import type { Fieldset } from "../fields/fieldset.js";
 import { hasOwn, own, sameAt } from "../internal/equality.js";
-import { findRow } from "../internal/find-row.js";
 import type { FieldsetIssue, FieldsetPath } from "./fieldset.js";
+import type { RowReconciler } from "./reconcile-rows.js";
 
 /** The error a form with field validation shows for an issue, whether a submit or a timing found it. */
 export const toError = (found: FieldsetIssue): FieldsetError =>
@@ -46,7 +46,9 @@ export function currentPath(fields: Fieldset, issue: FieldsetIssue, before: unkn
       if (!Array.isArray(was) || !Array.isArray(is)) return undefined;
       at++;
       const index = Number(path[at]);
-      const next = findRow(was, is, index, own(node, "keyOf"));
+      // `each` sets it, so that a form without rows doesn't ship the lookup.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      const next = (own(node, "~reconcile") as RowReconciler).findRow(was, is, index, own(node, "keyOf"));
       if (next === undefined || next < 0) return undefined;
       current[at] = next;
       [group, before, after] = [own(node, "row"), was[index], is[next]];

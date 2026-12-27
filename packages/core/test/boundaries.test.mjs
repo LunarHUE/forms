@@ -46,11 +46,12 @@ function check(root, pattern, rules) {
   return { files: files.map(name), violations };
 }
 
-test("the package has one entry and no dependencies", () => {
+test("the package has no dependencies, and schema libraries only as optional peers", () => {
   const manifest = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
-  expect(Object.keys(manifest.exports)).toEqual([".", "./package.json"]);
+  expect(Object.keys(manifest.exports)).toEqual([".", "./adapter", "./valibot", "./zod", "./package.json"]);
   expect(manifest).not.toHaveProperty("dependencies");
-  expect(manifest).not.toHaveProperty("peerDependencies");
+  expect(Object.keys(manifest.peerDependencies)).toEqual(["valibot", "zod"]);
+  expect(manifest.peerDependenciesMeta).toEqual({ valibot: { optional: true }, zod: { optional: true } });
 });
 
 for (const format of ["esm", "cjs"]) {
@@ -63,6 +64,11 @@ for (const format of ["esm", "cjs"]) {
 
   test(`${format} entry loads no package`, () => {
     expect(check(root, "index.js", [])).toEqual({ files: ["index.js"], violations: [] });
+  });
+
+  // The schema entries read a schema's own members, so only their types come from the library.
+  test.each(["adapter.js", "valibot.js", "zod.js"])(`${format} %s loads neither the root entry nor a package`, (file) => {
+    expect(check(root, file, [entry])).toEqual({ files: [file], violations: [] });
   });
 
   test.each(dirs)(`${format} %s modules load neither the entry nor a package`, (dir) => {

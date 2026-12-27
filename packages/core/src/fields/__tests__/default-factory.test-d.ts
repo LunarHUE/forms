@@ -6,7 +6,7 @@ import type { StandardSchemaV1 } from "../../standard-schema.js";
 import { defaultFactory } from "../default-factory.js";
 import { each } from "../each.js";
 import { field, validate, type Field, type FieldInput, type FieldOutput } from "../field.js";
-import { fieldsetDefaults, type FieldsetOutput } from "../fieldset.js";
+import { fieldset, fieldsetDefaults, type FieldsetOutput } from "../fieldset.js";
 import { schemaField } from "../schema.js";
 
 type Role = "admin" | "user";
@@ -73,7 +73,7 @@ describe("the step", () => {
 });
 
 describe("in a fieldset", () => {
-  const fields = { home: address, nested: { role: schemaField(roles), work: address } };
+  const fields = { home: address, nested: fieldset({ role: schemaField(roles), work: address }) };
 
   it("counts as a default, and only for its own field", () => {
     expectTypeOf(fieldsetDefaults({ address })).toEqualTypeOf<{ address: Address }>();

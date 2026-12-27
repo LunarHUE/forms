@@ -1,6 +1,7 @@
 import { describe, expectTypeOf, it } from "vitest";
 import { each } from "../../fields/each.js";
 import { field, validate } from "../../fields/field.js";
+import { fieldset } from "../../fields/fieldset.js";
 import type { KeyedRows } from "../../fields/keyed-rows.js";
 import { type DefaultSchemaField, schemaField } from "../../fields/schema.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
@@ -67,7 +68,7 @@ describe("schemas as fields", () => {
 
   it("spreads, replaces and extends a map", () => {
     const form = defineForm((props: { age: string }) => ({
-      fields: { ...schemas, name: field("Custom", schemas.name), invite: field("", required), at: { city: text } },
+      fields: { ...schemas, name: field("Custom", schemas.name), invite: field("", required), at: fieldset({ city: text }) },
       defaultValues: { age: props.age, role: "user" as const, at: { city: "Oslo" } },
       onSubmit: async (values, ctx) => {
         expectTypeOf(values).toEqualTypeOf<{ name: string; age: number; role: Role; invite: string; at: { city: string } }>();
@@ -88,11 +89,20 @@ describe("schemas as fields", () => {
     defineForm({ fields: schemas, defaultValues: { name: "", age: "" } });
     // @ts-expect-error the default is the input
     defineForm({ fields: { age: count }, defaultValues: { age: 1 } });
-    const known = defineKnown({ fields: { name: text, at: { city: text }, wrapped: field(schemaField(text), required) } });
+    const known = defineKnown({ fields: { name: text, at: fieldset({ city: text }), wrapped: field(schemaField(text), required) } });
     expectTypeOf<InputOf<typeof known>>().toEqualTypeOf<{ name: string; at: { city: string }; wrapped: string }>();
     // @ts-expect-error defaultOf knows only the text
     defineKnown({ fields: schemas });
     defineKnown({ fields: schemas, defaultValues: { age: "", role: "user" } });
+  });
+
+  it("need fieldset() around a nested map, in extraFields too", () => {
+    const form = defineForm({ schema: user, extraFields: { more: fieldset({ note: field(""), city: text }) }, defaultValues: { ...defaultValues, more: { city: "" } } });
+    expectTypeOf<InputOf<typeof form>["more"]>().toEqualTypeOf<{ note: string; city: string }>();
+    // @ts-expect-error A plain map isn't a group.
+    defineForm({ schema: user, extraFields: { more: { note: field("") } }, defaultValues });
+    // @ts-expect-error Nor is one of schemas.
+    defineForm({ fields: { at: { city: text } }, defaultValues: { at: { city: "" } } });
   });
 
   it("checks the fields against each other, and has no extraFields", () => {
@@ -202,7 +212,7 @@ describe("a schema for the form", () => {
     defineSome({ schema: keyed, defaultValues: { a: "" } });
     const some = defineSome({ schema: keyed, defaultValues: { at: { b: "" } } });
     expectTypeOf<InputOf<typeof some>>().toEqualTypeOf<{ a: string; at: { b: string } }>();
-    defineSome({ schema: keyed, fields: { at: { b: field("") } } });
+    defineSome({ schema: keyed, fields: { at: fieldset({ b: field("") }) } });
     // @ts-expect-error at may be missing
     pipe(define, withFields, withValidation, withSchema({ defaultOf: optional }))({ schema: keyed });
     const defineNone = pipe(define, withFields, withValidation, withSchema({ defaultOf: (_schema: StandardSchemaV1) => undefined }));
@@ -220,7 +230,7 @@ describe("a schema for the form", () => {
   it("asks for no defaults of a schema that defaultOf takes, when its type doesn't tell the keys", () => {
     const defineAny = pipe(define, withFields, withValidation, withSchema({ defaultOf: unknowing }));
     defineAny({ schema: keyed });
-    const form = defineAny({ schema: keyed, fields: { a: field(required), at: { b: field(required) } }, extraFields: { c: field("") } });
+    const form = defineAny({ schema: keyed, fields: { a: field(required), at: fieldset({ b: field(required) }) }, extraFields: { c: field("") } });
     expectTypeOf<InputOf<typeof form>>().toEqualTypeOf<{ a: string; at: { b: string }; c: string }>();
     // @ts-expect-error the extra has none
     defineAny({ schema: keyed, extraFields: { c: field(required) } });
@@ -285,7 +295,7 @@ describe("the steps before it", () => {
     const plain = defineForm({ schema: user, defaultValues });
     const useForms = () => {
       const { form } = whole["~mount"]();
-      expectTypeOf(form.rows("tags")).toEqualTypeOf<KeyedRows<{ id: string }>>();
+      expectTypeOf(form.rows("tags")).toExtend<KeyedRows<{ id: string }>>();
       expectTypeOf(form.field("age")).toEqualTypeOf<TimedHandle<string>>();
       expectTypeOf(form.field("")).toEqualTypeOf<TimedHandle<undefined>>();
       const all = form.validate();

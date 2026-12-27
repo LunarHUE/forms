@@ -4,7 +4,7 @@ import { field, validate } from "../../fields/field.js";
 import { schemaField } from "../../fields/schema.js";
 import { mountDefinition } from "../../fixtures/mount.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
-import { debounceAsync } from "../../validation/debounce-async.js";
+import { debounce } from "../../validation/debounce.js";
 import { validateWith } from "../../validation/dependencies.js";
 import type { FieldsetTimingOptions } from "../../validation/fieldset-timing.js";
 import { validateAsync } from "../../validation/validate-async.js";
@@ -58,7 +58,7 @@ function mount(options: FieldsetTimingOptions = { on: "input" }) {
   const mounted = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming(options)))({
     fields: {
       name: field("", ask),
-      slow: field("", ask, debounceAsync(300)),
+      slow: field("", debounce(300, ask)),
       code: schemaField(schema, ""),
       plain: field("", validate((value: string) => (value ? undefined : error("Required")))),
       confirm: field("", validateWith(["plain"], (_confirm: string, _values: { plain: string }) => undefined), ask),

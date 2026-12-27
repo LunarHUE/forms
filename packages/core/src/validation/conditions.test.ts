@@ -85,7 +85,7 @@ describe("submitWhen alone", () => {
     const fields = { source: field(""), n: field(schemaField(count), submitted, validate(check)) };
     expect(validateFieldset(fields, { source: "", n: "draft" })).toMatchObject({
       status: "invalid",
-      issues: [{ source: "returned", path: ["n"] }, { source: "schema", path: ["n"] }],
+      issues: [{ source: "schema", path: ["n"] }],
     });
     expect(validateFieldset(fields, { source: "", n: "1" })).toStrictEqual({ status: "valid", output: { source: "" } });
   });

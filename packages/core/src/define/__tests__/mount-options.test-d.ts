@@ -5,7 +5,7 @@ import type { Settlement, SubmissionEngine } from "../../submission/engine.js";
 import type { PlatformAbortSignal } from "../../value.js";
 import { defineForm, type Definition, type ResolvedDefinition } from "../definition.js";
 import { configOption, type ConfigOption, type ExtendedDefinition } from "../extension.js";
-import type { Submission } from "../mount.js";
+import type { Submission } from "../../fixtures/mount-instance.js";
 import { mount } from "../../fixtures/mount-plan.js";
 import { pipe } from "../pipe.js";
 

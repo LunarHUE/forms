@@ -1,4 +1,5 @@
 import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
+import type { NestedMembers } from "../fields/nested-handles.js";
 import type { StateHandle } from "../internal/field-handle.js";
 import type { FormKey, FormState } from "../internal/form-state.js";
 import type { CheckSiblings, validateFieldset } from "../validation/fieldset.js";
@@ -15,10 +16,15 @@ export interface TimedHandle<T> extends StateHandle<T, FieldsetError> {
   readonly pending: FieldPending;
 }
 
+export type TimedHandles<F extends Fieldset> = <K extends FormKey<FieldsetInput<F>>>(key: K) => TimedHandle<FieldsetInput<F>[K]> & NestedMembers<F[K], FieldsetError>;
+
 /** What a timing changes on a form. */
 export interface TimedMembers<F extends Fieldset> extends Pick<FieldsetTiming<F>, "validate"> {
-  /** Returns the handle of a top-level field, the same one on every call. Its `setValue` also checks. */
-  readonly field: <K extends FormKey<FieldsetInput<F>>>(key: K) => TimedHandle<FieldsetInput<F>[K]>;
+  /**
+   * Returns the handle of a top-level field, the same one on every call. Its `setValue` also checks.
+   * So does that of a handle inside a fieldset, which checks the whole fieldset. Only top-level ones have `handleBlur` and `pending`.
+   */
+  readonly field: TimedHandles<F>;
 }
 
 type Form<F extends Fieldset, Result, Intent, Call extends readonly unknown[]> = HeadlessForm<FieldsetInput<F>, Result, FieldsetError, Intent, Call>;
@@ -155,7 +161,7 @@ export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource 
           }
           // The map has under each key the handle that was made for it.
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-          return handle as TimedHandle<Values[K]>;
+          return handle as TimedHandle<Values[K]> & NestedMembers<F[K], FieldsetError>;
         };
         return {
           ...form,

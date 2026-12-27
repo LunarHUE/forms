@@ -1,7 +1,7 @@
 // Schemas from Zod as the fields of a form.
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { define, each, field, pipe, schemaField, validate, withFields, withRows, withSchema, withValidation } from "../../index.js";
+import { define, each, field, fieldset, pipe, schemaField, validate, withFields, withRows, withSchema, withValidation } from "../../index.js";
 import { mount } from "./fixtures/mount.js";
 import { defaultOf } from "./fixtures/zod.js";
 
@@ -67,7 +67,7 @@ describe("defaults", () => {
 describe("instances", () => {
   it("get their own defaults from one declaration, also through later steps", () => {
     const place = field(schemaField(address), validate((value: { city: string }) => (value.city ? undefined : { message: "Required" })));
-    const definition = defineForm({ fields: { billing: place, nested: { shipping: place }, tags: z.array(z.string()) } });
+    const definition = defineForm({ fields: { billing: place, nested: fieldset({ shipping: place }), tags: z.array(z.string()) } });
     const [first, second] = [mount(definition), mount(definition)];
     const { billing, nested, tags } = first.get().values;
     const start = { billing: { city: "", tags: [] }, nested: { shipping: { city: "", tags: [] } }, tags: [] };

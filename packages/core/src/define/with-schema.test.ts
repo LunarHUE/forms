@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
+import { fieldset } from "../fields/fieldset.js";
 import { schemaField } from "../fields/schema.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import { submitWhen } from "../validation/conditions.js";
-import { debounceAsync } from "../validation/debounce-async.js";
+import { debounce } from "../validation/debounce.js";
 import { validateWith } from "../validation/dependencies.js";
 import { validateAsync } from "../validation/validate-async.js";
 import { define } from "./define.js";
@@ -93,7 +94,7 @@ describe("field with a schema", () => {
 
 describe("schemas as fields", () => {
   it("takes a map with an override, an extra field and a group", async () => {
-    const schemas = { name: text(), age: count(), at: { city: text() } };
+    const schemas = { name: text(), age: count(), at: fieldset({ city: text() }) };
     const form = mount(defineForm({
       fields: { ...schemas, name: field("Custom", schemas.name), extra: field("", required) },
       defaultValues: { age: "x", at: { city: "" } },
@@ -118,7 +119,7 @@ describe("schemas as fields", () => {
     const defaultOf = vi.fn<(schema: StandardSchemaV1) => { value: unknown } | undefined>((schema) =>
       schema === tags ? { value: [] } : schema === name ? { value: undefined } : undefined);
     const definition = pipe(define, withFields, withValidation, withSchema({ defaultOf }))({
-      fields: { name, given: name, own: field("own", name), at: { tags }, wrapped: field(schemaField(tags)), other },
+      fields: { name, given: name, own: field("own", name), at: fieldset({ tags }), wrapped: field(schemaField(tags)), other },
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
       defaultValues: { given: undefined as never, other: "x" },
     });
@@ -128,7 +129,7 @@ describe("schemas as fields", () => {
     expect(first).toStrictEqual({ name: undefined, given: undefined, own: "own", at: { tags: [] }, wrapped: [], other: "x" });
     expect(second.at.tags).not.toBe(first.at.tags);
     expect(defaultOf.mock.calls.map(([schema]) => schema)).toEqual([name, tags, tags, name, tags, tags]);
-    const missing = pipe(define, withFields, withValidation, withSchema({ defaultOf }))({ fields: { at: { other } } });
+    const missing = pipe(define, withFields, withValidation, withSchema({ defaultOf }))({ fields: { at: fieldset({ other }) } });
     expect(() => missing.resolve()).toThrow('"at.other" has no default.');
   });
 });
@@ -172,11 +173,15 @@ describe("a schema for the form", () => {
     expect([schema.run.mock.calls.length, seats.run.mock.calls.length]).toEqual([3, 3]);
   });
 
-  it("puts an override's own checks before the schema's issues, and an unknown path on the form", async () => {
-    const schema = schemaOf<{ name: string }, { name: string }>(() => issues(["Bad", "name"], ["Lost", "renamed", 0]));
-    const form = mount(defineForm({ schema, fields: { name: field("", required) } }));
+  it("runs before an override's own checks, and puts an unknown path on the form", async () => {
+    const schema = schemaOf<{ name: string }, { name: string }>(({ name }) => issues(...(name ? [["Bad", "name"] as [string, string]] : []), ["Lost", "renamed", 0]));
+    const form = mount(defineForm({ schema, fields: { name: field("x", validate(() => ({ message: "Own" }))) } }));
     await form.submit();
-    expect(messages(form.field("name"))).toEqual(["Missing", "Bad"]);
+    expect(messages(form.field("name"))).toEqual(["Bad"]);
+    // An issue of the form alone stops no field.
+    form.field("name").setValue("");
+    await form.submit();
+    expect(messages(form.field("name"))).toEqual(["Own"]);
     expect(form.field("").get().errors).toEqual([{ message: "Lost", path: ["", "renamed", 0] }]);
   });
 
@@ -191,7 +196,7 @@ describe("a schema for the form", () => {
     const defineKnown = pipe(define, withFields, withValidation, known);
     const definition = defineKnown({
       schema,
-      fields: { a: field("field"), at: { c: field(required), d: field(validate((_value: string[]) => undefined)) } },
+      fields: { a: field("field"), at: fieldset({ c: field(required), d: field(validate((_value: string[]) => undefined)) }) },
       extraFields: { more: field("extra") },
     });
     const first = definition.resolve().defaultValues;
@@ -330,7 +335,7 @@ describe("a schema for a form with timed checks", () => {
       const longer = vi.fn<(again: string, values: { password: string }) => undefined>();
       const form = mount(defineTimed({
         schema: account(),
-        fields: { name: field("", free, debounceAsync(100)), again: field("", validateWith(["password"], longer)) },
+        fields: { name: field("", debounce(100, free)), again: field("", validateWith(["password"], longer)) },
         defaultValues: { password: "" },
       }));
       form.field("name").setValue("taken");
@@ -338,8 +343,8 @@ describe("a schema for a form with timed checks", () => {
       form.field("again").setValue("y");
       longer.mockClear();
       form.field("password").setValue("x");
-      // It has an answer for this name, and only the other check reads the password.
-      expect([asked, form.field("name").pending.get(), longer.mock.calls.length]).toEqual([["taken"], false, 1]);
+      // It has an answer for this name, and the schema refused the other field before its check.
+      expect([asked, form.field("name").pending.get(), longer.mock.calls.length]).toEqual([["taken"], false, 0]);
       expect([messages(form.field("name")), messages(form.field("again"))]).toEqual([["Taken"], ["Different"]]);
       form.field("name").setValue("Ada");
       await vi.advanceTimersByTimeAsync(100);
@@ -363,8 +368,8 @@ describe("a schema for a form with timed checks", () => {
       });
       return mount(defineTimed({
         schema: account(),
-        fields: { name: field("", free, debounceAsync(300)) },
-        extraFields: { note: field(""), code: field("", free, debounceAsync(300)) },
+        fields: { name: field("", debounce(300, free)) },
+        extraFields: { note: field(""), code: field("", debounce(300, free)) },
         defaultValues: { password: "", again: "" },
       }));
     };
@@ -397,6 +402,8 @@ describe("a schema for a form with timed checks", () => {
 
     it("keeps the answer of the field whose check wasn't aborted", async () => {
       const form = make(quiet, 100);
+      // The schema refuses an empty name.
+      form.field("name").setValue("Ada");
       const all = form.validate(["name", "code"]);
       // Only the check of `name` is aborted.
       form.field("name").setValue("taken");
@@ -404,7 +411,7 @@ describe("a schema for a form with timed checks", () => {
       expect(await all).toEqual({ status: "cancelled" });
       form.field("password").setValue("1");
       form.field("password").setValue("2");
-      expect([messages(form.field("name")), asked]).toEqual([["Taken"], ["", "", "taken"]]);
+      expect([messages(form.field("name")), asked]).toEqual([["Taken"], ["Ada", "", "taken"]]);
     });
 
     it("checks at once when it is blurred, and after a cancelled validate", async () => {
@@ -433,6 +440,51 @@ describe("a schema for a form with timed checks", () => {
       const submitted = form.submit();
       await vi.advanceTimersByTimeAsync(400);
       expect([(await submitted).status, messages(form.field("name"))]).toEqual(["invalid", ["Taken"]]);
+    });
+  });
+
+  describe("as the first step of its fields", () => {
+    interface Team { readonly name: string; readonly members: { readonly email: string }[] }
+    const calls: string[] = [];
+    const seen = (where: string) => validate((value: unknown) => { calls.push(`${where} ${JSON.stringify(value)}`); });
+    /** Refuses every empty string where it is. */
+    const check = (value: Team) => {
+      const found: [string, ...PropertyKey[]][] = [
+        ...(value.name ? [] : [["Empty", "name"] as [string, string]]),
+        ...value.members.flatMap(({ email }, index) => (email ? [] : [["Empty", "members", index, "email"] as [string, ...PropertyKey[]]])),
+      ];
+      return found.length > 0 ? issues(...found) : { value };
+    };
+    const members = field(each({ email: field("", seen("email")) }), seen("members"));
+    const make = (schema: StandardSchemaV1<Team, Team>) => mount(pipe(define, withFields, withRows, withTimedValidation(fieldTiming({ on: "input" })), withSchema())({
+      schema,
+      fields: { name: field("", seen("name")), members },
+      extraFields: { note: field("", seen("note")) },
+      defaultValues: { members: [{ email: "" }, { email: "b" }] },
+    }));
+    beforeEach(() => { calls.length = 0; });
+
+    it("stops only the fields it refused, down to one row's", async () => {
+      const form = make(schemaOf<Team, Team>(check));
+      expect(await form.submit()).toMatchObject({ status: "invalid" });
+      expect(calls).toEqual(['members [{"email":""},{"email":"b"}]', 'email "b"', 'note ""']);
+    });
+
+    it("lets the checks wait for an asynchronous one, and starts none for an edit that is replaced", async () => {
+      const waiting: (() => void)[] = [];
+      const form = make(schemaOf<Team, Team>((value: Team) => new Promise((resolve) => waiting.push(() => { resolve(check(value)); }))));
+      form.field("name").setValue("a");
+      form.field("name").setValue("ab");
+      expect(calls).toEqual([]);
+      for (const answer of waiting) answer();
+      await vi.waitFor(() => { expect(form.field("name").pending.get()).toBe(false); });
+      expect(calls).toEqual(['name "ab"']);
+    });
+
+    it("leaves only the extra fields' checks when it throws", async () => {
+      const form = make(schemaOf<Team, Team>(() => { throw new Error("broken"); }));
+      expect(await form.submit()).toMatchObject({ status: "failed" });
+      expect(calls).toEqual(['note ""']);
     });
   });
 

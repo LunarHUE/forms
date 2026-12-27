@@ -1,3 +1,4 @@
+import { rowReconciler, type RowReconciler } from "../validation/reconcile-rows.js";
 import type { DefaultField } from "./field.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "./fieldset.js";
 
@@ -5,6 +6,8 @@ import type { Fieldset, FieldsetInput, FieldsetOutput } from "./fieldset.js";
 export interface EachField<T extends Fieldset = Fieldset> extends DefaultField<FieldsetInput<T>[], FieldsetOutput<T>[]> {
   /** Tells the rows' declaration from metadata that a step named `row`. */
   readonly "~each": true;
+  /** Internal: moves validation issues with the rows. It is on the field so that a form without `each` doesn't ship it. */
+  readonly "~reconcile": RowReconciler;
   /** The fields of each row. Pass a complete item to `rows.insert(index, item)`. */
   readonly row: T;
   // A method, so that a step for any `EachField` takes one with a narrower row.
@@ -47,5 +50,5 @@ export function each<T extends Fieldset>(rowFields: T, options: EachOptions<NoIn
   // A getter that made a new array would turn into one shared array when a step spreads the field.
   Object.freeze(defaultValue);
   const { keyOf } = options;
-  return { "~field": true, "~each": true, checks: [], defaultValue, row: rowFields, ...(keyOf && { keyOf }) };
+  return { "~field": true, "~each": true, "~reconcile": rowReconciler, checks: [], defaultValue, row: rowFields, ...(keyOf && { keyOf }) };
 }

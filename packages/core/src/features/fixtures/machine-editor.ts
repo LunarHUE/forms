@@ -12,7 +12,7 @@ import { withTimedValidation } from "../../define/with-validation.js";
 import type { FormError } from "../../errors.js";
 import { each } from "../../fields/each.js";
 import { field, validate } from "../../fields/field.js";
-import type { FieldsetInput, FieldsetOutput } from "../../fields/fieldset.js";
+import { fieldset, type FieldsetInput, type FieldsetOutput } from "../../fields/fieldset.js";
 import { schemaField } from "../../fields/schema.js";
 import { mountDefinition } from "../../fixtures/mount.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
@@ -35,7 +35,7 @@ const required = validate((value: string) => (value.trim() ? undefined : { messa
 
 const fields = {
   name: field("", required),
-  network: { hostname: field("", required), address: field("") },
+  network: fieldset({ hostname: field("", required), address: field("") }),
   disks: each({ id: field(""), label: field("", required), size: schemaField(gigabytes, "") }, { keyOf: ({ id }) => id }),
 };
 

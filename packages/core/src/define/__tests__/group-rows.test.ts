@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mount as mountDefinition } from "../../__tests__/contracts/fixtures/mount.js";
 import { each } from "../../fields/each.js";
 import { field, validate } from "../../fields/field.js";
+import { fieldset } from "../../fields/fieldset.js";
 import { validateAsync } from "../../validation/validate-async.js";
 import { define } from "../define.js";
 import { fieldTiming } from "../field-timing.js";
@@ -22,7 +23,7 @@ const [a, b, c] = [person("a"), person("b", "ok"), person("c", "ok", "ok", "bad 
 /** People in a group of the form, and in a group of the second of two tracked rows. */
 function mount(keyed = true) {
   const row = { id: field(""), name: field("", good), tags: each({ id: field(""), label: field("", good) }, { keyOf }) };
-  const group = { title: field(""), people: each(row, keyed ? { keyOf } : {}) };
+  const group = fieldset({ title: field(""), people: each(row, keyed ? { keyOf } : {}) });
   const form = mountDefinition(pipe(define, withFields, withRows, withValidation)({
     fields: { group, teams: each({ id: field(""), group }, { keyOf }) },
     defaultValues: {
@@ -123,7 +124,7 @@ describe("issues of rows in a group", () => {
   it("move while a new timed check is pending", async () => {
     const check = validateAsync((value: string) => Promise.resolve(value === "bad" ? { message: "Bad" } : undefined));
     const form = mountDefinition(pipe(define, withFields, withRows, withTimedValidation(fieldTiming()))({
-      fields: { group: { people: each({ id: field(""), name: field("", check) }, { keyOf }) } },
+      fields: { group: fieldset({ people: each({ id: field(""), name: field("", check) }, { keyOf }) }) },
       defaultValues: { group: { people: [{ id: "a", name: "bad" }, { id: "b", name: "ok" }] } },
     }));
     await form.submit();

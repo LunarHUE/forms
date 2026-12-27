@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import * as adapter from "./adapter.js";
 import { latestEngine } from "./define/fixtures/latest-engine.js";
-import { configOption, define, each, field, pipe, withEngine, withFields, withRows, type ConfigOption } from "./index.js";
+import { configOption, define, each, field, fieldset, pipe, withEngine, withFields, withRows, type ConfigOption } from "./index.js";
 import * as root from "./index.js";
 
 interface Summary extends ConfigOption {
@@ -15,6 +16,11 @@ function mount<D extends root.MountableDefinition>(definition: D, ...args: root.
   return instance as root.DefinitionInstance & { readonly form: root.FormFrom<D> };
 }
 const withSummary = configOption<Summary>("summary");
+
+it("leaves what only the adapters use to their own entry", () => {
+  expect(Object.keys(adapter)).toEqual(["makeWithUI"]);
+  for (const name of [...Object.keys(adapter), "encodeSegment"]) expect(root).not.toHaveProperty(name);
+});
 
 describe("define", () => {
   it("mounts a static config", async () => {
@@ -39,7 +45,7 @@ describe("define", () => {
 
 describe("custom definitions", () => {
   it("mounts declared fields with the instance's defaults", async () => {
-    const address = { street: field(""), city: field("Oslo") };
+    const address = fieldset({ street: field(""), city: field("Oslo") });
     const contact = withFields(define)(({ street }: { street: string }) => ({
       fields: { name: field("Ada"), address },
       defaultValues: { address: { street } },
