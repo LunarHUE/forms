@@ -331,6 +331,14 @@ describe("withHistory on nested rows", () => {
 });
 
 describe("withPersist", () => {
+  it("ignores saved keys removed from the field declarations", () => {
+    const storage = createStorage({ draft: JSON.stringify({ title: "saved", removed: true }) });
+    const note = withFields(define)({ fields: { title: field("") } });
+    const instance = connect(withFeatures(note, withPersist({ key: "draft", storage }))["~mount"]());
+    expect(instance.form.get().values).toEqual({ title: "saved" });
+    instance.dispose();
+  });
+
   it("restores and saves each instance under its own key", () => {
     const storage = createStorage({ "note:1": JSON.stringify({ text: "saved" }) });
     const note = withFeatures(

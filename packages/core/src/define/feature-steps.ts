@@ -211,7 +211,7 @@ export function withPersist<Props = unknown>(options: PerForm<string | PersistOp
   return (definition) =>
     withFeature(definition, (props) => {
       const chosen = optionFor(options, props);
-      return { install: (plan, form) => persist(form, chosen)(connected(plan)) };
+      return { install: (plan, form, _update, fields) => persist(form, chosen, fields)(connected(plan)) };
     });
 }
 
