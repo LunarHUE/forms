@@ -10,7 +10,7 @@ import { withReject } from "../define/with-submission.js";
 import { withTimedValidation, withValidation } from "../define/with-validation.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
-import type { Row } from "../fields/rows.js";
+import type { Row, RowList } from "../fields/rows.js";
 import { mountDefinition, withPlan } from "../fixtures/mount.js";
 import { validateWith } from "../validation/dependencies.js";
 import { validateAsync } from "../validation/validate-async.js";
@@ -190,7 +190,7 @@ describe("rollback", () => {
     expect(() => form.run(() => {
       form.rebase(copy(d, a), take);
       expect(ids()).toMatch(/^k\d k0$/);
-      expect(errors()).toEqual([]);
+      expect(errors()).toEqual(["members.1.email First"]);
       throw new Error("undo");
     })).toThrow("undo");
     expect(form.get()).toBe(before);
@@ -262,6 +262,188 @@ describe("arrays", () => {
   it("are one conflict without rows", () => {
     const { form } = mountDefinition(withPlan(define({ defaultValues: { members: start }, onSubmit: () => {} }), (plan, made, update) => pipe(plan, rebase(made, update))));
     expect(form.rebase({ members: [member(1, "new"), b, c] }, take).taken).toEqual([["members"]]);
+  });
+});
+
+interface Partition { id: string; size: number; mount: string }
+interface Disk { id: string; label: string; partitions: Partition[] }
+const partition = (id: string, size = 1, mount = ""): Partition => ({ id, size, mount });
+const disk = (id: string, label = id, ...partitions: Partition[]): Disk => ({ id, label, partitions });
+
+const findRow = ({ items, rows }: RowList<{ id: string }>, id: string): Row => {
+  const row = rows[items.findIndex((item) => item.id === id)];
+  if (!row) throw new Error(`There is no row ${id}.`);
+  return row;
+};
+
+function machine(disks: Disk[], nestedKeys = true) {
+  const part = { id: field(""), size: field(0), mount: field("") };
+  const byKey = { keyOf: ({ id }: { id: string }) => id };
+  const { form } = mountDefinition(withFeatures(
+    defineRows({
+      fields: { disks: each({ id: field(""), label: field(""), partitions: nestedKeys ? each(part, byKey) : each(part) }, byKey) },
+      defaultValues: { disks },
+      onSubmit: () => {},
+    }),
+    withHistory(),
+    withRebase(),
+  ));
+  const rows = form.rows("disks");
+  const diskRow = (id: string) => findRow(rows.get(), id);
+  const partitions = (id: string) => rows.rows(diskRow(id), "partitions");
+  return { form, rows, diskRow, partitions, partRow: (id: string, name: string) => findRow(partitions(id).get(), name) };
+}
+
+describe("keyed rows that one side added or removed", () => {
+  it("keep a local label next to a disk from the server, with the same rows", () => {
+    const { form, rows, diskRow } = machine([disk("a"), disk("b")]);
+    const [first, second] = [diskRow("a"), diskRow("b")];
+    rows.field(first, "label").setValue("mine");
+    rows.field(first, "label").setTouched();
+    const incoming = { disks: [disk("n"), disk("a"), disk("b", "theirs")] };
+    const result = form.rebase(incoming, keepDirty);
+    expect(rows.get().items).toEqual([disk("n"), disk("a", "mine"), disk("b", "theirs")]);
+    expect(rows.get().rows.slice(1)).toEqual([first, second]);
+    expect([diskRow("a"), diskRow("b")]).toEqual([first, second]);
+    // The path has the id that the new row got.
+    expect(result).toEqual({ taken: [["disks", diskRow("n").id], ["disks", second.id, "label"]], kept: [["disks", first.id, "label"]] });
+    expect(rows.field(first, "label").get()).toMatchObject({ dirty: true, touched: true });
+    expect(rows.field(diskRow("n"), "label").get().dirty).toBe(false);
+    expect(form.get().baseline).toEqual(incoming);
+    expect(form.history.status.get()).toEqual({ canUndo: false, canRedo: false });
+    // The next copy still lines up.
+    expect(form.rebase({ disks: [disk("n", "N"), disk("a"), disk("b", "theirs")] }, keepDirty).taken).toEqual([["disks", diskRow("n").id, "label"]]);
+    form.reset();
+    expect(diskRow("a")).toBe(first);
+  });
+
+  it("undo only what came after the rebase, with its rows", () => {
+    const { form, rows, diskRow } = machine([disk("a")]);
+    form.rebase({ disks: [disk("n"), disk("a")] }, keepDirty);
+    const before = rows.get();
+    rows.remove(diskRow("n"));
+    form.history.undo();
+    expect(rows.get()).toBe(before);
+    expect(form.history.undo()).toBe(false);
+    expect(form.get().dirty).toEqual({});
+  });
+
+  it("give a row that is taken back its old identity", () => {
+    const { form, rows, diskRow } = machine([disk("a"), disk("b")]);
+    const row = diskRow("a");
+    rows.remove(row);
+    form.rebase({ disks: [disk("a", "A"), disk("b")] }, take);
+    expect(diskRow("a")).toBe(row);
+    expect(form.get().dirty).toEqual({});
+  });
+
+  it("put the errors at the new index, or drop those of a removed row", () => {
+    const { form, rows, diskRow } = machine([disk("a"), disk("b"), disk("c", "c", partition("p"))]);
+    const label = rows.field(diskRow("c"), "label");
+    label.setErrors({ message: "handle" });
+    form.field("disks").setErrors([
+      ...form.field("disks").get().errors,
+      { message: "gone", path: ["disks", 0, "label"] },
+      { message: "stays", path: ["disks", 1, "label"] },
+      { message: "inner", path: ["disks", 2, "partitions", 0, "size"] },
+    ]);
+    form.rebase({ disks: [disk("b"), disk("n"), disk("n2"), disk("c", "c", partition("q"), partition("p"))] }, take);
+    expect(form.field("disks").get().errors.map(({ path = [], message }) => `${path.join(".")} ${message}`)).toEqual([
+      "disks.3.label handle", "disks.0.label stays", "disks.3.partitions.1.size inner",
+    ]);
+    // The handle still owns its error.
+    label.setErrors([]);
+    expect(messages(form.field("disks").get().errors)).toEqual(["stays", "inner"]);
+  });
+
+  it("refuse a resolved row whose key another one has", () => {
+    const { form } = machine([disk("a")]);
+    const before = form.get();
+    expect(() => form.rebase({ disks: [disk("a"), disk("n")] }, () => ({ value: disk("a") }))).toThrow('Two rows have the key "a".');
+    expect(form.get()).toBe(before);
+    expect(form.rebase({ disks: [disk("a"), disk("n")] }, () => ({ value: disk("m") })).taken).toHaveLength(1);
+    expect(form.get().values.disks.map(({ id }) => id)).toEqual(["a", "m"]);
+  });
+
+  it("stay one conflict in the same place, which the resolver can merge", () => {
+    const { form, rows } = machine([disk("a")]);
+    rows.insert(1, disk("mine"));
+    const incoming = { disks: [disk("a"), disk("theirs")] };
+    const resolve = vi.fn<Resolve>(() => ({ value: [disk("a"), disk("theirs"), disk("mine")] }));
+    form.rebase(incoming, resolve);
+    expect(resolve.mock.calls).toEqual([[{ path: ["disks"], value: [disk("a"), disk("mine")], baseline: [disk("a")], incoming: incoming.disks, dirty: true }]]);
+    expect(rows.get().items.map(({ id }) => id)).toEqual(["a", "theirs", "mine"]);
+    // From here the two are apart.
+    expect(form.rebase({ disks: [disk("a"), disk("theirs", "new")] }, keepDirty).kept).toHaveLength(1);
+    expect(rows.get().items[1]).toEqual(disk("theirs", "new"));
+  });
+});
+
+const twoDisks = () => [disk("a", "a", partition("p", 1), partition("q", 1)), disk("b", "b", partition("p"))];
+
+describe("rows in rows", () => {
+  it.each([["with keys", true], ["without keys", false]])("keep a local size next to a colleague's mount on another partition, %s", (_, keyed) => {
+    const { form, partitions, partRow } = machine(twoDisks(), keyed);
+    const [p, q] = [partRow("a", "p"), partRow("a", "q")];
+    partitions("a").field(p, "size").setValue(5);
+    const result = form.rebase({ disks: [disk("a", "a", partition("p", 1), partition("q", 1, "/srv")), disk("b", "b", partition("p"))] }, keepDirty);
+    expect(partitions("a").get().items).toEqual([partition("p", 5), partition("q", 1, "/srv")]);
+    expect(partitions("a").get().rows).toEqual([p, q]);
+    const id = form.rows("disks").get().rows[0]?.id;
+    expect(result).toEqual({ taken: [["disks", id, "partitions", q.id, "mount"]], kept: [["disks", id, "partitions", p.id, "size"]] });
+  });
+
+  it("merge one from the server into a disk that moved down", () => {
+    const { form, rows, partitions, partRow } = machine(twoDisks());
+    const [p, q] = [partRow("a", "p"), partRow("a", "q")];
+    partitions("a").field(p, "size").setValue(5);
+    const copy = (size: number) => ({ disks: [disk("n", "n", partition("p")), disk("a", "a", partition("p", 1), partition("new"), partition("q", size))] });
+    form.rebase(copy(1), keepDirty);
+    expect(rows.get().items).toEqual([disk("n", "n", partition("p")), disk("a", "a", partition("p", 5), partition("new"), partition("q", 1))]);
+    expect([partRow("a", "p"), partRow("a", "q")]).toEqual([p, q]);
+    expect(form.rebase(copy(9), keepDirty).taken).toEqual([["disks", rows.get().rows[1]?.id, "partitions", q.id, "size"]]);
+  });
+
+  it("still tell a changed key and a move after a kept rebase", () => {
+    for (const edit of ["key", "move"] as const) {
+      const { form, partitions, partRow } = machine(twoDisks());
+      const p = partRow("a", "p");
+      if (edit === "key") partitions("a").field(p, "id").setValue("x");
+      else partitions("a").move(p, 1);
+      for (const size of [2, 3]) {
+        const { kept } = form.rebase({ disks: [disk("a", "a", partition("p", 1), partition("q", size), partition("n")), disk("b", "b", partition("p"))] }, keepDirty);
+        expect(kept).toEqual([["disks", form.rows("disks").get().rows[0]?.id, "partitions"]]);
+      }
+    }
+  });
+
+  it("go back with the run around the rebase, so that the same copy merges again", () => {
+    const { form, partitions } = machine(twoDisks());
+    const incoming = { disks: [disk("a", "a", partition("p", 1), partition("q", 1), partition("n")), disk("b", "b", partition("p"))] };
+    const [before, list] = [form.get(), partitions("a").get()];
+    for (const resolve of [keepDirty, () => ({ value: [partition("z")] })]) {
+      expect(() => form.run(() => {
+        form.rebase(incoming, resolve);
+        throw new Error("undo");
+      })).toThrow("undo");
+    }
+    expect(form.get()).toBe(before);
+    expect(partitions("a").get()).toBe(list);
+    form.rebase(incoming, keepDirty);
+    expect(partitions("a").get().rows.slice(0, 2)).toEqual(list.rows);
+    expect(form.get().dirty).toEqual({});
+    const next = { disks: [disk("a", "a", partition("p", 1), partition("q", 1), partition("n", 1, "/n")), disk("b", "b", partition("p"))] };
+    expect(form.rebase(next, keepDirty).taken).toHaveLength(1);
+    expect(form.get().values).toEqual(next);
+  });
+
+  it("refuse two with one key before anything changes", () => {
+    const { form } = machine(twoDisks());
+    const before = form.get();
+    for (const disks of [[disk("a", "a", partition("p"), partition("p"))], [...twoDisks(), disk("n", "n", partition("p"), partition("p"))]]) {
+      expect(() => form.rebase({ disks }, keep)).toThrow('Two rows have the key "p".');
+    }
+    expect(form.get()).toBe(before);
   });
 });
 
@@ -525,10 +707,10 @@ describe("teardown", () => {
       ));
     };
     expect(() => mount(true)).toThrow("setup");
-    expect(releases).toEqual({ released: 1, hooked: 1 });
-    const { dispose } = mount(false);
-    expect(releases).toEqual({ released: 1, hooked: 2 });
-    dispose();
     expect(releases).toEqual({ released: 2, hooked: 2 });
+    const { dispose } = mount(false);
+    expect(releases).toEqual({ released: 2, hooked: 4 });
+    dispose();
+    expect(releases).toEqual({ released: 4, hooked: 4 });
   });
 });

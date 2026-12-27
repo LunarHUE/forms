@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { planRebase } from "../features/rebase-plan.js";
 import { equalValues } from "../internal/equality.js";
 import { createFormState, type FormState } from "../internal/form-state.js";
-import { createBaselineRows, type RowSides } from "./baseline-rows.js";
+import { compareRows, createBaselineRows, type RowSides } from "./baseline-rows.js";
+import { mergeRows } from "./merge-rows.js";
 import { createRowTracker, type Row, type RowTracker } from "./rows.js";
 
 interface Member {
@@ -46,11 +47,7 @@ function mount({ keyed = true } = {}) {
     expect(list.rows).toHaveLength(list.items.length);
     return [ids(list.rows), ids(members.get().rows)];
   };
-  const compare = (incoming: readonly Member[]) => {
-    const sides = baseline.compare(incoming);
-    if (!sides) throw new Error("There are no rows.");
-    return sides;
-  };
+  const compare = (incoming: readonly Member[]) => compareRows(members, baseline.get(), members.get(), incoming);
   /** Commits as a rebase does, that takes `incoming` or keeps the current array. */
   const rebase = (incoming: readonly Member[], choice: "take" | "keep") => {
     const { values } = form.get();
@@ -232,7 +229,6 @@ describe.each([["with keys", true], ["without keys", false]])("the baseline's ro
     baseline.dispose();
     baseline.dispose();
     expect(baseline.get()).toEqual({ items: [], rows: [] });
-    expect(baseline.compare([a])).toBeUndefined();
     // Nothing checks the baseline's keys any more.
     rebase([d, d], "keep");
     expect(form.get().baseline.members).toEqual([d, d]);
@@ -370,12 +366,12 @@ describe("matching without keys", () => {
 });
 
 it.each([["with keys", true], ["without keys", false]])("lets a planned rebase merge edited rows, but not after a kept move, %s", (_, keyed) => {
-  const { form, members, baseline, shown } = mount({ keyed });
+  const { form, members, shown, compare } = mount({ keyed });
   const rebase = (incoming: readonly Member[]) => {
     const { values, baseline: before } = form.get();
     const sides = { current: values, baseline: before, incoming: { title: "", members: incoming } };
     const plan = planRebase<Team>(
-      { ...sides, equals: equalValues, rowsAt: () => baseline.compare(incoming) },
+      { ...sides, equals: equalValues, mergeArray: mergeRows(() => compare(incoming)) },
       ({ dirty }) => (dirty ? "keep" : "take"),
     );
     form.update({ values: plan.values, baseline: sides.incoming });

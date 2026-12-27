@@ -1,12 +1,11 @@
-import type { Row } from "../fields/rows.js";
-import { isPlainObject, own, sameEntries } from "../internal/equality.js";
+import { isPlainObject, own } from "../internal/equality.js";
 import type { Path } from "../path.js";
 
 /** One place where the current value differs from the incoming one. Don't change the values, the form shares them. */
 export interface RebaseConflict {
-  /** Object keys, and `Row.id` for an array item. It starts at the value the plan is for. */
+  /** Object keys, and `Row.id` for an array item, at any depth. It starts at the value the plan is for. */
   readonly path: Path;
-  /** Undefined when the key is missing. The same goes for `baseline` and `incoming`. */
+  /** Undefined when the key or the row is missing. The same goes for `baseline` and `incoming`. */
   readonly value: unknown;
   readonly baseline: unknown;
   readonly incoming: unknown;
@@ -14,15 +13,23 @@ export interface RebaseConflict {
   readonly dirty: boolean;
 }
 
-/** `"keep"` keeps the current value, `"take"` uses the incoming one, and `{ value }` uses that value unchecked. */
+/**
+ * `"keep"` keeps the current value, `"take"` uses the incoming one, and `{ value }` uses that value unchecked.
+ * For a whole row, undefined means that there is no such row. So taking one the server removed removes it.
+ */
 export type RebaseDecision = "keep" | "take" | { readonly value: unknown };
 
-/** The rows of one array on each side, in item order, as in `RowList.rows`. */
-export interface RebaseRows {
-  readonly baseline: readonly Row[];
-  readonly current: readonly Row[];
-  readonly incoming: readonly Row[];
-}
+/** Returns the next value at `path`, asking about each place where `value` differs from `incoming`. */
+export type VisitRebase = (path: Path, value: unknown, baseline: unknown, incoming: unknown) => unknown;
+
+/** Merges an array item by item, with `visit` for each. Returns `value` itself when nothing changed, and undefined when the array is one conflict. */
+export type MergeArray = (
+  path: Path,
+  value: readonly unknown[],
+  baseline: readonly unknown[],
+  incoming: readonly unknown[],
+  visit: VisitRebase,
+) => readonly unknown[] | undefined;
 
 export interface RebaseInput<V> {
   readonly current: V;
@@ -33,12 +40,11 @@ export interface RebaseInput<V> {
   /** The form's dirty comparison, as in `createFormState`. */
   readonly equals: (a: unknown, b: unknown) => boolean;
   /**
-   * The rows of the array at `path`. Its items are compared one by one when
-   * all three sides have the same rows in the same order. Any other array,
-   * also one without rows, is a single conflict, since an index alone doesn't
-   * tell whether two items are the same row.
+   * Merges the arrays that all three sides have, as `mergeRows` does. Without
+   * it each array is a single conflict, since an index alone doesn't tell
+   * whether two items are the same row.
    */
-  readonly rowsAt?: ((path: Path) => RebaseRows | undefined) | undefined;
+  readonly mergeArray?: MergeArray | undefined;
 }
 
 export interface RebasePlan<V> {
@@ -50,9 +56,8 @@ export interface RebasePlan<V> {
   readonly kept: readonly Path[];
 }
 
-/** A copy of an array or plain object. Spread keeps an own `__proto__` key a key. */
+/** A copy of a plain object. Spread keeps an own `__proto__` key a key. */
 function copyOf(container: object): object {
-  if (Array.isArray(container)) return [...container];
   const copy = { ...container };
   if (Object.getPrototypeOf(container) === null) Object.setPrototypeOf(copy, null);
   return copy;
@@ -62,49 +67,35 @@ function copyOf(container: object): object {
  * Plans how to move a form's baseline to `incoming` without losing edits. It
  * asks `resolve` once for each place where the current value differs from the
  * incoming one, whether or not the user changed it. Plain objects are compared
- * key by key, and arrays as `rowsAt` says.
+ * key by key, and arrays as `mergeArray` says.
  *
  * It changes nothing it is given and writes nothing, so a `resolve` that throws
  * leaves no trace. The caller commits `values` and `incoming`, as the baseline,
  * in one transaction, before anything else writes to the form.
  */
 export function planRebase<V>(input: RebaseInput<V>, resolve: (conflict: RebaseConflict) => RebaseDecision): RebasePlan<V> {
-  const { equals, rowsAt } = input;
+  const { equals, mergeArray } = input;
   const taken: Path[] = [];
   const kept: Path[] = [];
 
-  /** The next value at `path`. */
-  const visit = (path: Path, value: unknown, baseline: unknown, incoming: unknown): unknown => {
+  const visit: VisitRebase = (path, value, baseline, incoming) => {
     if (equals(value, incoming)) return value;
 
-    /** Visits each child. A segment of the path names it, and a key finds it in its container. */
-    const visitChildren = (container: object, before: object, next: object, children: Iterable<readonly [segment: string, key: string]>) => {
+    if (isPlainObject(value) && isPlainObject(incoming)) {
+      const before = isPlainObject(baseline) ? baseline : {};
       let copy: object | undefined;
-      for (const [segment, key] of children) {
-        const child = own(container, key);
-        const planned = visit([...path, segment], child, own(before, key), own(next, key));
+      for (const key of Object.keys({ ...value, ...incoming })) {
+        const child = own(value, key);
+        const planned = visit([...path, key], child, own(before, key), own(incoming, key));
         if (Object.is(planned, child)) continue;
         // Not an assignment, which would set the prototype for a key named `__proto__`.
-        Object.defineProperty((copy ??= copyOf(container)), key, { value: planned, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty((copy ??= copyOf(value)), key, { value: planned, writable: true, enumerable: true, configurable: true });
       }
-      return copy ?? container;
-    };
-
-    if (isPlainObject(value) && isPlainObject(incoming)) {
-      const keys = Object.keys({ ...value, ...incoming });
-      return visitChildren(value, isPlainObject(baseline) ? baseline : {}, incoming, keys.map((key) => [key, key]));
+      return copy ?? value;
     }
     if (Array.isArray(value) && Array.isArray(incoming) && Array.isArray(baseline)) {
-      const rows = rowsAt?.(path);
-      if (
-        rows &&
-        sameEntries(rows.current, rows.baseline) &&
-        sameEntries(rows.current, rows.incoming) &&
-        // Rows of another version of the array would pair the wrong items.
-        [value, baseline, incoming].every((items) => items.length === rows.current.length)
-      ) {
-        return visitChildren(value, baseline, incoming, rows.current.map((row, index) => [row.id, String(index)]));
-      }
+      const merged = mergeArray?.(path, value, baseline, incoming, visit);
+      if (merged) return merged;
     }
 
     const decision = resolve({ path, value, baseline, incoming, dirty: !equals(value, baseline) });

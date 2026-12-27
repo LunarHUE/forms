@@ -194,11 +194,17 @@ export function withPersist<Props = unknown>(options: PerForm<string | PersistOp
  * form.rebase(fresh, ({ dirty }) => (dirty ? "keep" : "take"));
  * ```
  *
- * Objects are compared key by key. With `withRows`, top-level arrays whose rows
- * still line up are compared by field using row IDs in conflict paths. A change
- * to membership or order makes the array one conflict. Everything
- * changes in one commit, and nothing does when `resolve` throws. When the
- * baseline changes, `history` forgets its steps.
+ * Objects are compared key by key. With `withRows`, so are the rows of an
+ * `each` field, also of one directly in a row. Conflict paths have row IDs.
+ * With `keyOf`, a row that one side added or removed is a conflict of its own,
+ * whose value is undefined on the sides that don't have it.
+ *
+ * An array is one conflict when merging it would be a guess: a row moved, a key
+ * is missing or changed, or both sides added rows in the same place. Keeping
+ * it leaves out rows that the server added.
+ *
+ * Everything changes in one commit, and nothing does when `resolve` throws.
+ * When the baseline changes, `history` forgets its steps.
  */
 export function withRebase() {
   return <D extends MountableDefinition>(

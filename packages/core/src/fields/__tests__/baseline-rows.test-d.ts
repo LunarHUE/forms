@@ -1,7 +1,7 @@
 import { expectTypeOf, it } from "vitest";
 import type { FormState } from "../../internal/form-state.js";
 import type { RowTracker } from "../rows.js";
-import { createBaselineRows, type BaselineRows, type RowSides } from "../baseline-rows.js";
+import { compareRows, createBaselineRows, type BaselineRows, type RowSides } from "../baseline-rows.js";
 import type { RowList } from "../rows.js";
 
 interface Member {
@@ -36,9 +36,9 @@ it("takes an array and its own rows", () => {
 
 it("compares the array's own items", () => {
   expectTypeOf(baseline.get()).toEqualTypeOf<RowList<Member>>();
-  expectTypeOf(baseline.compare).returns.toEqualTypeOf<RowSides | undefined>();
+  expectTypeOf(compareRows(members, baseline.get(), members.get(), [])).toEqualTypeOf<RowSides>();
   // @ts-expect-error The items are members.
-  void (() => baseline.compare(["Ada"]));
+  void (() => compareRows<Member>(members, baseline.get(), members.get(), ["Ada"]));
   // @ts-expect-error The list is readonly.
   void (() => baseline.get().rows.pop());
 });

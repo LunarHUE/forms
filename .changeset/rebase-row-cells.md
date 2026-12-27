@@ -4,4 +4,4 @@
 "@lunarhue/forms-solid": patch
 ---
 
-Merge incoming changes to individual cells in top-level row fields with `withRebase` and `withStoreRebase`. Adding, removing or reordering rows still resolves the array as a whole.
+`withRebase` and `withStoreRebase` merge edits to individual cells, including rows nested directly in other rows. With `keyOf`, a row added or removed on one side can merge independently. A reorder, ambiguous keys or competing insertions at the same position still resolve as a whole list.

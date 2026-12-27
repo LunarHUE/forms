@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { compareRows } from "../fields/baseline-rows.js";
+import { mergeRows } from "../fields/merge-rows.js";
 import { createRows, type Row, type RowList } from "../fields/rows.js";
 import { equalValues } from "../internal/equality.js";
 import { createFormState, type FormState } from "../internal/form-state.js";
@@ -153,15 +155,15 @@ function planRows(options: {
   const rows = createRows(options.keyOf);
   const before = rows.replace({ items: [], rows: [] }, options.baseline);
   const now = options.edit?.(before, rows) ?? before;
-  const next = rows.replace(now, options.incoming);
+  const sides = compareRows({ replace: rows.replace, keyOf: options.keyOf }, before, now, options.incoming);
   const resolve = vi.fn<Resolve>(options.resolve);
   const result = planRebase(
     {
       baseline: { rows: before.items },
       current: { rows: now.items },
-      incoming: { rows: next.items },
+      incoming: { rows: options.incoming },
       equals: equalValues,
-      rowsAt: ([key]) => (key === "rows" ? { baseline: before.rows, current: now.rows, incoming: next.rows } : undefined),
+      mergeArray: mergeRows(([key]) => (key === "rows" ? sides : undefined)),
     },
     resolve,
   );
@@ -193,9 +195,13 @@ describe("planRebase on arrays", () => {
 
   it.each<[string, (list: RowList<Item>, rows: ReturnType<typeof createRows<Item>>) => RowList<Item>, readonly Item[]]>([
     ["the user moved a row", (list, rows) => rows.move(list, rowAt(list, 0), 1), [item("a", "A"), item("b")]],
-    ["the user swapped one row for another", (list, rows) => rows.insert(rows.remove(list, rowAt(list, 1)), 1, item("c")), [item("a", "A"), item("b")]],
-    ["the user added a row", (list, rows) => rows.insert(list, 2, item("c")), baseline],
-    ["a row arrived", (list) => list, [...baseline, item("c")]],
+    ["both sides added a row at the end", (list, rows) => rows.insert(list, 2, item("c")), [...baseline, item("d")]],
+    ["the user edited a row that the server swapped for another", (list, rows) => rows.set(list, rowAt(list, 1), item("b", "mine")), [item("a"), item("c")]],
+    ["the user added a row and the server moved others", (list, rows) => rows.insert(list, 2, item("c")), [item("b"), item("a")]],
+    ["the user changed a key", (list, rows) => rows.set(list, rowAt(list, 0), item("x")), [...baseline, item("c")]],
+    ["the user removed a row and added one with its key", (list, rows) => rows.insert(rows.remove(list, rowAt(list, 0)), 0, item("a")), [...baseline, item("c")]],
+    ["the user's new row has no key", (list, rows) => rows.insert(list, 0, item("")), [item("a", "A"), item("b")]],
+    ["an incoming row has no key", (list) => list, [...baseline, item("")]],
     ["the rows arrived in another order", (list) => list, [item("b"), item("a")]],
   ])("is one conflict when %s", (_, edit, incoming) => {
     const taken = planRows({ keyOf: byId, baseline, edit, incoming, resolve: () => "take" });
@@ -204,6 +210,54 @@ describe("planRebase on arrays", () => {
     const kept = planRows({ keyOf: byId, baseline, edit, incoming, resolve: () => "keep" });
     expect(kept.items).toBe(kept.now.items);
     expect(kept.kept).toEqual([["rows"]]);
+  });
+
+  it.each<[string, (list: RowList<Item>, rows: ReturnType<typeof createRows<Item>>) => RowList<Item>, readonly Item[], { kept: string; taken: string; dirty: string }]>([
+    ["the server added", (list) => list, [item("a"), item("n"), item("b")], { kept: "a b", taken: "a n b", dirty: "a n b" }],
+    ["the server removed", (list) => list, [item("b")], { kept: "a b", taken: "b", dirty: "b" }],
+    ["the server swapped for another", (list) => list, [item("a"), item("n")], { kept: "a b", taken: "a n", dirty: "a n" }],
+    ["the user added", (list, rows) => rows.insert(list, 1, item("n")), [item("a", "A"), item("b")], { kept: "a n b", taken: "a b", dirty: "a n b" }],
+    ["the user removed", (list, rows) => rows.remove(list, rowAt(list, 0)), [item("a"), item("b", "B")], { kept: "b", taken: "a b", dirty: "b" }],
+    ["the user edited and the server removed", (list, rows) => rows.set(list, rowAt(list, 0), item("a", "mine")), [item("b")], { kept: "a b", taken: "b", dirty: "a b" }],
+    ["the user removed and the server edited", (list, rows) => rows.remove(list, rowAt(list, 0)), [item("a", "A"), item("b")], { kept: "b", taken: "a b", dirty: "b" }],
+    ["each side added in another place", (list, rows) => rows.insert(list, 0, item("m")), [item("a"), item("b"), item("n")], { kept: "m a b", taken: "a b n", dirty: "m a b n" }],
+    ["each side removed", (list, rows) => rows.remove(list, rowAt(list, 0)), [item("a")], { kept: "b", taken: "a", dirty: "" }],
+  ])("merges a keyed row that %s", (_, edit, incoming, expected) => {
+    const ids = (resolve: Resolve) => planRows({ keyOf: byId, baseline, edit, incoming, resolve }).items.map(({ id }) => id).join(" ");
+    expect({ kept: ids(() => "keep"), taken: ids(() => "take"), dirty: ids(keepDirty) }).toEqual(expected);
+    expect(planRows({ keyOf: byId, baseline, edit, incoming, resolve: () => "take" }).items).toEqual(incoming);
+  });
+
+  it("asks about a row that one side lacks with undefined in its place", () => {
+    const resolve = vi.fn<Resolve>(keepDirty);
+    planRows({ keyOf: byId, baseline, edit: (list, rows) => rows.remove(list, rowAt(list, 0)), incoming: [item("a", "A"), item("b"), item("n")], resolve });
+    expect(resolve.mock.calls.map(([conflict]) => conflict)).toEqual([
+      { path: ["rows", "k0"], value: undefined, baseline: item("a"), incoming: item("a", "A"), dirty: true },
+      { path: ["rows", expect.any(String)], value: undefined, baseline: undefined, incoming: item("n"), dirty: false },
+    ]);
+  });
+
+  it("merges a record that both sides added by its fields", () => {
+    const result = planRows({ keyOf: byId, baseline, edit: (list, rows) => rows.insert(list, 2, item("n", "mine")), incoming: [...baseline, item("n", "theirs")], resolve: keepDirty });
+    expect(result.items).toEqual([...baseline, item("n", "mine")]);
+    expect(result.kept).toEqual([["rows", "k2", "t"]]);
+  });
+
+  it("keeps every side's order when a resolver brings removed rows back", () => {
+    const all = ["a", "b", "c", "d"].map((id) => item(id));
+    const result = planRows({
+      keyOf: byId,
+      baseline: all,
+      // Leaves b and d, and the server leaves a and c.
+      edit: (list, rows) => rows.remove(rows.remove(list, rowAt(list, 0)), rowAt(list, 2)),
+      incoming: [item("a"), item("c")],
+      resolve: ({ value }) => (value === undefined ? "take" : "keep"),
+    });
+    expect(result.items).toEqual(all);
+  });
+
+  it("is one conflict when a positional row arrives", () => {
+    expect(planRows({ baseline, incoming: [...baseline, item("c")], resolve: () => "keep" }).kept).toEqual([["rows"]]);
   });
 
   it("pairs positional rows with the incoming items by index", () => {
@@ -224,7 +278,7 @@ describe("planRebase on arrays", () => {
   it("is one conflict when the baseline has no array", () => {
     const resolve = vi.fn<Resolve>(() => "keep");
     const rows = [{ id: "k0" }];
-    plan(null, [1], [2], resolve, { rowsAt: () => ({ baseline: rows, current: rows, incoming: rows }) });
+    plan(null, [1], [2], resolve, { mergeArray: mergeRows(() => ({ baseline: rows, current: rows, incoming: rows })) });
     expect(asked(resolve)).toEqual([[]]);
   });
 
@@ -232,21 +286,21 @@ describe("planRebase on arrays", () => {
     const resolve = vi.fn<Resolve>(() => "keep");
     plan([[1], 2], [[1], 2], [[3], 2], resolve);
     const stale = [{ id: "k0" }];
-    plan([1, 2], [1, 2], [1, 3], resolve, { rowsAt: () => ({ baseline: stale, current: stale, incoming: stale }) });
+    plan([1, 2], [1, 2], [1, 3], resolve, { mergeArray: mergeRows(() => ({ baseline: stale, current: stale, incoming: stale })) });
     expect(asked(resolve)).toEqual([[], []]);
   });
 
   it("asks for the rows of a nested array by its stable path", () => {
     const outer = [{ id: "o1" }];
     const inner = [{ id: "i1" }, { id: "i2" }];
-    const rowsAt = vi.fn<NonNullable<RebaseInput<unknown>["rowsAt"]>>((path) => {
+    const rowsAt = vi.fn<Parameters<typeof mergeRows>[0]>((path) => {
       const rows = path.length === 1 ? outer : inner;
       return { baseline: rows, current: rows, incoming: rows };
     });
     const current = { list: [{ tags: [1, 2] }] };
     const incoming = { list: [{ tags: [1, 3] }] };
-    const result = plan(current, current, incoming, () => "take", { rowsAt });
-    expect(rowsAt.mock.calls).toEqual([[["list"]], [["list", "o1", "tags"]]]);
+    const result = plan(current, current, incoming, () => "take", { mergeArray: mergeRows(rowsAt) });
+    expect(rowsAt.mock.calls.map(([path]) => path)).toEqual([["list"], ["list", "o1", "tags"]]);
     expect(result).toEqual({ values: incoming, taken: [["list", "o1", "tags", "i2"]], kept: [] });
   });
 });
