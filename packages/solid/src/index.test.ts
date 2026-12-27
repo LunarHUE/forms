@@ -24,6 +24,6 @@ it("re-exports core's define and its custom definitions, which mount", async () 
 
 it("re-exports all of core, with the features, validation and web submit", () => {
   expect(solid).toMatchObject({ ...core });
-  const { validate, webSubmit, withFeatures, withHistory, withSchema, withTimedValidation, withValidation } = solid;
-  for (const step of [validate, webSubmit, withFeatures, withHistory, withSchema, withTimedValidation, withValidation]) expect(step).toBeTypeOf("function");
+  const { handleSubmit, validate, webSubmit, withFeatures, withHistory, withSchema, withTimedValidation, withValidation } = solid;
+  for (const step of [handleSubmit, validate, webSubmit, withFeatures, withHistory, withSchema, withTimedValidation, withValidation]) expect(step).toBeTypeOf("function");
 });

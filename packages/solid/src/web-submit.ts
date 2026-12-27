@@ -7,9 +7,9 @@ import { getOwner, onCleanup } from "solid-js";
  * form, in the component body.
  *
  * ```tsx
- * const { formProps, submitProps } = createWebSubmit(form);
+ * const { handleSubmit, submitProps } = createWebSubmit(form);
  * return (
- *   <form {...formProps}>
+ *   <form onSubmit={handleSubmit}>
  *     <button {...submitProps("draft")}>Save</button>
  *     <button {...submitProps("publish")}>Publish</button>
  *   </form>
@@ -32,9 +32,9 @@ export function createWebSubmit<Call extends readonly [unknown?]>(
   form: SubmitTarget<Call>,
   ...options: WebSubmitOptions<Call>
 ): WebSubmit<Call, HTMLButtonElement | HTMLInputElement> {
-  const { formProps, submitProps } = webSubmit(form, ...options);
+  const { handleSubmit, submitProps } = webSubmit(form, ...options);
   return {
-    formProps,
+    handleSubmit,
     submitProps: (...call) => ({
       type: "submit",
       // Solid never calls a ref with null, so whatever reads this, such as a spread, unlinks the

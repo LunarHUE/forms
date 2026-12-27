@@ -1,5 +1,6 @@
 import type { DefinedForm, DefinitionInstance, HeadlessForm, ResolveArgs } from "@lunarhue/forms-core";
 import { useEffect, useLayoutEffect, useState } from "react";
+import { bindForm, type MountedForm } from "./mounted.js";
 import { problem, warn } from "./problem.js";
 
 /** What `useForm` keeps for the form it made. */
@@ -19,6 +20,11 @@ interface FeaturedMount<Props, Form extends object> {
   readonly "~mount": (...props: readonly unknown[]) => { readonly form: Form };
 }
 
+/** Any form, whose `field` has the type its definition gave it. */
+interface WithField {
+  readonly field: (key: never) => unknown;
+}
+
 /** React before 19 warns about a layout effect on the server, where neither kind runs. */
 const useBrowserLayoutEffect = typeof document === "undefined" ? useEffect : useLayoutEffect;
 
@@ -31,6 +37,9 @@ const useBrowserLayoutEffect = typeof document === "undefined" ? useEffect : use
  * makes a new form from it with the current props and returns that one from
  * then on. The old form's values are dropped.
  *
+ * The form also has `Field`, which renders one of its fields, and the components
+ * that `withUI` gave the definition.
+ *
  * Call `define` outside the component. When every render makes a definition of
  * its own, `useForm` keeps the first form and warns in development.
  */
@@ -40,33 +49,33 @@ export const useForm: {
    * what the next signatures give it and each feature under its name. Its features stop when the
    * component unmounts, and while an `Activity` hides it.
    */
-  <Props, Form extends object>(
-    definition: FeaturedMount<Props, Form>,
+  <Props, Form extends WithField, D = unknown>(
+    definition: FeaturedMount<Props, Form> & D,
     ...props: ResolveArgs<NoInfer<Props>>
-  ): Form;
+  ): MountedForm<Form, D>;
   /**
    * Takes a definition whose fields are also checked on edits and blurs, as the next signature does. The form
    * also has `validate`, and its handles have `handleBlur` and `pending`, which `useFieldPending` reads.
    */
-  <V extends object, Props, Result, Members extends { readonly field: unknown }, O = V>(
+  <V extends object, Props, Result, Members extends WithField, O = V, D = unknown>(
     // As below. `Members` has the form's own `field`, whose handles know more than those of `HeadlessForm`.
     definition: DefinedForm<V, O, Props, unknown> & Pick<DefinedForm<V, O, Props, Result>, "resolve"> & {
       readonly "~mount": (...props: readonly unknown[]) => { readonly form: Members };
-    },
+    } & D,
     ...props: ResolveArgs<NoInfer<Props>>
-  ): Omit<HeadlessForm<V, Awaited<Result>>, "field"> & Members;
+  ): MountedForm<Omit<HeadlessForm<V, Awaited<Result>>, "field"> & Members, D>;
   /**
    * Takes a definition made with `withRows`, as the next signature does. The form also has `rows`,
    * which `useRows` takes the result of.
    */
-  <V extends object, Props, Result, Rows, O = V>(
+  <V extends object, Props, Result, Rows, O = V, D = unknown>(
     // `Result` comes only from `resolve`, since `~types` has the awaited result, which an async `onSubmit`
     // doesn't return. `unknown` keeps the check of the other types in `~types`.
     definition: DefinedForm<V, O, Props, unknown> & Pick<DefinedForm<V, O, Props, Result>, "resolve"> & {
       readonly "~mount": (...props: readonly unknown[]) => { readonly form: { readonly rows: Rows } };
-    },
+    } & D,
     ...props: ResolveArgs<NoInfer<Props>>
-  ): HeadlessForm<V, Awaited<Result>> & { readonly rows: Rows };
+  ): MountedForm<HeadlessForm<V, Awaited<Result>> & { readonly rows: Rows }, D>;
   /**
    * Takes a definition from `define` and the props its config
    * callback asks for, read on the first render only. The form's members don't
@@ -79,16 +88,18 @@ export const useForm: {
    * an `Activity` that hides the component, until it is shown again. The
    * form's values stay.
    */
-  <V extends object, Props, Result, O = V>(
+  <V extends object, Props, Result, O = V, D = unknown>(
     // As above.
-    definition: DefinedForm<V, O, Props, unknown> & Pick<DefinedForm<V, O, Props, Result>, "resolve">,
+    definition: DefinedForm<V, O, Props, unknown> & Pick<DefinedForm<V, O, Props, Result>, "resolve"> & D,
     ...props: ResolveArgs<NoInfer<Props>>
-  ): HeadlessForm<V, Awaited<Result>>;
+  ): MountedForm<HeadlessForm<V, Awaited<Result>>, D>;
 } = (definition: object, ...args: readonly unknown[]) => {
   const make = (): MadeForm => {
     const { "~mount": mount }: Pick<DefinedForm<never, never, never, never>, "~mount"> = definition;
     if (mount === undefined) throw new Error(problem("form:definition"));
-    return { definition, instance: mount(...args) };
+    const instance = mount(...args);
+    bindForm(instance.form, definition);
+    return { definition, instance };
   };
   const [made, setMade] = useState(make);
   // A hot reload runs the module again and passes a new definition while React keeps the old form.

@@ -43,14 +43,14 @@ const post = pipe(define, withFields, withValidation, withSubmission<SaveArgumen
 
 function Post() {
   const form = createForm(post, { action: "draft" });
-  const { formProps, submitProps } = createWebSubmit(form);
+  const { handleSubmit, submitProps } = createWebSubmit(form);
   const title = createFieldState(form.field("title"));
   const shown = () => {
     const submission = form.status();
     return submission.status === "idle" ? "idle" : `${submission.status} ${submission.intent.action}`;
   };
   return (
-    <form {...formProps}>
+    <form onSubmit={handleSubmit}>
       <input value={title().value} onInput={(event) => form.field("title").setValue(event.currentTarget.value)} />
       <p>{title().errors.map(({ message }) => message).join()}</p>
       <button class="save" {...submitProps()}>Save</button>
@@ -107,10 +107,10 @@ it("rejects fields of a form whose submit takes nothing", async () => {
   });
   function Note() {
     const form = createForm(note);
-    const { formProps, submitProps } = createWebSubmit(form);
+    const { handleSubmit, submitProps } = createWebSubmit(form);
     const title = createFieldState(form.field("title"));
     return (
-      <form {...formProps}>
+      <form onSubmit={handleSubmit}>
         <p>{title().errors.map(({ message }) => message).join()}</p>
         <button class="save" {...submitProps()}>Save</button>
         <output>{form.status().status}</output>

@@ -67,7 +67,7 @@ it("adds validate, handleBlur and pending to a timed form, and keeps the rest", 
     // @ts-expect-error there is no such field
     form.field("other");
     const rows = form.rows("lines");
-    expectTypeOf(rows).toEqualTypeOf<KeyedRows<Input["lines"][number]>>();
+    expectTypeOf(rows).toExtend<KeyedRows<Input["lines"][number]>>();
     expectTypeOf(createRows(rows)).toEqualTypeOf<() => readonly Row[]>();
     expectTypeOf(rows.field(row, "due")).toEqualTypeOf<RowFieldHandle<string>>();
     // @ts-expect-error a row's blur goes to the handle of its array

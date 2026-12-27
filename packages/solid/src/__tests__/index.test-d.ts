@@ -9,6 +9,7 @@ import {
   define,
   each,
   field,
+  fieldset,
   pipe,
   withEngine,
   withFields,
@@ -230,7 +231,7 @@ it("mounts custom options with an async onSubmit", () => {
 
 it("types a field's state by its handle, with custom options and fields too", () => {
   const labelled = configOption<Label>("label")(withFields(define))({
-    fields: { name: field(""), age: field(36), address: { city: field("Oslo") } },
+    fields: { name: field(""), age: field(36), address: fieldset({ city: field("Oslo") }) },
     label: (values) => values.name,
   });
   const mounted = () => {
@@ -271,7 +272,11 @@ it("types the rows of a definition made with withRows", () => {
     const form = createForm(team, { title: "Lab" });
     expectTypeOf(form).toExtend<SolidHeadlessForm<{ title: string; members: { id: string; age: number }[] }, number>>();
     const rows = form.rows("members");
-    expectTypeOf(rows).toEqualTypeOf<KeyedRows<{ id: string; age: number }>>();
+    expectTypeOf(rows).toExtend<KeyedRows<{ id: string; age: number }>>();
+    expectTypeOf(rows).toEqualTypeOf<EachRows<typeof members>>();
+    rows.append({ id: "fresh" });
+    // @ts-expect-error The default for age is a number.
+    rows.append({ age: "36" });
     expectTypeOf(createRows(rows)).toEqualTypeOf<() => readonly Row[]>();
     expectTypeOf(createFieldState(rows.field(row, "age"))).toEqualTypeOf<() => RowFieldState<number>>();
     const age = createFieldState(rows.field(row, "age"))();
@@ -303,7 +308,7 @@ it("types the rows inside a row", () => {
     expectTypeOf(rows).toEqualTypeOf<EachRows<typeof lines>>();
     expectTypeOf(createRows(rows)).toEqualTypeOf<() => readonly Row[]>();
     const inner = rows.rows(row, "tags");
-    expectTypeOf(inner).toEqualTypeOf<KeyedRows<{ id: string; weight: number }>>();
+    expectTypeOf(inner).toExtend<KeyedRows<{ id: string; weight: number }>>();
     expectTypeOf(createRows(inner)).toEqualTypeOf<() => readonly Row[]>();
     expectTypeOf(createFieldState(inner.field(row, "weight"))).toEqualTypeOf<() => RowFieldState<number>>();
     inner.field(row, "weight").setTouched(false);
@@ -327,7 +332,7 @@ it("mounts a definition composed with pipe", () => {
   const mounted = () => {
     const form = createForm(team, { title: "Lab" });
     expectTypeOf(form).toExtend<SolidHeadlessForm<{ title: string; members: { id: string; age: number }[] }, number>>();
-    expectTypeOf(form.rows("members")).toEqualTypeOf<KeyedRows<{ id: string; age: number }>>();
+    expectTypeOf(form.rows("members")).toExtend<KeyedRows<{ id: string; age: number }>>();
     // @ts-expect-error title has no rows
     form.rows("title");
     // @ts-expect-error the title is required
@@ -393,7 +398,7 @@ it("takes type arguments by hand for a definition with rows", () => {
   const mounted = (sent: SentTeam) => {
     const form = createForm<Values, undefined, Promise<number>, Rows>(team);
     expectTypeOf(form).toEqualTypeOf<SolidHeadlessForm<Values, number> & { readonly rows: Rows }>();
-    expectTypeOf(form.rows("members")).toEqualTypeOf<KeyedRows<{ id: string }>>();
+    expectTypeOf(form.rows("members")).toExtend<KeyedRows<{ id: string }>>();
     expectTypeOf(createForm<Values, undefined, Promise<number>, Rows, Sent>(sent)).toEqualTypeOf<typeof form>();
     // Three type arguments pick the signature without rows, and so does an output in the place of `Rows`.
     expectTypeOf(createForm<Values, undefined, Promise<number>>(team)).toEqualTypeOf<SolidHeadlessForm<Values, number>>();

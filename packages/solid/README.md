@@ -19,9 +19,9 @@ import {
   createFieldState,
   createForm,
   createTextRef,
-  createWebSubmit,
   define,
   field,
+  handleSubmit,
   pipe,
   validate,
   withFields,
@@ -64,12 +64,11 @@ function TextField(props: { readonly handle: StateHandle<string>; readonly label
 
 export default function SignUpForm() {
   const form = createForm(signUp);
-  const { formProps, submitProps } = createWebSubmit(form);
   return (
-    <form {...formProps}>
+    <form onSubmit={handleSubmit(form)}>
       <TextField handle={form.field("name")} label="Name" />
       <TextField handle={form.field("email")} label="Email" />
-      <button {...submitProps()}>Sign up</button>
+      <button type="submit">Sign up</button>
       <p>{form.status().status}</p>
     </form>
   );
@@ -86,13 +85,81 @@ label as the field's name, and `aria-describedby` reads the errors after it.
 when what it reads changes. `createTextRef` keeps text typed into an `<input>` or `<textarea>` of the
 server's HTML before Solid hydrated it.
 
+### Submit buttons
+
+`handleSubmit(form)` prevents the native submit and calls `form.submit()`. If
+`withSubmission` gave the form an intent, pass it second, as in
+`handleSubmit(form, { action: "publish" })`. Every button then submits with it.
+
+When buttons need different intents, use `createWebSubmit`:
+
+```tsx
+const { handleSubmit, submitProps } = createWebSubmit(form, { fallback: { action: "draft" } });
+return (
+  <form onSubmit={handleSubmit}>
+    <button {...submitProps({ action: "draft" })}>Save draft</button>
+    <button {...submitProps({ action: "publish" })}>Publish</button>
+  </form>
+);
+```
+
+This `handleSubmit` is the event handler itself, so don't call it with the form.
+`fallback` covers a submit without one of these buttons, such as `requestSubmit()`.
+
+### One line per input
+
+`form.Field` renders its child with one field. `textProps` and `checkboxProps` turn
+that field into the props of a native control. None of them needs a `<form>` element.
+
+```tsx
+<label for="name">Name</label>
+<form.Field name="name">{(field) => <input {...textProps(field, { id: "name" })} />}</form.Field>
+<form.Field name="agree">{(field) => <input {...checkboxProps(field)} aria-label="Agree" />}</form.Field>
+```
+
+`field` has `value`, `errors`, `touched` and `dirty`, and the methods of the handle,
+such as `setValue`. The four are getters, so don't destructure them. The
+child runs once, and only what reads a changed part updates. For a field in a row or
+a nested fieldset, pass its handle: `<form.Field field={members.field(row, "email")}>`.
+
+`textProps` fits an `<input>` or `<textarea>` and keeps text typed before hydration.
+Both set `aria-invalid` while there are errors, and a blur marks the field touched and
+runs its check if the form has timed ones. With an `id`, `aria-describedby` is
+`errorId(id)` while there are errors, so render them in an element with that id.
+
+For a select or a number, read `field.value` and call `field.setValue`.
+
+### Your own components
+
+`withUI` puts your components on the form. One in `fields` gets the `field`, and
+you give it a `name` or a handle. One in `components` gets the `form`.
+
+```tsx
+function TextField(props: { readonly field: TextFieldView; readonly label: string }) {
+  return <label>{props.label}<input {...textProps(props.field)} /></label>;
+}
+
+const signUp = pipe(define, withFields, withUI({ fields: { TextField } }))({
+  fields: { name: field("") },
+});
+// With `const form = createForm(signUp)`:
+<form.TextField name="name" label="Name" />
+```
+
+### The form in nested components
+
+Pass the form as a prop, or wrap the components in `<FormProvider form={form}>` and call
+`useFormContext(signUp)` in them. It returns the closest provider's form with the types of
+`signUp`, and throws if that form was made from another definition. Without an
+argument it returns the closest form, whose field names and values aren't typed.
+
 ## Solid 1
 
 `@lunarhue/forms-solid/v1` is the same adapter built against Solid 1. It needs
 `solid-js` 1.8 or later and no `@solidjs/web`.
 
 ```tsx
-import { createFieldState, createForm, createWebSubmit, define } from "@lunarhue/forms-solid/v1";
+import { createFieldState, createForm, define, handleSubmit } from "@lunarhue/forms-solid/v1";
 import { render } from "solid-js/web";
 
 const signUp = define({
@@ -102,14 +169,13 @@ const signUp = define({
 
 function SignUp() {
   const form = createForm(signUp);
-  const { formProps, submitProps } = createWebSubmit(form);
   const name = form.field("name");
   const state = createFieldState(name);
   return (
-    <form {...formProps}>
+    <form onSubmit={handleSubmit(form)}>
       <label for="name">Name</label>
       <input id="name" value={state().value} onInput={(event) => name.setValue(event.currentTarget.value)} />
-      <button {...submitProps()}>Sign up</button>
+      <button type="submit">Sign up</button>
       <p>{form.status().status}</p>
     </form>
   );

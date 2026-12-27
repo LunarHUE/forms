@@ -36,7 +36,7 @@ it("gives useForm the features next to what the form has", () => {
     const form = useForm(featured, { id: "a" });
     expectTypeOf(form.history).toEqualTypeOf<History>();
     expectTypeOf(form.field("title")).toEqualTypeOf<TimedHandle<string>>();
-    expectTypeOf(form.rows("lines")).toEqualTypeOf<KeyedRows<{ text: string }>>();
+    expectTypeOf(form.rows("lines")).toExtend<KeyedRows<{ text: string }>>();
     expectTypeOf(form.submit).toEqualTypeOf<HeadlessForm<Values, number>["submit"]>();
     expectTypeOf(useForm(plain)).toExtend<HeadlessForm<{ title: string }, number> & { readonly history: History }>();
     // @ts-expect-error the form has no store

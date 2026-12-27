@@ -4,6 +4,7 @@ import {
   define,
   each,
   field,
+  fieldset,
   pipe,
   useFieldState,
   useForm,
@@ -23,6 +24,7 @@ import {
   type EachRows,
   type FormRows,
   type KeyedRows,
+  type MountedForm,
   type Row,
   type RowFieldState,
   type SubmissionEngine,
@@ -71,7 +73,7 @@ it("infers a mounted form from its definition", () => {
   }));
   const useMounted = () => {
     const form = useForm(contact, { name: "Ada" });
-    expectTypeOf(form).toEqualTypeOf<HeadlessForm<{ name: string; age: number }, number>>();
+    expectTypeOf(form).toEqualTypeOf<MountedForm<HeadlessForm<{ name: string; age: number }, number>>>();
     form.field("age").setValue(37);
     // @ts-expect-error age is a number
     form.field("age").setValue("37");
@@ -94,11 +96,11 @@ it("mounts custom definitions, with optional props or none", () => {
   }));
   const plain = define({ defaultValues: { name: "" } });
   const useMounted = () => {
-    expectTypeOf(useForm(labelled)).toEqualTypeOf<HeadlessForm<{ name: string }, undefined>>();
+    expectTypeOf(useForm(labelled)).toEqualTypeOf<MountedForm<HeadlessForm<{ name: string }, undefined>>>();
     useForm(labelled, { id: 1 });
     // @ts-expect-error id is a number
     useForm(labelled, { id: "1" });
-    expectTypeOf(useForm(plain)).toEqualTypeOf<HeadlessForm<{ name: string }, undefined>>();
+    expectTypeOf(useForm(plain)).toEqualTypeOf<MountedForm<HeadlessForm<{ name: string }, undefined>>>();
     // @ts-expect-error this form takes no props
     useForm(plain, { id: 1 });
     // @ts-expect-error a form's values are an object
@@ -123,7 +125,7 @@ it("mounts a fields definition with an async onSubmit", () => {
   });
   const useMounted = () => {
     const form = useForm(contact);
-    expectTypeOf(form).toEqualTypeOf<HeadlessForm<{ name: string; age: number }, number>>();
+    expectTypeOf(form).toEqualTypeOf<MountedForm<HeadlessForm<{ name: string; age: number }, number>>>();
     expectTypeOf(form).not.toHaveProperty("rows");
     form.field("age").setValue(37);
     // @ts-expect-error age is a number
@@ -133,7 +135,7 @@ it("mounts a fields definition with an async onSubmit", () => {
     // @ts-expect-error this form takes no props
     useForm(contact, { name: "Ada" });
     expectTypeOf(useForm(invite, { name: "Ada" })).toEqualTypeOf<
-      HeadlessForm<{ name: string; age: number }, { id: number; from: string }>
+      MountedForm<HeadlessForm<{ name: string; age: number }, { id: number; from: string }>>
     >();
     // @ts-expect-error props are required
     useForm(invite);
@@ -141,7 +143,7 @@ it("mounts a fields definition with an async onSubmit", () => {
     useForm(invite, { name: 1 });
     // @ts-expect-error there is no such prop
     useForm(invite, { name: "Ada", id: 1 });
-    expectTypeOf(useForm(either)).toEqualTypeOf<HeadlessForm<{ name: string }, number | "none">>();
+    expectTypeOf(useForm(either)).toEqualTypeOf<MountedForm<HeadlessForm<{ name: string }, number | "none">>>();
   };
   expectTypeOf(useMounted).toBeFunction();
 });
@@ -152,7 +154,7 @@ it("mounts a definition whose output differs from its input, and types the form 
   };
   const useMounted = () => {
     const form = useForm(widened);
-    expectTypeOf(form).toEqualTypeOf<HeadlessForm<{ name: string }, number>>();
+    expectTypeOf(form).toEqualTypeOf<MountedForm<HeadlessForm<{ name: string }, number>>>();
     // @ts-expect-error only the output's name is optional
     form.field("name").setValue(undefined);
   };
@@ -215,9 +217,9 @@ it("mounts custom options with an async onSubmit", () => {
     audit: (result) => expectTypeOf(result).toEqualTypeOf<number | undefined>(),
   }));
   const useMounted = () => {
-    expectTypeOf(useForm(plain)).toEqualTypeOf<HeadlessForm<{ name: string }, number>>();
-    expectTypeOf(useForm(fixed)).toEqualTypeOf<HeadlessForm<{ name: string }, number>>();
-    expectTypeOf(useForm(fields)).toEqualTypeOf<HeadlessForm<{ name: string }, number | undefined>>();
+    expectTypeOf(useForm(plain)).toEqualTypeOf<MountedForm<HeadlessForm<{ name: string }, number>>>();
+    expectTypeOf(useForm(fixed)).toEqualTypeOf<MountedForm<HeadlessForm<{ name: string }, number>>>();
+    expectTypeOf(useForm(fields)).toEqualTypeOf<MountedForm<HeadlessForm<{ name: string }, number | undefined>>>();
     useForm(fields, { id: 1 });
     // @ts-expect-error id is a number
     useForm(fields, { id: "1" });
@@ -229,7 +231,7 @@ it("mounts custom options with an async onSubmit", () => {
 
 it("types a field's state by its handle, with custom options and fields too", () => {
   const labelled = configOption<Label>("label")(withFields(define))({
-    fields: { name: field(""), age: field(36), address: { city: field("Oslo") } },
+    fields: { name: field(""), age: field(36), address: fieldset({ city: field("Oslo") }) },
     label: (values) => values.name,
   });
   const useMounted = () => {
@@ -270,7 +272,11 @@ it("types the rows of a definition made with withRows", () => {
     const form = useForm(team, { title: "Lab" });
     expectTypeOf(form).toExtend<HeadlessForm<{ title: string; members: { id: string; age: number }[] }, number>>();
     const rows = form.rows("members");
-    expectTypeOf(rows).toEqualTypeOf<KeyedRows<{ id: string; age: number }>>();
+    expectTypeOf(rows).toExtend<KeyedRows<{ id: string; age: number }>>();
+    expectTypeOf(rows).toEqualTypeOf<EachRows<typeof members>>();
+    rows.append({ id: "fresh" });
+    // @ts-expect-error The default for age is a number.
+    rows.append({ age: "36" });
     expectTypeOf(useRows(rows)).toEqualTypeOf<readonly Row[]>();
     expectTypeOf(useFieldState(rows.field(row, "age"))).toEqualTypeOf<RowFieldState<number>>();
     const age = useFieldState(rows.field(row, "age"));
@@ -302,7 +308,7 @@ it("types the rows inside a row", () => {
     expectTypeOf(rows).toEqualTypeOf<EachRows<typeof lines>>();
     expectTypeOf(useRows(rows)).toEqualTypeOf<readonly Row[]>();
     const inner = rows.rows(row, "tags");
-    expectTypeOf(inner).toEqualTypeOf<KeyedRows<{ id: string; weight: number }>>();
+    expectTypeOf(inner).toExtend<KeyedRows<{ id: string; weight: number }>>();
     expectTypeOf(useRows(inner)).toEqualTypeOf<readonly Row[]>();
     expectTypeOf(useFieldState(inner.field(row, "weight"))).toEqualTypeOf<RowFieldState<number>>();
     inner.field(row, "weight").setTouched(false);
@@ -326,7 +332,7 @@ it("mounts a definition composed with pipe", () => {
   const useMounted = () => {
     const form = useForm(team, { title: "Lab" });
     expectTypeOf(form).toExtend<HeadlessForm<{ title: string; members: { id: string; age: number }[] }, number>>();
-    expectTypeOf(form.rows("members")).toEqualTypeOf<KeyedRows<{ id: string; age: number }>>();
+    expectTypeOf(form.rows("members")).toExtend<KeyedRows<{ id: string; age: number }>>();
     // @ts-expect-error title has no rows
     form.rows("title");
     // @ts-expect-error the title is required
@@ -349,7 +355,7 @@ it("mounts a definition with another engine", () => {
     onSubmit: async (values) => values.name.length,
   }));
   const useMounted = () => {
-    expectTypeOf(useForm(contact, { name: "Ada" })).toEqualTypeOf<HeadlessForm<{ name: string }, number>>();
+    expectTypeOf(useForm(contact, { name: "Ada" })).toEqualTypeOf<MountedForm<HeadlessForm<{ name: string }, number>>>();
     // @ts-expect-error props are required
     useForm(contact);
   };
@@ -365,8 +371,8 @@ it("takes type arguments by hand, with the output last and the input as its defa
   }
   const contact = define((props: { id: number }) => ({ defaultValues: { name: "" }, onSubmit: async () => props.id }));
   const useMounted = (sent: DefinedForm<Values, Sent, { id: number }, Promise<number>>) => {
-    expectTypeOf(useForm<Values, { id: number }, Promise<number>>(contact, { id: 1 })).toEqualTypeOf<HeadlessForm<Values, number>>();
-    expectTypeOf(useForm<Values, { id: number }, Promise<number>, Sent>(sent, { id: 1 })).toEqualTypeOf<HeadlessForm<Values, number>>();
+    expectTypeOf(useForm<Values, { id: number }, Promise<number>>(contact, { id: 1 })).toEqualTypeOf<MountedForm<HeadlessForm<Values, number>>>();
+    expectTypeOf(useForm<Values, { id: number }, Promise<number>, Sent>(sent, { id: 1 })).toEqualTypeOf<MountedForm<HeadlessForm<Values, number>>>();
     // @ts-expect-error props are required
     useForm<Values, { id: number }, Promise<number>>(contact);
     // @ts-expect-error the output is the input unless it is given
@@ -391,12 +397,12 @@ it("takes type arguments by hand for a definition with rows", () => {
   type SentTeam = DefinedForm<Values, Sent, undefined, Promise<number>> & Pick<typeof team, "~mount">;
   const useMounted = (sent: SentTeam) => {
     const form = useForm<Values, undefined, Promise<number>, Rows>(team);
-    expectTypeOf(form).toEqualTypeOf<HeadlessForm<Values, number> & { readonly rows: Rows }>();
-    expectTypeOf(form.rows("members")).toEqualTypeOf<KeyedRows<{ id: string }>>();
+    expectTypeOf(form).toEqualTypeOf<MountedForm<HeadlessForm<Values, number> & { readonly rows: Rows }>>();
+    expectTypeOf(form.rows("members")).toExtend<KeyedRows<{ id: string }>>();
     expectTypeOf(useForm<Values, undefined, Promise<number>, Rows, Sent>(sent)).toEqualTypeOf<typeof form>();
     // Three type arguments pick the signature without rows, and so does an output in the place of `Rows`.
-    expectTypeOf(useForm<Values, undefined, Promise<number>>(team)).toEqualTypeOf<HeadlessForm<Values, number>>();
-    expectTypeOf(useForm<Values, undefined, Promise<number>, Sent>(sent)).toEqualTypeOf<HeadlessForm<Values, number>>();
+    expectTypeOf(useForm<Values, undefined, Promise<number>>(team)).toEqualTypeOf<MountedForm<HeadlessForm<Values, number>>>();
+    expectTypeOf(useForm<Values, undefined, Promise<number>, Sent>(sent)).toEqualTypeOf<MountedForm<HeadlessForm<Values, number>>>();
     // @ts-expect-error the output is the input unless it is given
     useForm<Values, undefined, Promise<number>, Rows>(sent);
     // @ts-expect-error team's output has a string

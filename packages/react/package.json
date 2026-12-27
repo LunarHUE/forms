@@ -120,21 +120,21 @@
       "import": {
         "dist/esm/index.js": "{ define, each, field, withFields, withRows, useForm, useFieldState, useTextRef, useRows }"
       },
-      "limit": "5.5 kB"
+      "limit": "6.75 kB"
     },
     {
       "name": "react, define + keyed rows + submit validation",
       "import": {
         "dist/esm/index.js": "{ define, each, field, withFields, withRows, useForm, useFieldState, useTextRef, useRows, validate, withValidation }"
       },
-      "limit": "8 kB"
+      "limit": "8.5 kB"
     },
     {
       "name": "react, define + keyed rows + timed validation",
       "import": {
         "dist/esm/index.js": "{ define, each, field, withFields, withRows, useForm, useFieldState, useTextRef, useRows, useFieldPending, fieldTiming, validate, withTimedValidation }"
       },
-      "limit": "9.5 kB"
+      "limit": "10 kB"
     },
     {
       "name": "react, define + fields + submit validation",

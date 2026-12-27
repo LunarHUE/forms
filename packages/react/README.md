@@ -56,13 +56,13 @@ When Node loads the adapter itself, as an unbundled server does, run it with
 import {
   define,
   field,
+  handleSubmit,
   pipe,
   type StateHandle,
   useFieldState,
   useForm,
   useSubmitStatus,
   useTextRef,
-  useWebSubmit,
   validate,
   withFields,
   withValidation,
@@ -107,13 +107,12 @@ function TextField({ handle, label }: TextFieldProps) {
 
 export default function SignUpForm() {
   const form = useForm(signUp);
-  const { formProps, submitProps } = useWebSubmit(form);
   const submission = useSubmitStatus(form);
   return (
-    <form {...formProps}>
+    <form onSubmit={handleSubmit(form)}>
       <TextField handle={form.field("name")} label="Name" />
       <TextField handle={form.field("email")} label="Email" />
-      <button {...submitProps()}>Sign up</button>
+      <button type="submit">Sign up</button>
       <p role="status">{submission.status === "succeeded" ? submission.result : ""}</p>
     </form>
   );
@@ -135,15 +134,88 @@ Call `define` outside the component. If every render makes its own definition,
 | --- | --- |
 | `useForm(definition, props)` | Makes the form and keeps it for the life of the component |
 | `useFieldState(handle)` | Reads one field's value, flags and errors |
+| `useFormContext(definition)` | Returns the form of the closest `FormProvider` |
 | `useFieldPending(handle)` | Tells whether an asynchronous check of the field is waiting or running |
 | `useRows(rows)` | Reads the rows of an `each` field |
 | `useSubmitStatus(form)` | Reads the current or last submission, such as `submitting` or `succeeded` |
 | `useTextRef(handle)` | Keeps text typed before React hydrated the `<input>` or `<textarea>` |
-| `useWebSubmit(form)` | Connects the form to a `<form>` element and its submit buttons |
+| `useWebSubmit(form)` | Gives each submit button of a `<form>` its own arguments |
 
 These hooks render on a server and hydrate. To read the whole form, call
 `useSyncExternalStore(form.subscribe, form.get, form.get)`. Without its third
 argument React throws on the server.
+
+### Submit buttons
+
+`handleSubmit(form)` prevents the native submit and calls `form.submit()`. If
+`withSubmission` gave the form an intent, pass it second, as in
+`handleSubmit(form, { action: "publish" })`. Every button then submits with it.
+
+When buttons need different intents, use `useWebSubmit`:
+
+```tsx
+const { handleSubmit, submitProps } = useWebSubmit(form, { fallback: { action: "draft" } });
+return (
+  <form onSubmit={handleSubmit}>
+    <button {...submitProps({ action: "draft" })}>Save draft</button>
+    <button {...submitProps({ action: "publish" })}>Publish</button>
+  </form>
+);
+```
+
+This `handleSubmit` is the event handler itself, so don't call it with the form.
+`fallback` covers a submit without one of these buttons, such as `requestSubmit()`.
+
+### Bind a field
+
+`form.Field` renders one field and passes it to its child. Only that field's
+changes render it again. `textProps` and `checkboxProps` turn the field into the
+props of a native control. None of this needs a `<form>` element.
+
+```tsx
+<label htmlFor="name">Name</label>
+<form.Field name="name">{(name) => <input {...textProps(name, { id: "name" })} />}</form.Field>
+<form.Field name="agree">{(agree) => <input {...checkboxProps(agree)} aria-label="Agree" />}</form.Field>
+```
+
+`name` is a top-level field. For a field in a nested fieldset or a row, pass its
+handle, as in `field={rows.field(row, "email")}`. The child gets `value`,
+`errors`, `touched` and `dirty`, the handle's members such as `setValue`, and the
+handle itself as `handle`.
+
+`textProps` fits an `<input>` or `<textarea>`, and its ref keeps text typed before
+hydration. Both functions set `aria-invalid`, and a blur marks the field touched
+and runs its check if the form has timed ones. With an `id`, `aria-describedby`
+is `errorId(id)` while there are errors, so render them in an element with that
+id. For a select, a number or a component that reports values, such as
+`onValueChange`, use `value` and `setValue`.
+
+### Your own components
+
+`withUI` puts your components on the form. One in `fields` gets a field's view as
+`field`, and its caller passes `name` or a handle. One in `components` gets `form`.
+
+```tsx
+function TextField({ field, label }: { field: TextFieldView; label: string }) {
+  return <input {...textProps(field)} aria-label={label} />;
+}
+
+const ui = createFormUI({ fields: { TextField } });
+const contact = pipe(define, withFields, withUI(ui))({ fields: { email: field("") } });
+
+// In a component, with `const form = useForm(contact)`:
+<form.TextField name="email" label="Email" />
+```
+
+A component can't have the name of a member of the form, such as `reset`. That
+throws `ui:name`.
+
+### Share a form
+
+Wrap a part of the page in `<FormProvider form={form}>` to read the form below it
+without passing it down. `useFormContext(contact)` has the types of `contact` and
+throws if the closest form came from another definition. `useFormContext()` returns
+the closest form, whatever it is, and doesn't know its fields.
 
 ## Steps and features
 

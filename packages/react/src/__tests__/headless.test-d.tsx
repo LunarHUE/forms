@@ -132,7 +132,7 @@ function Plain() {
 function Team() {
   const form = useForm(team, { title: "Team" });
   const rows = form.rows("members");
-  expectTypeOf(rows).toEqualTypeOf<KeyedRows<Member>>();
+  expectTypeOf(rows).toExtend<KeyedRows<Member>>();
   expectTypeOf(useRows(rows)).toEqualTypeOf<readonly Row[]>();
   expectTypeOf(useFieldState(form.field("members"))).toEqualTypeOf<FieldState<Member[]>>();
   expectTypeOf(useSubmitStatus(form)).toEqualTypeOf<SubmitStatus<number>>();
@@ -162,7 +162,7 @@ function Signup() {
   // @ts-expect-error The define function has no `withRows`.
   void form.rows;
   const rowed = useForm(both, { name: "Ada" });
-  expectTypeOf(rowed.rows("members")).toEqualTypeOf<KeyedRows<Member>>();
+  expectTypeOf(rowed.rows("members")).toExtend<KeyedRows<Member>>();
   expectTypeOf(rowed.field("name")).toEqualTypeOf<TimedHandle<string>>();
   expectTypeOf(rowed.validate(["name"])).toEqualTypeOf<Validated<{ name: string }>>();
   const untimed = useForm(unkeyed, { title: "Team" });
@@ -195,13 +195,13 @@ function Featured() {
 
 function FeaturedFields() {
   const form = useForm(withFeature(both, "socket", (given, onConnect) => {
-    expectTypeOf(given.rows("members")).toEqualTypeOf<KeyedRows<Member>>();
+    expectTypeOf(given.rows("members")).toExtend<KeyedRows<Member>>();
     expectTypeOf(given.field("age")).toEqualTypeOf<TimedHandle<string>>();
     onConnect(() => () => {});
     return { url: "/" };
   }), { name: "Ada" });
   expectTypeOf(form.socket).toEqualTypeOf<{ url: string }>();
-  expectTypeOf(form.rows("members")).toEqualTypeOf<KeyedRows<Member>>();
+  expectTypeOf(form.rows("members")).toExtend<KeyedRows<Member>>();
   expectTypeOf(form.validate(["age"])).toEqualTypeOf<Validated<{ age: number }>>();
   expectTypeOf(useSubmitStatus(form)).toEqualTypeOf<SubmitStatus<number>>();
   const timed = useForm(withFeature(signup, "limit", () => ({ count: 1 })), { name: "Ada" });
@@ -210,7 +210,7 @@ function FeaturedFields() {
   expectTypeOf(timed).not.toHaveProperty("rows");
   const keyed = useForm(withFeature(team, "limit", () => ({ count: 1 })), { title: "Team" });
   expectTypeOf(keyed.limit).toEqualTypeOf<{ count: number }>();
-  expectTypeOf(keyed.rows("members")).toEqualTypeOf<KeyedRows<Member>>();
+  expectTypeOf(keyed.rows("members")).toExtend<KeyedRows<Member>>();
   expectTypeOf(keyed).not.toHaveProperty("validate");
   return null;
 }
@@ -220,7 +220,7 @@ function Intents() {
   expectTypeOf(form.submit).parameters.toEqualTypeOf<[overrides?: Partial<SaveArguments>]>();
   expectTypeOf(form.submit()).toEqualTypeOf<Promise<Settlement<SaveArguments, number>>>();
   expectTypeOf(useSubmitStatus(form)).toEqualTypeOf<SubmitStatus<number, SaveArguments>>();
-  expectTypeOf(form.rows("members")).toEqualTypeOf<KeyedRows<Member>>();
+  expectTypeOf(form.rows("members")).toExtend<KeyedRows<Member>>();
   expectTypeOf(form.field("title")).toEqualTypeOf<TimedHandle<string>>();
   const web = useWebSubmit(form);
   expectTypeOf(web.submitProps).parameters.toEqualTypeOf<[overrides?: Partial<SaveArguments>]>();

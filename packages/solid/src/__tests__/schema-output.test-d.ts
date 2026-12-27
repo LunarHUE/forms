@@ -82,7 +82,7 @@ it("types the form, its fields and rows by the input, and onSubmit by the output
     createTextRef(rows.field(row, "count"));
     // @ts-expect-error count is edited as text
     rows.field(row, "count").setValue(1);
-    expectTypeOf(rows.rows(row, "parts")).toEqualTypeOf<KeyedRows<{ due: string }>>();
+    expectTypeOf(rows.rows(row, "parts")).toExtend<KeyedRows<{ due: string }>>();
     // @ts-expect-error due has no rows
     form.rows("due");
     // @ts-expect-error props are required

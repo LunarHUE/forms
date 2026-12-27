@@ -44,11 +44,11 @@ const post = pipe(define, withFields, withValidation, withSubmission<SaveArgumen
 
 function Post() {
   const form = useForm(post, { action: "draft" });
-  const { formProps, submitProps } = useWebSubmit(form);
+  const { handleSubmit, submitProps } = useWebSubmit(form);
   const { value, errors } = useFieldState(form.field("title"));
   const submission = useSubmitStatus(form);
   return (
-    <form aria-label="post" {...formProps}>
+    <form aria-label="post" onSubmit={handleSubmit}>
       <input aria-label="title" value={value} onChange={(event) => form.field("title").setValue(event.target.value)} />
       <p data-testid="errors">{errors.map(({ message }) => message).join()}</p>
       <button {...submitProps()}>Save</button>
@@ -107,10 +107,10 @@ it("rejects fields of a form whose submit takes nothing", async () => {
   });
   function Note() {
     const form = useForm(note);
-    const { formProps, submitProps } = useWebSubmit(form);
+    const { handleSubmit, submitProps } = useWebSubmit(form);
     const { errors: shown } = useFieldState(form.field("title"));
     return (
-      <form {...formProps}>
+      <form onSubmit={handleSubmit}>
         <p data-testid="errors">{shown.map(({ message }) => message).join()}</p>
         <button {...submitProps()}>Save</button>
         <output>{useSubmitStatus(form).status}</output>

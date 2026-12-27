@@ -43,9 +43,9 @@ interface PostProps {
 }
 
 function Post({ title, args }: PostProps) {
-  const { formProps, submitProps } = usePost(title);
+  const { handleSubmit, submitProps } = usePost(title);
   return (
-    <form {...formProps}>
+    <form onSubmit={handleSubmit}>
       <button {...(args ? submitProps(args) : {})}>{title}</button>
     </form>
   );
@@ -66,8 +66,8 @@ function Shared({ target, linked }: { readonly target: "one" | "two"; readonly l
   const webs = { one: usePost("One"), two: usePost("Two") };
   return (
     <>
-      <form id="one" {...webs.one.formProps} />
-      <form id="two" {...webs.two.formProps} />
+      <form id="one" onSubmit={webs.one.handleSubmit} />
+      <form id="two" onSubmit={webs.two.handleSubmit} />
       <button form={target} {...webs[linked].submitProps({ action: "publish" })}>
         Save
       </button>
@@ -76,9 +76,9 @@ function Shared({ target, linked }: { readonly target: "one" | "two"; readonly l
 }
 
 function Strict({ fallback }: { readonly fallback: SaveArguments }) {
-  const { formProps, submitProps } = useWebSubmit(strict, { fallback });
+  const { handleSubmit, submitProps } = useWebSubmit(strict, { fallback });
   return (
-    <form aria-label="strict" {...formProps}>
+    <form aria-label="strict" onSubmit={handleSubmit}>
       <button {...submitProps({ action: "publish" })}>Publish</button>
       <button type="submit">Plain</button>
     </form>
@@ -87,10 +87,10 @@ function Strict({ fallback }: { readonly fallback: SaveArguments }) {
 
 /** Two buttons with the props of one `submitProps` call. */
 function Bars({ both }: { readonly both: boolean }) {
-  const { formProps, submitProps } = usePost("One");
+  const { handleSubmit, submitProps } = usePost("One");
   const [publish] = useState(() => submitProps({ action: "publish" }));
   return (
-    <form {...formProps}>
+    <form onSubmit={handleSubmit}>
       {both && <button {...publish}>Top</button>}
       <button {...publish}>Bottom</button>
     </form>
@@ -99,9 +99,9 @@ function Bars({ both }: { readonly both: boolean }) {
 
 /** A form with another one in a portal inside it. */
 function Page() {
-  const { formProps, submitProps } = usePost("Page");
+  const { handleSubmit, submitProps } = usePost("Page");
   return (
-    <form {...formProps}>
+    <form onSubmit={handleSubmit}>
       <button {...submitProps({ action: "publish" })}>Save page</button>
       {createPortal(<Post title="Dialog" args={{ action: "draft" }} />, document.body)}
     </form>
@@ -121,7 +121,7 @@ function Switching({ second }: { readonly second: boolean }) {
   const [one, two] = [useTitled("One"), useTitled("Two")];
   const web = useWebSubmit(second ? two : one);
   return (
-    <form {...web.formProps}>
+    <form onSubmit={web.handleSubmit}>
       <Buttons web={web} />
     </form>
   );
@@ -259,9 +259,9 @@ describe("useWebSubmit", () => {
     const done: (() => void)[] = [];
     const note = define({ defaultValues: { text: "Hi" }, onSubmit: () => new Promise<void>((resolve) => { done.push(resolve); }) });
     function Note() {
-      const { formProps, submitProps } = useWebSubmit(useForm(note));
+      const { handleSubmit, submitProps } = useWebSubmit(useForm(note));
       return (
-        <form {...formProps}>
+        <form onSubmit={handleSubmit}>
           <button {...submitProps()}>Save</button>
         </form>
       );
@@ -286,10 +286,10 @@ describe("useWebSubmit", () => {
     });
     function Checked() {
       const form = useForm(checked);
-      const { formProps, submitProps } = useWebSubmit(form);
+      const { handleSubmit, submitProps } = useWebSubmit(form);
       const { errors } = useFieldState(form.field("title"));
       return (
-        <form {...formProps}>
+        <form onSubmit={handleSubmit}>
           <output>{errors.map(({ message }) => message).join()}</output>
           <button {...submitProps()}>Save</button>
           <button type="button" onClick={() => form.field("title").setValue("Post")}>Fill</button>
@@ -325,10 +325,10 @@ describe("useWebSubmit", () => {
   it("composes with a handler of the page's own", async () => {
     const ids: string[] = [];
     function Logged() {
-      const { formProps, submitProps } = usePost("One");
+      const { handleSubmit, submitProps } = usePost("One");
       const onSubmit = (event: FormEvent<HTMLFormElement>) => {
         ids.push(event.currentTarget.id);
-        formProps.onSubmit(event);
+        handleSubmit(event);
       };
       return (
         <form id="logged" onSubmit={onSubmit}>

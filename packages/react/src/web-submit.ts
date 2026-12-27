@@ -24,9 +24,9 @@ const useBrowserLayoutEffect = typeof document === "undefined" ? useEffect : use
  * arguments, which are what the form's `submit` takes.
  *
  * ```tsx
- * const { formProps, submitProps } = useWebSubmit(form);
+ * const { handleSubmit, submitProps } = useWebSubmit(form);
  * return (
- *   <form {...formProps}>
+ *   <form onSubmit={handleSubmit}>
  *     <button {...submitProps()}>Save</button>
  *   </form>
  * );

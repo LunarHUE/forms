@@ -1,5 +1,5 @@
 import { expectTypeOf, it } from "vitest";
-import type { DefinedForm, FormRows, HeadlessForm, KeyedRows, Row, RowFieldHandle, StandardSchemaV1 } from "../index.js";
+import type { DefinedForm, FormRows, HeadlessForm, KeyedRows, MountedForm, Row, RowFieldHandle, StandardSchemaV1 } from "../index.js";
 import {
   define,
   each,
@@ -67,7 +67,7 @@ it("adds validate, handleBlur and pending to a timed form, and keeps the rest", 
     // @ts-expect-error there is no such field
     form.field("other");
     const rows = form.rows("lines");
-    expectTypeOf(rows).toEqualTypeOf<KeyedRows<Input["lines"][number]>>();
+    expectTypeOf(rows).toExtend<KeyedRows<Input["lines"][number]>>();
     expectTypeOf(useRows(rows)).toEqualTypeOf<readonly Row[]>();
     expectTypeOf(rows.field(row, "due")).toEqualTypeOf<RowFieldHandle<string>>();
     // @ts-expect-error a row's blur goes to the handle of its array
@@ -119,8 +119,8 @@ it("takes type arguments by hand, which then decide what the form has", () => {
   const useMounted = (plain: DefinedForm<Input, Output, undefined, Promise<number>>) => {
     expectTypeOf(useForm<Input, undefined, Promise<number>, Timed, Output>(order).field("due")).toEqualTypeOf<TimedHandle<string>>();
     // The arguments that worked before still pick the same signatures.
-    expectTypeOf(useForm<Input, undefined, Promise<number>, Rows, Output>(order)).toEqualTypeOf<HeadlessForm<Input, number> & { readonly rows: Rows }>();
-    expectTypeOf(useForm<Input, undefined, Promise<number>, Output>(order)).toEqualTypeOf<HeadlessForm<Input, number>>();
+    expectTypeOf(useForm<Input, undefined, Promise<number>, Rows, Output>(order)).toEqualTypeOf<MountedForm<HeadlessForm<Input, number> & { readonly rows: Rows }>>();
+    expectTypeOf(useForm<Input, undefined, Promise<number>, Output>(order)).toEqualTypeOf<MountedForm<HeadlessForm<Input, number>>>();
     // @ts-expect-error a definition without a timing has no such form
     useForm<Input, undefined, Promise<number>, Timed, Output>(plain);
   };

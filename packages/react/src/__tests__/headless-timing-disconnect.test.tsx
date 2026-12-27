@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Activity, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  debounceAsync,
+  debounce,
   define,
   each,
   field,
@@ -45,11 +45,13 @@ const ask = validateAsync(
 );
 const fields = {
   name: field("", validate((value: string) => (value ? undefined : { message: "Required" })), ask),
-  code: field("", ask, debounceAsync(300)),
+  code: field("", debounce(300, ask)),
 };
 
 const timeOnInput = withTimedValidation(fieldTiming({ on: "input", onFailure }));
 const onInput = pipe(define, withFields, timeOnInput)({ fields, onSubmit });
+/** The request about a name waits for the synchronous check, which refuses an empty one. */
+const prefilled = pipe(define, withFields, timeOnInput)({ fields, defaultValues: { name: "a" }, onSubmit });
 const onBlur = pipe(define, withFields, withTimedValidation(fieldTiming({ onFailure })))({ fields, onSubmit });
 const useSignup = (definition: typeof onInput) => useForm(definition);
 type SignupForm = ReturnType<typeof useSignup>;
@@ -106,7 +108,7 @@ function Signup(props: SignupProps) {
   );
 }
 
-const teamFields = { members: each({ id: field(0), email: field("", ask, debounceAsync(300)) }, { keyOf: ({ id }) => id }) };
+const teamFields = { members: each({ id: field(0), email: field("", debounce(300, ask)) }, { keyOf: ({ id }) => id }) };
 const team = pipe(define, withFields, withRows, timeOnInput)({
   fields: teamFields,
   defaultValues: { members: [{ id: 1, email: "a" }, { id: 2, email: "b" }] },
@@ -387,27 +389,27 @@ describe("an Activity", () => {
 
 describe("a check started by an effect", () => {
   it("has one live run after StrictMode's restart, whose answer counts", async () => {
-    render(<Signup auto />);
-    expect(asked()).toEqual(["", ""]);
-    expect(live()).toEqual([""]);
-    expect(shown("name")).toEqual(["", "", "true"]);
+    render(<Signup auto definition={prefilled} />);
+    expect(asked()).toEqual(["a", "a"]);
+    expect(live()).toEqual(["a"]);
+    expect(shown("name")).toEqual(["a", "", "true"]);
     await answer(calls.slice(0, 1), "Old");
-    expect(shown("name")).toEqual(["", "", "true"]);
+    expect(shown("name")).toEqual(["a", "", "true"]);
     await answer(calls.slice(1), "New");
-    expect(shown("name")).toEqual(["", "Required, New", "false"]);
+    expect(shown("name")).toEqual(["a", "New", "false"]);
   });
 
   it("starts again when an Activity shows the form", async () => {
-    const { rerender } = render(page("visible", { auto: true }));
-    act(() => form.field("name").setValue("a"));
-    rerender(page("hidden", { auto: true }));
+    const { rerender } = render(page("visible", { auto: true, definition: prefilled }));
+    act(() => form.field("name").setValue("ab"));
+    rerender(page("hidden", { auto: true, definition: prefilled }));
     expect(live()).toEqual([]);
     const hidden = calls.length;
-    rerender(page("visible", { auto: true }));
-    expect(live()).toEqual(["a"]);
+    rerender(page("visible", { auto: true, definition: prefilled }));
+    expect(live()).toEqual(["ab"]);
     await answer(calls.slice(0, hidden), "Old");
-    expect(shown("name")).toEqual(["a", "", "true"]);
+    expect(shown("name")).toEqual(["ab", "", "true"]);
     await answer(calls.slice(hidden), "New");
-    expect(shown("name")).toEqual(["a", "New", "false"]);
+    expect(shown("name")).toEqual(["ab", "New", "false"]);
   });
 });

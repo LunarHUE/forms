@@ -1,14 +1,14 @@
-import { define, field, pipe, createFieldState, createForm, createWebSubmit, validate, withFields, withSubmission, withValidation } from "@lunarhue/forms-solid";
+import { define, field, pipe, createFieldState, createForm, createWebSubmit, validate, withFields, withIntent, withValidation } from "@lunarhue/forms-solid";
 import { SourceProbe } from "../source-probe.js";
 
-const post = pipe(define, withFields, withValidation, withSubmission<{ action: "draft" | "publish" }>())({
+const post = pipe(define, withFields, withValidation, withIntent<{ action: "draft" | "publish" }>())({
   fields: { title: field("", validate((value: string) => value ? undefined : { message: "Title required" })) },
   onSubmit: ({ title }, { intent }) => `${intent.action} ${title}`,
 });
 
 export function SubmissionPage() {
   const form = createForm(post);
-  const { formProps, submitProps } = createWebSubmit(form, { fallback: { action: "draft" } });
+  const { handleSubmit, submitProps } = createWebSubmit(form, { fallback: { action: "draft" } });
   const title = form.field("title");
   const state = createFieldState(title);
   const result = () => {
@@ -17,7 +17,7 @@ export function SubmissionPage() {
   };
   return (
     <>
-      <form {...formProps}>
+      <form onSubmit={handleSubmit}>
         <label>Title<input value={state().value} onInput={(event) => title.setValue(event.currentTarget.value)} /></label>
         <span role="alert">{state().errors[0]?.message}</span>
         <button {...submitProps({ action: "draft" })}>Save draft</button>

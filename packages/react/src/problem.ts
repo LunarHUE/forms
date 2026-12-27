@@ -9,18 +9,21 @@ declare const process: { readonly env: { readonly NODE_ENV?: string } };
 const docs = "https://forms.lunarhue.dev/errors#react:";
 
 /** Every error and warning the adapter raises, as the errors page lists it. */
-export type Code = "form:definition" | "form:unstable" | "react:legacy";
+export type Code = "context:definition" | "context:missing" | "form:definition" | "form:unstable" | "react:legacy" | "ui:name";
 
 // Bundlers replace the full expression even in browsers without a process global.
 let sentences: Record<Code, string> | undefined;
 try {
   if (process.env.NODE_ENV !== "production") {
     sentences = {
+      "context:definition": "the closest FormProvider has a form of another definition than useFormContext got.",
+      "context:missing": "useFormContext found no FormProvider around the component.",
       "form:definition": "useForm takes a definition from `define`.",
       "form:unstable":
         "useForm got a new definition on every render and keeps its first form. Call `define` outside the component, or in a `useMemo`.",
       "react:legacy":
         "this build needs React 18 or later. On React 16.8 or 17, add the `@lunarhue/react-legacy` condition to your bundler's resolve conditions.",
+      "ui:name": "a component of `withUI` has the name of a member of the form. Give it another name.",
     };
   }
 } catch {

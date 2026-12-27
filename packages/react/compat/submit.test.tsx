@@ -34,9 +34,9 @@ function Text({ handle }: { readonly handle: StateHandle<string> }) {
 
 function Account() {
   const form = useForm(account);
-  const { formProps, submitProps } = useWebSubmit(form);
+  const { handleSubmit, submitProps } = useWebSubmit(form);
   return (
-    <form {...formProps}>
+    <form onSubmit={handleSubmit}>
       <Text handle={form.field("name")} />
       <Text handle={form.field("email")} />
       <button {...submitProps()}>Save</button>
@@ -75,9 +75,9 @@ it("submits with the arguments of the button that was used", async () => {
   const calls: string[] = [];
   function Post() {
     const [form] = useState(() => ({ submit: async (action: string) => { calls.push(action); } }));
-    const { formProps, submitProps } = useWebSubmit(form, { fallback: "enter" });
+    const { handleSubmit, submitProps } = useWebSubmit(form, { fallback: "enter" });
     return (
-      <form {...formProps}>
+      <form onSubmit={handleSubmit}>
         <button {...submitProps("draft")}>Save</button>
       </form>
     );

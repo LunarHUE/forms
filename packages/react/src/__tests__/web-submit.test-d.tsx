@@ -15,7 +15,7 @@ const note = define({ defaultValues: { title: "" }, onSubmit: () => "saved" });
 function Post(props: { readonly action: "draft" | "publish"; readonly typed: boolean }) {
   const web = useWebSubmit(optional);
   return (
-    <form {...web.formProps}>
+    <form onSubmit={web.handleSubmit}>
       <button {...web.submitProps()}>Save</button>
       <button {...web.submitProps({ action: props.action, notify: false })}>Either</button>
       <button {...(props.typed ? web.submitProps({ action: "draft", notify: true }) : {})}>Sometimes</button>
@@ -27,7 +27,7 @@ function Post(props: { readonly action: "draft" | "publish"; readonly typed: boo
 function Note() {
   const web = useWebSubmit(useForm(note));
   return (
-    <form {...web.formProps}>
+    <form onSubmit={web.handleSubmit}>
       <button {...web.submitProps()}>Save</button>
     </form>
   );
@@ -36,7 +36,7 @@ function Note() {
 function Rejected(props: { readonly action: string }) {
   const web = useWebSubmit(strict, { fallback: { action: "draft", notify: false } });
   return (
-    <form {...web.formProps}>
+    <form onSubmit={web.handleSubmit}>
       {/* @ts-expect-error The action is one of two literals. */}
       <button {...web.submitProps({ action: "delete", notify: true })} />
       {/* @ts-expect-error Not every string is an action. */}

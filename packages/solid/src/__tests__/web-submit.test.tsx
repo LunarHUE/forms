@@ -51,7 +51,7 @@ describe("submitProps in Solid", () => {
     const { host } = mount(() => {
       const web = createPost("One");
       return (
-        <form {...web.formProps}>
+        <form onSubmit={web.handleSubmit}>
           <button id="save" {...web.submitProps({ action: "publish" })} />
         </form>
       );
@@ -69,7 +69,7 @@ describe("submitProps in Solid", () => {
     const { host } = mount(() => {
       const web = createPost("One");
       return (
-        <form {...web.formProps}>
+        <form onSubmit={web.handleSubmit}>
           <button id="save" {...web.submitProps(args())} />
         </form>
       );
@@ -100,7 +100,7 @@ describe("submitProps in Solid", () => {
     const { host } = mount(() => {
       const web = createPost("One");
       return (
-        <form {...web.formProps}>
+        <form onSubmit={web.handleSubmit}>
           <button id="save" {...props(web)} />
         </form>
       );
@@ -129,7 +129,7 @@ describe("submitProps in Solid", () => {
       const web = createPost("One");
       const publish = web.submitProps({ action: "publish" });
       return (
-        <form {...web.formProps}>
+        <form onSubmit={web.handleSubmit}>
           <button id="save" {...(linked() ? publish : {})} />
         </form>
       );
@@ -148,7 +148,7 @@ describe("submitProps in Solid", () => {
       const web = createPost("One");
       const publish = web.submitProps({ action: "publish" });
       return (
-        <form {...web.formProps}>
+        <form onSubmit={web.handleSubmit}>
           <button id="inline" {...web.submitProps({ action: "publish" })} title={title()} />
           <button id="once" {...publish} title={title()} />
           <button id="spread" {...publish} {...{ title: title() }} />
@@ -173,10 +173,10 @@ describe("two instances in Solid", () => {
       const two = createPost("Two");
       return (
         <>
-          <form {...one.formProps}>
+          <form onSubmit={one.handleSubmit}>
             <button id="one" {...one.submitProps(args())} />
           </form>
-          <form {...two.formProps}>
+          <form onSubmit={two.handleSubmit}>
             <button id="two" {...two.submitProps({ action: "publish" })} />
           </form>
         </>
@@ -198,8 +198,8 @@ describe("two instances in Solid", () => {
       const webs = { first: createPost("One"), second: createPost("Two") };
       return (
         <>
-          <form id="first" {...webs.first.formProps} />
-          <form id="second" {...webs.second.formProps} />
+          <form id="first" onSubmit={webs.first.handleSubmit} />
+          <form id="second" onSubmit={webs.second.handleSubmit} />
           <button id="save" {...webs[target()].submitProps({ action: "publish" })} form={target()} />
           <button id="foreign" {...webs.first.submitProps({ action: "publish" })} form="second" />
         </>
@@ -231,7 +231,7 @@ describe("the fallback in Solid", () => {
         },
       });
       return (
-        <form {...web.formProps}>
+        <form onSubmit={web.handleSubmit}>
           <Show when={ready()} fallback={<button id="plain" type="submit" />}>
             <button id="publish" {...web.submitProps({ action: "publish" })} />
           </Show>
@@ -263,9 +263,9 @@ describe("a form from the standalone define", () => {
     const done: (() => void)[] = [];
     const note = define({ defaultValues: { text: "Hi" }, onSubmit: () => new Promise<void>((resolve) => { done.push(resolve); }) });
     const { host } = mount(() => {
-      const { formProps, submitProps } = createWebSubmit(createForm(note));
+      const { handleSubmit, submitProps } = createWebSubmit(createForm(note));
       return (
-        <form {...formProps}>
+        <form onSubmit={handleSubmit}>
           <button id="save" {...submitProps()} />
         </form>
       );

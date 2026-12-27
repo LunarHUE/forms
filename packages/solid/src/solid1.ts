@@ -8,12 +8,16 @@ import {
   onCleanup,
   runWithOwner,
   sharedConfig,
+  splitProps,
   untrack,
+  type Component,
+  type Context,
+  type JSX,
   type Owner,
   type Signal,
 } from "solid-js";
 
-export { createMemo } from "solid-js";
+export { createMemo, mergeProps as merge } from "solid-js";
 export { isServer } from "solid-js/web";
 
 /** What both majors take in a signal's options. Solid 1 has no owned-write check, so it ignores `ownedWrite`. */
@@ -65,3 +69,9 @@ export function batched(instance: DefinitionInstance): HeadlessForm<unknown, unk
     reset: (options) => batch(() => form.reset(options)),
   };
 }
+
+/** Returns `props` without `key`, still reactive. */
+export const omit = (props: Record<string, unknown>, key: string): Record<string, unknown> => splitProps(props, [key])[1];
+
+/** Returns the component that provides `context`. */
+export const provider = <T>(context: Context<T>): Component<{ readonly value: T; readonly children: JSX.Element }> => context.Provider;

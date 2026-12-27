@@ -264,31 +264,27 @@ render. Move it to module scope so the form keeps its edits. If the definition
 depends on a prop, use `useMemo` with that prop as a dependency. Changing the
 dependency creates a new form.
 
-<a id="react:context:form"></a>
+<a id="react:context:missing"></a>
 
-### `context:form`
+### `context:missing`
 
-> no form.Form is mounted above this component. Render it inside form.Form, or pass the form down as a prop.
-
-`useFormContext()` found no form above it. Render the component inside
-`form.Form`, or pass the form down as a prop.
-
-<a id="react:context:forms"></a>
-
-### `context:forms`
-
-> no form.Form of these forms is mounted above this component. Forms of other createForms calls don't count. Render it inside the form.Form of a form made from one of their definitions.
-
-`useFormContext(forms)` found no form made from one of those forms'
-definitions.
+`useFormContext()` needs a `<FormProvider form={form}>` above the component.
+You can also pass the form directly as a prop.
 
 <a id="react:context:definition"></a>
 
 ### `context:definition`
 
-> no form.Form of this definition is mounted above this component. Forms of other definitions don't count. Render it inside the form.Form of a form made from it.
+The nearest provider holds a form made from a different definition. Pass the
+same definition to `useForm` and `useFormContext`, or call `useFormContext()`
+without an argument to accept the nearest form.
 
-`useFormContext(definition)` found no form made from that definition.
+<a id="react:ui:name"></a>
+
+### `ui:name`
+
+A registered component would overwrite an existing form member. Rename it
+in the UI collection, for example from `reset` to `ResetButton`.
 
 <a id="react:react:legacy"></a>
 

@@ -8,13 +8,13 @@ interface Label extends ConfigOption {
 }
 
 it("exports all of core next to its own hooks", () => {
-  const { useFieldPending, useFieldState, useForm, useRows, useSubmitStatus, useTextRef, useWebSubmit, ...rest } = react;
+  const { checkboxProps, FormProvider, textProps, useFieldPending, useFieldState, useForm, useFormContext, useRows, useSelector, useSubmitStatus, useTextRef, useWebSubmit, Subscribe, withUI, ...rest } = react;
   expect(rest).toEqual({ ...core });
-  for (const hook of [useFieldPending, useFieldState, useForm, useRows, useSubmitStatus, useTextRef, useWebSubmit]) expect(hook).toBeTypeOf("function");
+  for (const hook of [checkboxProps, FormProvider, textProps, useFieldPending, useFieldState, useForm, useFormContext, useRows, useSelector, useSubmitStatus, useTextRef, useWebSubmit, Subscribe, withUI]) expect(hook).toBeTypeOf("function");
 });
 
 it("exports the validation, feature and submit steps from the one entry", () => {
-  for (const step of [react.validate, react.withValidation, react.withSchema, react.withHistory, react.withStore, react.webSubmit]) {
+  for (const step of [react.validate, react.withValidation, react.withSchema, react.withHistory, react.withStore, react.handleSubmit, react.webSubmit]) {
     expect(step).toBeTypeOf("function");
   }
 });

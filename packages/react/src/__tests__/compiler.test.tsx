@@ -1,18 +1,25 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 import {
   define,
   each,
   field,
+  FormProvider,
   pipe,
   type StateHandle,
+  Subscribe,
+  type TextFieldView,
+  textProps,
   useFieldState,
   useForm,
+  useFormContext,
   useRows,
+  useSelector,
   useTextRef,
   useWebSubmit,
   withFields,
   withRows,
+  withUI,
 } from "../index.js";
 
 // The Compiler runs over this file and the adapter with `panicThreshold:
@@ -30,15 +37,37 @@ function NameInput({ handle }: { readonly handle: StateHandle<string> }) {
 
 function Team() {
   const form = useForm(team);
-  const { formProps, submitProps } = useWebSubmit(form);
+  const { handleSubmit, submitProps } = useWebSubmit(form);
   const members = useRows(form.rows("members"));
   return (
-    <form {...formProps}>
+    <form onSubmit={handleSubmit}>
       <NameInput handle={form.field("name")} />
       <p>{members.length} members</p>
       <button {...submitProps()}>Save</button>
     </form>
   );
+}
+
+function TextField({ field: text, label }: { readonly field: TextFieldView; readonly label: string }) {
+  return <input {...textProps(text)} aria-label={label} />;
+}
+const contact = pipe(define, withFields, withUI({ fields: { TextField } }))({ fields: { name: field("Ada"), city: field("Oslo") } });
+
+function Contact() {
+  const form = useFormContext(contact);
+  const size = useSelector(form, ({ values }) => values.name.length);
+  return (
+    <>
+      <form.TextField name="name" label="name" />
+      <form.Field name="city">{(city) => <input {...textProps(city)} aria-label="city" />}</form.Field>
+      <Subscribe source={form} select={({ values }) => values.city}>{(city) => <p>{`${size} ${city}`}</p>}</Subscribe>
+    </>
+  );
+}
+
+function ContactPage() {
+  const form = useForm(contact);
+  return <FormProvider form={form}><Contact /></FormProvider>;
 }
 
 // The Compiler's output reads its memo cache as `$[n]`. Uncompiled code never does.
@@ -51,7 +80,17 @@ it("compiles the documented ways to bind a form", () => {
   expect(screen.getByText("2 members")).toBeTruthy();
 });
 
-// `useFieldState` and `useFieldPending` make nothing that the Compiler could memoize.
+it("compiles form.Field, withUI, the context and selections, which stay live", () => {
+  for (const component of [TextField, Contact, ContactPage]) expect(String(component)).toMatch(compiled);
+  render(<ContactPage />);
+  fireEvent.change(screen.getByLabelText("name"), { target: { value: "Grace" } });
+  fireEvent.change(screen.getByLabelText("city"), { target: { value: "Bergen" } });
+  expect(screen.getByLabelText("name")).toHaveProperty("value", "Grace");
+  expect(screen.getByLabelText("city")).toHaveProperty("value", "Bergen");
+  expect(screen.getByText("5 Bergen")).toBeTruthy();
+});
+
+// `useFieldState`, `useFieldPending` and `FormProvider` make nothing that the Compiler could memoize.
 it("compiles the adapter's hooks", () => {
-  for (const hook of [useForm, useRows, useTextRef, useWebSubmit]) expect(String(hook)).toMatch(compiled);
+  for (const hook of [useForm, useRows, useSelector, useTextRef, useWebSubmit, Subscribe]) expect(String(hook)).toMatch(compiled);
 });

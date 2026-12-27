@@ -1,0 +1,102 @@
+import { errorId } from "@lunarhue/forms-core";
+import type { ViewableHandle } from "./field.js";
+import { createTextRef } from "./text-ref.js";
+
+/** What both kinds of control read and write of a field's view. A field of a row or in a fieldset has no `handleBlur`. */
+interface ControlView<T, W> {
+  readonly value: T;
+  readonly errors: readonly unknown[];
+  readonly setValue: (value: W) => void;
+  setTouched(): void;
+  readonly handleBlur?: () => void;
+  /** The handle that a caller can give in place of a name. */
+  readonly handle: ViewableHandle & {
+    readonly get: () => { readonly value: T };
+    readonly "~initial"?: () => { readonly value: T };
+    readonly setValue: (value: W) => void;
+  };
+}
+
+/** The view of a text field, for a component that takes one. */
+export interface TextFieldView extends ControlView<string | null | undefined, string> {}
+
+/** The view of a boolean field, for a component that takes one. */
+export interface CheckboxFieldView extends ControlView<boolean | null | undefined, boolean> {}
+
+/** Options for `textProps` and `checkboxProps`. A getter can return a signal's value. */
+export interface ControlPropsOptions {
+  /**
+   * The control's id. While the field has errors, `aria-describedby` is then
+   * `errorId(id)`, so give the element that shows them that id.
+   */
+  readonly id?: string | undefined;
+}
+
+/** The props both kinds of control get. */
+interface SharedProps {
+  readonly id: string | undefined;
+  readonly "aria-invalid": "true" | undefined;
+  readonly "aria-describedby": string | undefined;
+  readonly onBlur: () => void;
+}
+
+/** What `textProps` returns. */
+export interface TextFieldProps extends SharedProps {
+  readonly ref: (element: HTMLInputElement | HTMLTextAreaElement) => void;
+  readonly value: string;
+  readonly onInput: (event: { readonly currentTarget: { readonly value: string } }) => void;
+}
+
+/** What `checkboxProps` returns. */
+export interface CheckboxFieldProps extends SharedProps {
+  readonly type: "checkbox";
+  readonly checked: boolean;
+  readonly onChange: (event: { readonly currentTarget: { readonly checked: boolean } }) => void;
+}
+
+const invalid = (view: { readonly errors: readonly unknown[] }) => (view.errors.length > 0 ? "true" : undefined);
+
+const describedBy = (view: { readonly errors: readonly unknown[] }, id: string | undefined) =>
+  view.errors.length > 0 && id !== undefined ? errorId(id) : undefined;
+
+const blur = (view: Pick<TextFieldView, "handleBlur" | "setTouched">) => () => {
+  if (view.handleBlur) view.handleBlur();
+  else view.setTouched();
+};
+
+/**
+ * Returns the props that bind an `<input>` or `<textarea>` to the field that
+ * `form.Field` passes to its child. Missing text shows as an empty string.
+ *
+ * ```tsx
+ * <form.Field name="email">{(field) => <input type="email" {...textProps(field, { id: "email" })} />}</form.Field>
+ * ```
+ *
+ * The props are getters that follow the field, so spread them and don't destructure them. A blur
+ * calls the field's `handleBlur` when the form has timed checks, and marks it touched otherwise. The ref is
+ * that of `createTextRef`, which keeps text typed before hydration, so a `ref` of your own has to call it too.
+ */
+export function textProps(view: TextFieldView, options?: ControlPropsOptions): TextFieldProps {
+  return {
+    ref: createTextRef(view.handle),
+    get id() { return options?.id; },
+    get value() { return view.value ?? ""; },
+    get "aria-invalid"() { return invalid(view); },
+    get "aria-describedby"() { return describedBy(view, options?.id); },
+    onInput: (event) => view.setValue(event.currentTarget.value),
+    onBlur: blur(view),
+  };
+}
+
+/** Returns the props that bind a native checkbox, `type: "checkbox"` among them. Otherwise as `textProps`. A missing value is unchecked. */
+export function checkboxProps(view: CheckboxFieldView, options?: ControlPropsOptions): CheckboxFieldProps {
+  return {
+    type: "checkbox",
+    get id() { return options?.id; },
+    get checked() { return view.value ?? false; },
+    get "aria-invalid"() { return invalid(view); },
+    get "aria-describedby"() { return describedBy(view, options?.id); },
+    onChange: (event) => view.setValue(event.currentTarget.checked),
+    onBlur: blur(view),
+  };
+}

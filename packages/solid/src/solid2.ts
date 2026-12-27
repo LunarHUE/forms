@@ -6,11 +6,13 @@
 // same names with the same types, and everything else the adapter imports
 // from `solid-js` is the same in both majors.
 import type { DefinitionInstance, HeadlessForm } from "@lunarhue/forms-core";
-import type { Owner } from "solid-js";
+import type { Component, Context, createComponent, Owner } from "solid-js";
 
 export { isServer } from "@solidjs/web";
-export { createMemo, createSignal, isHydrating } from "solid-js";
+export { createMemo, createSignal, isHydrating, merge, omit } from "solid-js";
 import { createEffect, isDisposed } from "solid-js";
+
+type SolidElement = ReturnType<typeof createComponent>;
 
 /** Returns a check that is true once `owner` is disposed. */
 export const disposal = (owner: Owner): (() => boolean) => () => isDisposed(owner);
@@ -33,3 +35,6 @@ export const onMounted = (fn: () => void): void => {
 export const onRendered = (source: () => unknown, fn: () => void): void => {
   createEffect(source, () => fn());
 };
+
+/** Returns the component that provides `context`, which in Solid 2 is the context itself. */
+export const provider = <T>(context: Context<T>): Component<{ readonly value: T; readonly children: SolidElement }> => context;
