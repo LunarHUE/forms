@@ -241,6 +241,7 @@ async function scriptOf(measured, { from = ".", code }) {
   const files = { [join(root, "native-page.js")]: code, [join(root, "native-measured.js")]: measured };
   const [page, bundle] = Object.keys(files);
   const { output } = await build({
+    root,
     configFile: false,
     logLevel: "silent",
     plugins: [{
