@@ -1,7 +1,7 @@
 import { applyMask } from "@lunarhue/forms-core/adapter";
 import { type ControlPropsOptions, type ControlView, type SharedProps, sharedProps } from "./control-props.js";
 import type { FieldSource } from "./field.js";
-import { fieldTextRef, type MaskedHandle, type TextRef } from "./text-ref.js";
+import { fieldTextRef, type TextHandle, type TextRef } from "./text-ref.js";
 
 /** The view of a text field, for a component that takes one. */
 export interface TextFieldView extends ControlView<string | null | undefined> {
@@ -10,7 +10,7 @@ export interface TextFieldView extends ControlView<string | null | undefined> {
   readonly handleInput?: (text: string) => string;
   /** Writes the text as the mask's `blur` formats it. */
   readonly formatBlur?: () => void;
-  readonly handle: FieldSource & MaskedHandle;
+  readonly handle: FieldSource & TextHandle;
 }
 
 /** What `textProps` returns. */

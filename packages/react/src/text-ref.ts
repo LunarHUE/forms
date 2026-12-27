@@ -9,10 +9,6 @@ export interface TextHandle {
   readonly get: () => { readonly value: string | null | undefined };
   readonly "~initial"?: TextHandle["get"];
   readonly setValue: (value: string) => void;
-}
-
-/** The handle of a text field that may have a `mask`. */
-export interface MaskedHandle extends TextHandle {
   readonly handleInput?: (text: string) => string;
 }
 
@@ -91,7 +87,7 @@ const refs = new WeakMap<TextHandle, TextRef>();
  * has to hydrate, each render notes the textareas, as a Suspense boundary
  * inside it may hydrate long after the first.
  */
-export function fieldTextRef(handle: MaskedHandle): TextRef {
+export function fieldTextRef(handle: TextHandle): TextRef {
   if (hydrating.has(handle)) noteTextareas();
   let ref = refs.get(handle);
   if (!ref) {
