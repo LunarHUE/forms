@@ -479,6 +479,13 @@ interface MadeForm {
   readonly instance?: DefinitionInstance | undefined;
 }
 
+/** The part of a definition with features that `useForm` reads its types from. Its `~mount` has the type of the whole form. */
+interface FeaturedMount<Props, Form extends object> {
+  readonly "~types"?: { readonly props: Props };
+  readonly "~features": object;
+  readonly "~mount": (...props: readonly unknown[]) => { readonly form: Form };
+}
+
 /** React before 19 warns about a layout effect on the server, where neither kind runs. */
 const useBrowserLayoutEffect = typeof document === "undefined" ? useEffect : useLayoutEffect;
 
@@ -495,6 +502,15 @@ const useBrowserLayoutEffect = typeof document === "undefined" ? useEffect : use
  * returns that one from then on. The old form's values are dropped.
  */
 export const useForm: {
+  /**
+   * Takes a definition with features, such as `withStore` or `withHistory` from `./plugins` add. The form has
+   * what the next signatures give it and each feature under its name. Its features stop when the
+   * component unmounts, and while an `Activity` hides it.
+   */
+  <Props, Form extends object>(
+    definition: FeaturedMount<Props, Form>,
+    ...props: ResolveArgs<NoInfer<Props>>
+  ): Form;
   /**
    * Takes a definition whose fields are also checked on edits and blurs, as the next signature does. The form
    * also has `validate`, and its handles have `handleBlur` and `pending`. Pass the
