@@ -39,7 +39,7 @@ function setup(options: MachineEditorOptions = {}, start: Machine = machine) {
     { wait, ...options },
   );
   const { form } = editor;
-  form.connection.connect();
+  editor.connect();
   const disks = form.rows("disks");
   const row = (id: string): Row => {
     const { items, rows } = disks.get();
@@ -396,24 +396,26 @@ describe("the lifecycle", () => {
   });
 
   it("saves nothing while the page is hidden, and goes on when it is back", async () => {
-    const { form, edit, requests, request, state } = setup();
+    const { form, connect, disconnect, edit, requests, request, state } = setup();
     edit("a", { size: "20" });
     await pass();
     edit("b", { size: "30" });
-    form.connection.disconnect();
+    disconnect();
+    // It also cancels the save on its way, so both edits go out later.
+    expect(request(0).options.signal.aborted).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
     request(0).store();
     await pass(wait * 3);
     expect(requests).toHaveLength(1);
     expect(state()).toEqual({ dirty: ["disks"], unsaved: true, autosave: "pending" });
-    form.connection.connect();
+    connect();
     await pass();
     expect(sizes(request(1))).toEqual([["a", 20], ["b", 30], ["c", 10]]);
     expect(form.history.undo()).toBe(true);
   });
 
   it.each(["published", "saved"] as const)("ends on dispose with a save on its way and an edit waiting, with the %s baseline", async (baseline) => {
-    const { form, dispose, receive, edit, requests, request } = setup({ baseline });
+    const { form, connect, dispose, receive, edit, requests, request } = setup({ baseline });
     edit("a", { size: "20" });
     await pass();
     edit("b", { size: "30" });
@@ -427,11 +429,11 @@ describe("the lifecycle", () => {
     request(0).store();
     expect(receive({ ...machine, name: "late" })).toEqual({ taken: [], kept: [] });
     expect(form.history.undo()).toBe(false);
-    form.connection.connect();
+    connect();
     form.field("name").setValue("after");
     await pass(wait * 3);
     expect(form.get().baseline).toBe(left.baseline);
-    expect(form.rows("disks").get().rows).toEqual([]);
+    expect(form.rows("disks").get().items).toBe(left.values.disks);
     expect(requests).toHaveLength(1);
     expect(vi.getTimerCount()).toBe(0);
   });

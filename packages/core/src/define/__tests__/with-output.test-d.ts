@@ -1,18 +1,19 @@
 import { describe, expectTypeOf, it } from "vitest";
+import type { FormError } from "../../errors.js";
 import { each } from "../../fields/each.js";
 import { field, validate, type Field } from "../../fields/field.js";
-import type { Fieldset } from "../../fields/fieldset.js";
 import { schemaField } from "../../fields/schema.js";
+import { mountDefinition } from "../../fixtures/mount.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
-import type { Settlement, SubmissionEngine } from "../../submission/engine.js";
+import type { Settlement } from "../../submission/engine.js";
 import { validateWith } from "../../validation/dependencies.js";
 import type { CheckSiblings } from "../../validation/fieldset.js";
-import { defineForm, type InputOf, type OutputOf, type PropsOf, type ResultOf, type SubmitContext } from "../definition.js";
+import { define as publicDefine } from "../define.js";
+import type { InputOf, OutputOf, PropsOf, ResultOf, SubmitContext } from "../definition.js";
 import { configOption, type ConfigOption } from "../extension.js";
-import { mountForm } from "../headless.js";
 import { pipe } from "../pipe.js";
 import { withFields } from "../with-fields.js";
-import { mountFields, withOutput, type OutputDefinition } from "../with-output.js";
+import { withValidation } from "../with-validation.js";
 
 interface Summary extends ConfigOption {
   readonly summary?: (input: this["~form"]["input"], output: this["~form"]["output"]) => void;
@@ -26,13 +27,12 @@ interface Output {
   event: { due: Date };
 }
 
-declare const engine: SubmissionEngine;
 declare const date: StandardSchemaV1<string, Date>;
 declare const save: (values: Output) => Promise<{ id: number }>;
 declare const required: (value: string) => { message: string } | undefined;
 
 const event = { due: schemaField(date) };
-const define = pipe(defineForm, withFields, withOutput);
+const define = pipe(publicDefine, withFields, withValidation);
 const booking = define(({ due }: { due: string }) => ({
   fields: { name: field("", validate(required)), event },
   defaultValues: { event: { due } },
@@ -69,11 +69,11 @@ describe("a definition", () => {
     // @ts-expect-error There is no output without fields.
     define({ defaultValues: { name: "" } });
     // @ts-expect-error withFields comes first.
-    void (() => pipe(defineForm, withOutput));
+    void (() => pipe(publicDefine, withValidation));
   });
 
   it("types the options from earlier steps with the output", () => {
-    const summarized = pipe(defineForm, configOption<Summary>("summary"), withFields, withOutput);
+    const summarized = pipe(publicDefine, configOption<Summary>("summary"), withFields, withValidation);
     summarized({
       fields: { due: schemaField(date, "") },
       summary: (input, output) => {
@@ -81,45 +81,30 @@ describe("a definition", () => {
         expectTypeOf(output).toEqualTypeOf<{ due: Date }>();
       },
     });
-    // @ts-expect-error An option after withOutput would lose the output's type.
-    void (() => pipe(defineForm, withFields, withOutput, configOption<Summary>("summary")));
+    // @ts-expect-error An option after withValidation would lose the output's type.
+    void (() => pipe(publicDefine, withFields, withValidation, configOption<Summary>("summary")));
   });
 });
 
-describe("mountFields", () => {
+describe("a mounted form", () => {
   it("infers the form from the definition", () => {
-    const { form, dispose } = mountFields({ definition: booking, engine }, { due: "" });
+    const { form, dispose } = mountDefinition(booking, { due: "" });
     expectTypeOf(form.field("event").get().value).toEqualTypeOf<{ readonly due: string }>();
     expectTypeOf(form.submit()).toEqualTypeOf<Promise<Settlement<undefined, { id: number }>>>();
-    expectTypeOf(form.field("name").get().errors[0]?.path).toEqualTypeOf<readonly PropertyKey[] | undefined>();
+    expectTypeOf(form.field("name").get().errors).toEqualTypeOf<readonly FormError[]>();
     expectTypeOf(form).not.toHaveProperty("update");
-    expectTypeOf(dispose).toEqualTypeOf<() => void>();
+    expectTypeOf(dispose).toEqualTypeOf<(this: void) => void>();
     form.field("name").setErrors({ message: "Taken" });
     // @ts-expect-error The form holds the input, not the date.
     form.field("event").setValue({ due: new Date() });
   });
 
-  it("needs the props, the engine and a definition with fields", () => {
-    expectTypeOf(mountFields).parameter(0).not.toBeAny();
+  it("needs the props", () => {
+    expectTypeOf(mountDefinition(booking, { due: "" }).form.get().values.name).toEqualTypeOf<string>();
     // @ts-expect-error The props are required.
-    mountFields({ definition: booking, engine });
+    mountDefinition(booking);
     // @ts-expect-error The due date is a string.
-    mountFields({ definition: booking, engine }, { due: 1 });
-    // @ts-expect-error There is no default engine.
-    mountFields({ definition: booking }, { due: "" });
-    // @ts-expect-error This definition has no fields.
-    mountFields({ definition: defineForm({ defaultValues: { name: "" } }), engine });
-    // @ts-expect-error Its onSubmit takes the input, so nothing said it wants the output.
-    mountFields({ definition: pipe(defineForm, withFields)({ fields: { due: schemaField(date, "") }, onSubmit: (values) => values.due.length }), engine });
-  });
-
-  it("is the only way to mount it, even when nothing transforms", () => {
-    // @ts-expect-error mountForm wouldn't make the output.
-    mountForm({ definition: booking, engine }, { due: "" });
-    const plain = define({ fields: { name: field("", validate(required)) }, onSubmit: (values) => values.name });
-    expectTypeOf(mountFields({ definition: plain, engine }).form.submit()).toEqualTypeOf<Promise<Settlement<undefined, string>>>();
-    // @ts-expect-error mountForm wouldn't run the checks.
-    mountForm({ definition: plain, engine });
+    mountDefinition(booking, { due: 1 });
   });
 
   it("leaves the output of a field without a default or schema unknown", () => {
@@ -137,8 +122,6 @@ describe("mountFields", () => {
 declare const afterStart: (end: number, values: { start: number }) => { message: string } | undefined;
 declare const fewerThan: (rows: readonly unknown[], values: { max: number }) => { message: string } | undefined;
 declare const numeric: StandardSchemaV1<string, number>;
-declare const formTypes: ConfigOption["~form"];
-const mountAny = <F extends Fieldset>(definition: OutputDefinition<ConfigOption, F, undefined, undefined>) => mountFields({ definition, engine });
 
 describe("rows and sibling checks", () => {
   const end = field(0, validateWith(["start"], afterStart));
@@ -154,7 +137,7 @@ describe("rows and sibling checks", () => {
         return values.lines.length;
       },
     });
-    const mounted = mountFields({ definition: form, engine });
+    const mounted = mountDefinition(form);
     expectTypeOf(mounted.form.submit()).toEqualTypeOf<Promise<Settlement<undefined, number>>>();
     mounted.form.field("lines").setValue([{ due: "", parts: [{ start: 0, end: 1, due: "" }] }]);
     // @ts-expect-error A row is edited as a string.
@@ -166,7 +149,7 @@ describe("rows and sibling checks", () => {
       fields: { ...range, max: field(props.max), group: range, rows: limited },
       onSubmit: (values) => values.rows.map((row) => row.end),
     }));
-    expectTypeOf(mountFields({ definition: form, engine }, { max: 1 }).form.submit()).toEqualTypeOf<Promise<Settlement<undefined, number[]>>>();
+    expectTypeOf(mountDefinition(form, { max: 1 }).form.submit()).toEqualTypeOf<Promise<Settlement<undefined, number[]>>>();
   });
 
   it("refuses a name that is missing or has another type", () => {
@@ -187,19 +170,5 @@ describe("rows and sibling checks", () => {
     define({ fields: { rows: each({ ...range, inner: each({ end }) }) } });
     // @ts-expect-error The array's check reads "max".
     define({ fields: { rows: limited } });
-  });
-
-  it("keeps the requirement at the mount, for a definition made some other way", () => {
-    type Fields = { end: typeof end };
-    expectTypeOf<ReturnType<OutputDefinition<ConfigOption, Fields, undefined, undefined>["resolve"]>["fields"]>().toEqualTypeOf<
-      Fields & CheckSiblings<Fields>
-    >();
-    // @ts-expect-error There is no "start".
-    mountFields({ definition: { resolve: () => ({ defaultValues: { end: 0 }, props: undefined, fields: { end }, "~form": formTypes }) }, engine });
-    mountFields({ definition: { resolve: () => ({ defaultValues: { start: 0, end: 0 }, props: undefined, fields: range, "~form": formTypes }) }, engine });
-  });
-
-  it("lets a generic caller pass a definition on", () => {
-    expectTypeOf(mountAny(define({ fields: range })).form.field("end").get().value).toEqualTypeOf<number>();
   });
 });

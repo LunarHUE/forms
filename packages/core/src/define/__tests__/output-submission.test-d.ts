@@ -1,24 +1,29 @@
 import { describe, expectTypeOf, it } from "vitest";
-import type { ArrayRows } from "../../fields/array-rows.js";
+import type { FormError } from "../../errors.js";
 import { each } from "../../fields/each.js";
 import { field } from "../../fields/field.js";
+import type { KeyedRows } from "../../fields/keyed-rows.js";
 import { schemaField } from "../../fields/schema.js";
+import { mountDefinition } from "../../fixtures/mount.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
-import type { Settlement, SubmissionEngine } from "../../submission/engine.js";
+import type { Settlement } from "../../submission/engine.js";
 import type { ErrorPlacement } from "../../submission/place.js";
 import type { RowErrorPlacement } from "../../submission/place-rows.js";
 import type { PlatformAbortSignal } from "../../value.js";
 import { validateWith } from "../../validation/dependencies.js";
-import { defineForm, type InputOf, type OutputOf, type PropsOf, type ResultOf } from "../definition.js";
+import { define as publicDefine } from "../define.js";
+import type { InputOf, OutputOf, PropsOf, ResultOf } from "../definition.js";
 import { configOption, type ConfigOption } from "../extension.js";
-import { fieldRows } from "../field-rows.js";
 import { fieldTiming } from "../field-timing.js";
-import { mountForm, type SubmitStatus } from "../headless.js";
-import { withRowErrors, type RowSubmissionContext } from "../output-submission.js";
+import type { SubmitStatus } from "../headless.js";
+import type { RowSubmissionContext } from "../output-submission.js";
 import { pipe } from "../pipe.js";
 import { withFields } from "../with-fields.js";
-import { mountFields, withOutput, type FieldsetError } from "../with-output.js";
+import type { FieldsetError } from "../with-output.js";
+import { withRowErrors } from "../with-row-errors.js";
+import { withRows } from "../with-rows.js";
 import { withReject, withSubmission, type SubmissionContext } from "../with-submission.js";
+import { withTimedValidation, withValidation } from "../with-validation.js";
 
 interface SaveArguments {
   action: "draft" | "publish";
@@ -38,13 +43,12 @@ interface Output {
 }
 type Command = { action: "draft" } | { action: "schedule"; at: string };
 
-declare const engine: SubmissionEngine;
 declare const props: Props;
 declare const date: StandardSchemaV1<string, Date>;
 declare const afterStart: (end: number, values: { start: number }) => { message: string } | undefined;
 
 const fields = { title: field(""), members: each({ id: field(""), due: schemaField(date, "") }, { keyOf: (row) => row.id }) };
-const define = pipe(defineForm, withFields, withOutput, withSubmission<SaveArguments>());
+const define = pipe(publicDefine, withFields, withValidation, withSubmission<SaveArguments>());
 const post = define(({ id, action }: Props) => ({
   fields,
   defaultValues: { title: id },
@@ -58,7 +62,7 @@ const post = define(({ id, action }: Props) => ({
 }));
 type Settled = Settlement<SaveArguments, { dates: Date[] }>;
 
-describe("withSubmission after withOutput", () => {
+describe("withSubmission after withValidation", () => {
   it("infers the definition from one define call", () => {
     expectTypeOf<InputOf<typeof post>>().toEqualTypeOf<Input>();
     expectTypeOf<OutputOf<typeof post>>().toEqualTypeOf<Output>();
@@ -67,14 +71,14 @@ describe("withSubmission after withOutput", () => {
   });
 
   it("types the mounted form with the arguments, result and errors", () => {
-    const { form, dispose } = mountFields({ definition: post, engine }, props);
+    const { form, dispose } = mountDefinition(post, props);
     expectTypeOf(form.submit).parameters.toEqualTypeOf<[overrides?: Partial<SaveArguments>]>();
     expectTypeOf(form.submit()).toEqualTypeOf<Promise<Settled>>();
     expectTypeOf(form.status.get()).toEqualTypeOf<SubmitStatus<{ dates: Date[] }, SaveArguments>>();
     expectTypeOf(form.get().values.title).toEqualTypeOf<string>();
-    expectTypeOf(form.field("title").get().errors).toEqualTypeOf<readonly FieldsetError[]>();
+    expectTypeOf(form.field("title").get().errors).toEqualTypeOf<readonly FormError[]>();
     expectTypeOf(form).not.toHaveProperty("rows");
-    expectTypeOf(dispose).toEqualTypeOf<() => void>();
+    expectTypeOf(dispose).toEqualTypeOf<(this: void) => void>();
     // @ts-expect-error The action is one of two literals.
     void form.submit({ action: "delete" });
     // @ts-expect-error The instance's props aren't arguments.
@@ -82,8 +86,14 @@ describe("withSubmission after withOutput", () => {
   });
 
   it("types a form with rows the same way", () => {
-    const { form } = mountFields({ definition: post, engine, rows: fieldRows() }, props);
-    expectTypeOf(form.rows("members")).toEqualTypeOf<ArrayRows<Input["members"][number]>>();
+    const definition = pipe(publicDefine, withFields, withRows, withValidation, withSubmission<SaveArguments>())(({ id, action }: Props) => ({
+      fields,
+      defaultValues: { title: id },
+      submitDefaults: { action, notify: false },
+      onSubmit: async (values) => ({ dates: values.members.map(({ due }) => due) }),
+    }));
+    const { form } = mountDefinition(definition, props);
+    expectTypeOf(form.rows("members")).toEqualTypeOf<KeyedRows<Input["members"][number]>>();
     expectTypeOf(form.submit).parameters.toEqualTypeOf<[overrides?: Partial<SaveArguments>]>();
     expectTypeOf(form.submit({ notify: true })).toEqualTypeOf<Promise<Settled>>();
     // @ts-expect-error `title` has no rows.
@@ -92,34 +102,24 @@ describe("withSubmission after withOutput", () => {
     void form.submit({ notify: "yes" });
   });
 
-  it("needs the props and an engine, and its own mount function", () => {
-    expectTypeOf(mountFields).parameter(0).not.toBeAny();
+  it("needs the props", () => {
     // @ts-expect-error The props are required.
-    mountFields({ definition: post, engine });
+    mountDefinition(post);
     // Literals in the call still have the props' type.
-    expectTypeOf(mountFields({ definition: post, engine }, { id: "a", action: "draft" }).form.submit()).toEqualTypeOf<Promise<Settled>>();
+    expectTypeOf(mountDefinition(post, { id: "a", action: "draft" }).form.submit()).toEqualTypeOf<Promise<Settled>>();
     // @ts-expect-error The action is one of two literals.
-    mountFields({ definition: post, engine }, { id: "a", action: "delete" });
-    // @ts-expect-error There is no default engine.
-    mountFields({ definition: post }, props);
-    // @ts-expect-error mountForm wouldn't make the output.
-    mountForm({ definition: post, engine }, props);
-    const same = define({ fields: { title: field("") }, onSubmit: (values) => values.title });
-    // @ts-expect-error Nor would it run the checks when nothing transforms.
-    mountForm({ definition: same, engine });
-    // @ts-expect-error Without withOutput, nothing said that onSubmit wants the output.
-    mountFields({ definition: pipe(defineForm, withFields, withSubmission<SaveArguments>())({ fields, onSubmit: (values) => values.title }), engine });
+    mountDefinition(post, { id: "a", action: "delete" });
   });
 
   it("requires every argument without defaults, and takes a union", () => {
-    const { form } = mountFields({ definition: define({ fields, onSubmit: (_, { intent }) => intent.action }), engine });
+    const { form } = mountDefinition(define({ fields, onSubmit: (_, { intent }) => intent.action }));
     expectTypeOf(form.submit).parameters.toEqualTypeOf<[args: SaveArguments]>();
     expectTypeOf(form.submit({ action: "draft", notify: true })).toEqualTypeOf<Promise<Settlement<SaveArguments, "draft" | "publish">>>();
     // @ts-expect-error The arguments are missing.
     void form.submit();
 
-    const command = pipe(defineForm, withFields, withOutput, withSubmission<Command>());
-    const union = mountFields({ definition: command({ fields }), engine }).form;
+    const command = pipe(publicDefine, withFields, withValidation, withSubmission<Command>());
+    const union = mountDefinition(command({ fields })).form;
     expectTypeOf(union.submit({ action: "schedule", at: "09:00" })).toEqualTypeOf<Promise<Settlement<Command, undefined>>>();
     // @ts-expect-error `at` is missing.
     void union.submit({ action: "schedule" });
@@ -156,9 +156,9 @@ describe("withSubmission after withOutput", () => {
   });
 });
 
-describe("withReject after withOutput", () => {
+describe("withReject after withValidation", () => {
   it("keeps submit without arguments", () => {
-    const definition = pipe(defineForm, withFields, withOutput, withReject)({
+    const definition = pipe(publicDefine, withFields, withValidation, withReject)({
       fields,
       onSubmit: (values, { intent, reject }) => {
         expectTypeOf(intent).toEqualTypeOf<undefined>();
@@ -166,7 +166,7 @@ describe("withReject after withOutput", () => {
         return values.members.length;
       },
     });
-    const { form } = mountFields({ definition, engine });
+    const { form } = mountDefinition(definition);
     expectTypeOf(form.submit).parameters.toEqualTypeOf<[]>();
     expectTypeOf(form.submit()).toEqualTypeOf<Promise<Settlement<undefined, number>>>();
     // @ts-expect-error This form takes no arguments.
@@ -175,7 +175,7 @@ describe("withReject after withOutput", () => {
 });
 
 describe("withRowErrors", () => {
-  const nested = pipe(defineForm, withFields, withOutput, withSubmission<SaveArguments>(), withRowErrors);
+  const nested = pipe(publicDefine, withFields, withRows, withValidation, withSubmission<SaveArguments>(), withRowErrors);
 
   it("adds nested names and keeps the rest of the inference", () => {
     const definition = nested(({ id, action }: Props) => ({
@@ -194,28 +194,28 @@ describe("withRowErrors", () => {
         return values.members.length;
       },
     }));
-    const { form } = mountFields({ definition, engine, rows: fieldRows() }, props);
+    const { form } = mountDefinition(definition, props);
     expectTypeOf(form.submit({ notify: true })).toEqualTypeOf<Promise<Settlement<SaveArguments, number>>>();
-    expectTypeOf(form.rows("members")).toEqualTypeOf<ArrayRows<Input["members"][number]>>();
-    expectTypeOf(mountFields({ definition, engine }, props).form.submit).parameters.toEqualTypeOf<[overrides?: Partial<SaveArguments>]>();
+    expectTypeOf(form.rows("members")).toEqualTypeOf<KeyedRows<Input["members"][number]>>();
+    expectTypeOf(form.submit).parameters.toEqualTypeOf<[overrides?: Partial<SaveArguments>]>();
     // @ts-expect-error The props are still required.
-    mountFields({ definition, engine });
+    mountDefinition(definition);
   });
 
   it("follows withReject too", () => {
-    const definition = pipe(defineForm, withFields, withOutput, withReject, withRowErrors)({
+    const definition = pipe(publicDefine, withFields, withValidation, withReject, withRowErrors)({
       fields,
       onSubmit: (_values, { reject }) => reject({ "members.0.due": { message: "Full" } })?.applied.length,
     });
-    expectTypeOf(mountFields({ definition, engine }).form.submit()).toEqualTypeOf<Promise<Settlement<undefined, number | undefined>>>();
+    expectTypeOf(mountDefinition(definition).form.submit()).toEqualTypeOf<Promise<Settlement<undefined, number | undefined>>>();
   });
 
   it("comes last, once, after a submission step", () => {
     expectTypeOf(withRowErrors).parameter(0).not.toBeAny();
     // @ts-expect-error Nothing rejects in this form.
-    void (() => pipe(defineForm, withFields, withOutput, withRowErrors));
-    // @ts-expect-error `mountForm` has no rows.
-    void (() => pipe(defineForm, withFields, withReject, withRowErrors));
+    void (() => pipe(publicDefine, withFields, withValidation, withRowErrors));
+    // @ts-expect-error Nothing here tracks rows or errors inside them.
+    void (() => pipe(publicDefine, withFields, withReject, withRowErrors));
     // @ts-expect-error It is already there.
     void (() => pipe(nested, withRowErrors));
     // @ts-expect-error The arguments can't be added twice.
@@ -227,7 +227,7 @@ it("keeps earlier options and refuses later ones", () => {
   interface Summary extends ConfigOption {
     readonly summary?: (input: this["~form"]["input"], output: this["~form"]["output"], result: this["~form"]["result"]) => void;
   }
-  const summarized = pipe(defineForm, configOption<Summary>("summary"), withFields, withOutput, withSubmission<SaveArguments>());
+  const summarized = pipe(publicDefine, configOption<Summary>("summary"), withFields, withValidation, withSubmission<SaveArguments>());
   summarized({
     fields,
     onSubmit: async (values) => values.members.length,
@@ -245,14 +245,19 @@ it("keeps earlier options and refuses later ones", () => {
     readonly submitDefaults: string;
   }
   // @ts-expect-error The option's name is taken.
-  void (() => pipe(defineForm, configOption<Taken>("submitDefaults"), withFields, withOutput, withReject));
+  void (() => pipe(publicDefine, configOption<Taken>("submitDefaults"), withFields, withValidation, withReject));
 });
 
 it("keeps submission arguments and scoped validation with timed rows", () => {
-  const { form } = mountFields({ definition: post, engine, rows: fieldRows(), timing: fieldTiming() }, props);
+  const definition = pipe(publicDefine, withFields, withRows, withTimedValidation(fieldTiming()), withSubmission<SaveArguments>())({
+    fields,
+    submitDefaults: { action: "draft", notify: false },
+    onSubmit: (values) => values.members.map(({ due }) => due),
+  });
+  const { form } = mountDefinition(definition);
   form.field("title").handleBlur();
-  expectTypeOf(form.rows("members")).toEqualTypeOf<ArrayRows<Input["members"][number]>>();
-  expectTypeOf(form.submit({ action: "publish" })).toEqualTypeOf<Promise<Settlement<SaveArguments, { dates: Date[] }>>>();
+  expectTypeOf(form.rows("members")).toEqualTypeOf<KeyedRows<Input["members"][number]>>();
+  expectTypeOf(form.submit({ action: "publish" })).toEqualTypeOf<Promise<Settlement<SaveArguments, Date[]>>>();
   // @ts-expect-error Only top-level field names are in scope.
   void form.validate(["due"]);
 });

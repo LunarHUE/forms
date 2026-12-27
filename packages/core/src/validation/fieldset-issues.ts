@@ -4,7 +4,7 @@ import { hasOwn, own, sameAt } from "../internal/equality.js";
 import { findRow } from "../internal/find-row.js";
 import type { FieldsetIssue, FieldsetPath } from "./fieldset.js";
 
-/** The error a form from `mountFields` shows for an issue, whether a submit or a timing found it. */
+/** The error a form with field validation shows for an issue, whether a submit or a timing found it. */
 export const toError = (found: FieldsetIssue): FieldsetError =>
   found.source === "schema" ? { message: found.issue.message, path: found.path } : { ...found.error, path: found.path };
 

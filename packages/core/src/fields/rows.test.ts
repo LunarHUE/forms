@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { fieldId } from "../internal/identity.js";
 import { createTransactionState } from "../internal/transaction.js";
-import type { PlatformAbortSignal } from "../value.js";
-import { createAsyncChecks } from "../validation/async.js";
 import { createRows, type Row, type RowList } from "./rows.js";
 
 const empty: RowList<never> = { items: [], rows: [] };
@@ -200,111 +198,5 @@ describe("in a transaction", () => {
     });
     expect(state.get().items).toEqual([c, b, a]);
     expect(state.get().rows[2]).toBe(first);
-  });
-});
-
-/** One form's members, the message of each checked row, and the checks in progress. */
-function mount() {
-  const members = createRows(byId);
-  const checks = createAsyncChecks<Row>();
-  const state = createTransactionState<{ readonly list: RowList<Member>; readonly messages: ReadonlyMap<Row, string> }>({
-    list: members.replace(empty, [a, b, c]),
-    messages: new Map(),
-  });
-  state.subscribe(({ list }, previous) => {
-    for (const row of previous.list.rows) if (!list.rows.includes(row)) checks.cancel(row);
-  });
-  const change = (next: (list: RowList<Member>) => RowList<Member>) => {
-    state.set({ ...state.get(), list: next(state.get().list) });
-  };
-  const start = (row: Row) => {
-    let finish!: (message: string) => void;
-    const answer = new Promise<string>((resolve) => { finish = resolve; });
-    const signals: PlatformAbortSignal[] = [];
-    const outcome = checks.run(
-      row,
-      (signal) => {
-        signals.push(signal);
-        return answer;
-      },
-      (result) => {
-        const { list, messages } = state.get();
-        if (result.status === "fulfilled" && list.rows.includes(row)) state.set({ list, messages: new Map(messages).set(row, result.value) });
-      },
-    );
-    return { outcome, finish, aborted: () => signals[0]?.aborted };
-  };
-  /** The message at each index. */
-  const shown = () => state.get().list.rows.map((row) => state.get().messages.get(row));
-  return { members, checks, state, change, start, shown };
-}
-
-describe("with asynchronous checks", () => {
-  it("puts a moved row's result on the row, not on its old index", async () => {
-    const { members, state, change, start, shown } = mount();
-    const row = rowAt(state.get().list, 0);
-    const check = start(row);
-    change((list) => members.move(list, row, 2));
-    change((list) => members.replace(list, [member(3), member(1, "Ada"), member(2)]));
-    check.finish("Taken");
-    expect(await check.outcome).toEqual({ status: "fulfilled", value: "Taken" });
-    expect(shown()).toEqual([undefined, "Taken", undefined]);
-  });
-
-  it("aborts a removed row's check and keeps its result off the row that has its key now", async () => {
-    const { members, checks, state, change, start, shown } = mount();
-    const row = rowAt(state.get().list, 0);
-    const check = start(row);
-    change((list) => members.remove(list, row));
-    change((list) => members.insert(list, 0, a));
-    const before = state.get();
-    expect(check.aborted()).toBe(true);
-    const latest = start(rowAt(before.list, 0));
-    check.finish("stale");
-    expect(await check.outcome).toEqual({ status: "cancelled" });
-    expect(state.get()).toBe(before);
-    expect(checks.pending.size).toBe(1);
-    latest.finish("latest");
-    await latest.outcome;
-    expect(shown()).toEqual(["latest", undefined, undefined]);
-  });
-
-  it("aborts the check of a row that a whole-array replacement drops", async () => {
-    const { members, state, change, start } = mount();
-    const [gone, kept] = [start(rowAt(state.get().list, 0)), start(rowAt(state.get().list, 1))];
-    change((list) => members.replace(list, [d, b]));
-    expect([gone.aborted(), kept.aborted()]).toEqual([true, false]);
-    expect(await gone.outcome).toEqual({ status: "cancelled" });
-  });
-
-  it("keeps the check of a row whose removal is rolled back", async () => {
-    const { members, state, change, start, shown } = mount();
-    const row = rowAt(state.get().list, 1);
-    const check = start(row);
-    expect(() => state.run(() => {
-      change((list) => members.remove(list, row));
-      throw new Error("undo");
-    })).toThrow("undo");
-    expect(check.aborted()).toBe(false);
-    check.finish("Taken");
-    await check.outcome;
-    expect(shown()).toEqual([undefined, "Taken", undefined]);
-  });
-
-  it("keeps two forms with the same items apart", async () => {
-    const [one, two] = [mount(), mount()];
-    const [row, same] = [rowAt(one.state.get().list, 0), rowAt(two.state.get().list, 0)];
-    expect(same.id).toBe(row.id);
-    expect(same).not.toBe(row);
-    const [first, second] = [one.start(row), two.start(same)];
-    one.change((list) => one.members.remove(list, row));
-    const before = two.state.get();
-    two.change((list) => two.members.set(list, row, d));
-    expect(two.state.get().list).toBe(before.list);
-    expect([first.aborted(), second.aborted()]).toEqual([true, false]);
-    second.finish("Taken");
-    await second.outcome;
-    expect(one.shown()).toEqual([undefined, undefined]);
-    expect(two.shown()).toEqual(["Taken", undefined, undefined]);
   });
 });

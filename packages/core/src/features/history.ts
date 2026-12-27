@@ -252,15 +252,8 @@ function createHistory(journal: OriginJournal, form: HistoryForm, limit: number)
  * journal, so one write or one outermost `run`. It keeps the latest `limit`.
  * A new edit drops the undone steps, and a reset drops them all.
  *
- * It takes the form it writes to, and finds the journal by name:
- *
  * ```ts
- * const { form } = mountForm({
- *   definition,
- *   engine,
- *   features: (plan, form) => pipe(plan, journal(), history(form)),
- * });
- * form.history.undo();
+ * const enhanced = withHistory()(definition);
  * ```
  *
  * A replay writes through the field handles as a user edit, so validation sees

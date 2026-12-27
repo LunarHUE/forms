@@ -3,18 +3,18 @@ import { feature, type FeatureContext } from "../../features/feature.js";
 import { each } from "../../fields/each.js";
 import { field } from "../../fields/field.js";
 import { schemaField } from "../../fields/schema.js";
+import { mountDefinition, withPlan } from "../../fixtures/mount.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
-import { createSubmissionEngine, type Settlement } from "../../submission/engine.js";
-import { defineForm, type Definition } from "../definition.js";
-import { fieldRows, type RowsForm } from "../field-rows.js";
-import { fieldTiming, type Timed } from "../field-timing.js";
-import { mountForm, type HeadlessForm, type MountedForm, type SubmitStatus } from "../headless.js";
+import type { Settlement } from "../../submission/engine.js";
+import { define } from "../define.js";
+import { fieldTiming } from "../field-timing.js";
+import type { HeadlessForm, SubmitStatus } from "../headless.js";
 import { pipe } from "../pipe.js";
+import type { FormFrom } from "../with-feature.js";
 import { withFields } from "../with-fields.js";
-import { mountFields, withOutput } from "../with-output.js";
+import { withRows } from "../with-rows.js";
 import { withSubmission } from "../with-submission.js";
-
-const engine = createSubmissionEngine;
+import { withTimedValidation, withValidation } from "../with-validation.js";
 
 interface Undoable {
   readonly undo: () => void;
@@ -26,94 +26,58 @@ const shortcuts = feature({
   setup: ({ form }: FeatureContext<{ history: Undoable }>, key: string) => ({ key, press: form.history.undo }),
 });
 
-const contact = defineForm(({ name }: { name: string }) => ({ defaultValues: { name, age: 0 }, onSubmit: async (values) => values.age }));
+const contact = define(({ name }: { name: string }) => ({ defaultValues: { name, age: 0 }, onSubmit: async (values) => values.age }));
 const props = { name: "Ada" };
 
-describe("mountForm with features", () => {
+describe("a form with features", () => {
   it("infers the form and each feature's API", () => {
-    const { form, dispose } = mountForm({
-      definition: contact,
-      engine,
-      features: (plan, given) => {
-        expectTypeOf(given).toEqualTypeOf<HeadlessForm<{ name: string; age: number }, number>>();
-        return pipe(plan, history(given.get().values.age), shortcuts("z"));
-      },
-    }, props);
+    const { form } = mountDefinition(withPlan(contact, (plan, given) => {
+      expectTypeOf(given).toEqualTypeOf<HeadlessForm<{ name: string; age: number }, number>>();
+      return pipe(plan, history(given.get().values.age), shortcuts("z"));
+    }), props);
     expectTypeOf(form.history).toEqualTypeOf<{ undo: () => void; limit: number }>();
     expectTypeOf(form.shortcuts.key).toEqualTypeOf<string>();
     expectTypeOf(form.field("age").get().value).toEqualTypeOf<number>();
     expectTypeOf(form.submit()).toEqualTypeOf<Promise<Settlement<undefined, number>>>();
-    expectTypeOf(dispose).toEqualTypeOf<(this: void) => void>();
     // @ts-expect-error Nothing installed it.
     void form.autosave;
-    // @ts-expect-error An installed API can't be replaced.
-    form.history = { undo: () => {}, limit: 1 };
-  });
-
-  it("leaves a form without features as it is", () => {
-    const plain = mountForm({ definition: contact, engine }, props);
-    expectTypeOf(plain).toEqualTypeOf<MountedForm<{ name: string; age: number }, Promise<number>>>();
-    const unset = mountForm({ definition: contact, engine, features: undefined }, props);
-    expectTypeOf(unset).toEqualTypeOf<typeof plain>();
-    const empty = mountForm({ definition: contact, engine, features: (plan) => plan }, props);
-    expectTypeOf(empty).toEqualTypeOf<typeof plain>();
   });
 
   it("checks names and requirements against the form", () => {
     const journal = feature({ name: "history", setup: () => ({ undo: () => {}, entries: 0 }) });
-    const { form } = mountForm({ definition: contact, engine, features: (plan) => pipe(plan, journal(), shortcuts("z")) }, props);
+    const { form } = mountDefinition(withPlan(contact, (plan) => pipe(plan, journal(), shortcuts("z"))), props);
     expectTypeOf(form.history.entries).toEqualTypeOf<number>();
     // @ts-expect-error history is missing.
-    mountForm({ definition: contact, engine, features: (plan) => pipe(plan, shortcuts("z")) }, props);
+    withPlan(contact, (plan) => pipe(plan, shortcuts("z")));
     const reset = feature({ name: "reset", setup: () => ({}) });
     // @ts-expect-error The form has its own reset.
-    mountForm({ definition: contact, engine, features: (plan) => pipe(plan, reset()) }, props);
+    withPlan(contact, (plan) => pipe(plan, reset()));
   });
 
-  it("keeps the submission's arguments and a transformed output", () => {
-    const post = pipe(defineForm, withSubmission<{ action: "draft" | "publish" }>())({ defaultValues: { title: "" }, onSubmit: () => 1 });
-    const { form } = mountForm({ definition: post, engine, features: (plan) => pipe(plan, history(1)) });
+  it("keeps the submission's arguments", () => {
+    const post = pipe(define, withSubmission<{ action: "draft" | "publish" }>())({ defaultValues: { title: "" }, onSubmit: () => 1 });
+    const { form } = mountDefinition(withPlan(post, (plan) => pipe(plan, history(1))));
     expectTypeOf(form.submit).parameters.toEqualTypeOf<[args: { action: "draft" | "publish" }]>();
     expectTypeOf(form.status.get()).toEqualTypeOf<SubmitStatus<number, { action: "draft" | "publish" }>>();
     expectTypeOf(form.history.limit).toEqualTypeOf<number>();
-
-    const numeric: Definition<{ age: string }, { age: number }, undefined, boolean> = {
-      resolve: () => ({ defaultValues: { age: "" }, props: undefined, onSubmit: ({ age }) => age > 1 }),
-    };
-    const transformed = mountForm({
-      definition: numeric,
-      engine,
-      validate: (_form, { input }) => ({ input, output: { age: Number(input.age) } }),
-      features: (plan) => pipe(plan, history(1)),
-    });
-    expectTypeOf(transformed.form.submit()).toEqualTypeOf<Promise<Settlement<undefined, boolean>>>();
-    expectTypeOf(transformed.form.history.limit).toEqualTypeOf<number>();
-    // @ts-expect-error Features don't make the output, so the check is still required.
-    mountForm({ definition: numeric, engine, features: (plan) => pipe(plan, history(1)) });
   });
 });
 
-describe("mountFields with features", () => {
+describe("a form with fields and features", () => {
   const count: StandardSchemaV1<string, number> = {
     "~standard": { version: 1, vendor: "test", validate: (value) => ({ value: Number(value) }) },
   };
   const fields = { nights: schemaField(count, "1"), guests: each({ name: field("") }) };
-  const define = pipe(defineForm, withFields, withOutput);
-  const booking = define({ fields, onSubmit: (values) => values.nights });
-  const rows = fieldRows();
-  const timing = fieldTiming();
+  const config = { fields, onSubmit: (values: { nights: number }) => values.nights };
+  const timing = withTimedValidation(fieldTiming());
 
   it("types them beside rows and timed handles", () => {
-    const { form } = mountFields({
-      definition: booking,
-      engine,
-      rows,
-      timing,
-      features: (plan, given) => {
-        expectTypeOf(given).toEqualTypeOf<Timed<typeof fields, RowsForm<typeof fields, number>>["form"]>();
-        return pipe(plan, history(1), shortcuts("z"));
-      },
-    });
+    const booking = pipe(define, withFields, withRows, timing)(config);
+    const { form } = mountDefinition(withPlan(booking, (plan, given) => {
+      expectTypeOf(given).toEqualTypeOf<FormFrom<typeof booking>>();
+      expectTypeOf(given).toHaveProperty("rows");
+      return pipe(plan, history(1), shortcuts("z"));
+    }));
     expectTypeOf(form.history.limit).toEqualTypeOf<number>();
     expectTypeOf(form.shortcuts.key).toEqualTypeOf<string>();
     expectTypeOf(form.field("nights").handleBlur).toEqualTypeOf<(this: void) => void>();
@@ -121,31 +85,31 @@ describe("mountFields with features", () => {
     expectTypeOf(form.submit()).toEqualTypeOf<Promise<Settlement<undefined, number>>>();
   });
 
-  it("types them with either option or none", () => {
-    const features = { definition: booking, engine };
-    const plain = mountFields({ ...features, features: (plan) => pipe(plan, history(1)) }).form;
+  it("types them with either step or none", () => {
+    const plain = mountDefinition(withPlan(pipe(define, withFields, withValidation)(config), (plan) => pipe(plan, history(1)))).form;
     expectTypeOf(plain.history.limit).toEqualTypeOf<number>();
     expectTypeOf(plain).not.toHaveProperty("rows");
-    const tracked = mountFields({ ...features, rows, features: (plan) => pipe(plan, history(1)) }).form;
+    const tracked = mountDefinition(withPlan(pipe(define, withFields, withRows, withValidation)(config), (plan) => pipe(plan, history(1)))).form;
     expectTypeOf(tracked.history.limit).toEqualTypeOf<number>();
     expectTypeOf(tracked).toHaveProperty("rows");
     expectTypeOf(tracked).not.toHaveProperty("validate");
-    const timed = mountFields({ ...features, timing, features: (plan) => pipe(plan, history(1)) }).form;
+    const timed = mountDefinition(withPlan(pipe(define, withFields, timing)(config), (plan) => pipe(plan, history(1)))).form;
     expectTypeOf(timed.history.limit).toEqualTypeOf<number>();
     expectTypeOf(timed).toHaveProperty("validate");
   });
 
   it("reserves only what the form has", () => {
     const own = feature({ name: "rows", setup: () => ({ own: true }) });
-    const { form } = mountFields({ definition: booking, engine, features: (plan) => pipe(plan, own()) });
+    const { form } = mountDefinition(withPlan(pipe(define, withFields, withValidation)(config), (plan) => pipe(plan, own())));
     expectTypeOf(form.rows).toEqualTypeOf<{ own: boolean }>();
+    const tracked = pipe(define, withFields, withRows, withValidation)(config);
     // @ts-expect-error This form has rows of its own.
-    mountFields({ definition: booking, engine, rows, features: (plan) => pipe(plan, own()) });
+    withPlan(tracked, (plan) => pipe(plan, own()));
   });
 
   it("keeps the submission's arguments", () => {
-    const send = pipe(defineForm, withFields, withOutput, withSubmission<{ notify: boolean }>())({ fields, onSubmit: (values) => values.nights });
-    const { form } = mountFields({ definition: send, engine, rows, timing, features: (plan) => pipe(plan, history(1)) });
+    const send = pipe(define, withFields, withRows, timing, withSubmission<{ notify: boolean }>())(config);
+    const { form } = mountDefinition(withPlan(send, (plan) => pipe(plan, history(1))));
     expectTypeOf(form.submit).parameters.toEqualTypeOf<[args: { notify: boolean }]>();
     expectTypeOf(form.history.limit).toEqualTypeOf<number>();
     expectTypeOf(form).toHaveProperty("rows");

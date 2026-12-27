@@ -1,27 +1,24 @@
-import { defineForm } from "../../define/definition.js";
-import { fieldRows } from "../../define/field-rows.js";
+import { withFeatures, withHistory, withRebase } from "../../define/feature-steps.js";
 import { fieldTiming } from "../../define/field-timing.js";
-import { withRowErrors } from "../../define/output-submission.js";
 import { pipe } from "../../define/pipe.js";
+import { withAutosave } from "../../define/with-autosave.js";
+import { withBaselineOnSubmit } from "../../define/with-baseline-on-submit.js";
+import { withEngine } from "../../define/with-engine.js";
 import { withFields } from "../../define/with-fields.js";
-import { mountFields, withOutput } from "../../define/with-output.js";
+import { withRowErrors } from "../../define/with-row-errors.js";
+import { withRows } from "../../define/with-rows.js";
 import { withSubmission } from "../../define/with-submission.js";
+import { withTimedValidation } from "../../define/with-validation.js";
 import type { FormError } from "../../errors.js";
 import { each } from "../../fields/each.js";
 import { field, validate } from "../../fields/field.js";
 import type { FieldsetInput, FieldsetOutput } from "../../fields/fieldset.js";
 import { schemaField } from "../../fields/schema.js";
+import { mountDefinition } from "../../fixtures/mount.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
 import { createSubmissionEngine } from "../../submission/engine.js";
 import { latestWins } from "../../submission/latest-wins.js";
-import { quietSaves } from "../../submission/quiet-saves.js";
 import type { PlatformAbortSignal } from "../../value.js";
-import { autosave } from "../autosave.js";
-import { baselineOnSubmit } from "../baseline-on-submit.js";
-import { connection } from "../connection.js";
-import { history } from "../history.js";
-import { journal } from "../journal.js";
-import { rebase } from "../rebase.js";
 
 /** A size in GB, typed as text and saved as a number. */
 const gigabytes: StandardSchemaV1<string, number> = {
@@ -70,7 +67,15 @@ export interface MachineEditorOptions {
   readonly wait?: number;
 }
 
-const define = pipe(defineForm, withFields, withOutput, withSubmission<SaveArguments>(), withRowErrors);
+const define = pipe(
+  // Publishing replaces a draft save on its way.
+  withEngine(latestWins(createSubmissionEngine)),
+  withFields,
+  withRows,
+  withTimedValidation(fieldTiming()),
+  withSubmission<SaveArguments>(),
+  withRowErrors,
+);
 
 const machineForm = define(({ machine }: MachineEditorProps) => ({
   fields,
@@ -84,32 +89,15 @@ const machineForm = define(({ machine }: MachineEditorProps) => ({
 
 /**
  * An editor that autosaves drafts of a machine while its user edits and
- * publishes it on demand. A page calls `form.connection.connect()` when it
- * shows the editor, `receive` for each fresh server copy and `dispose` at the end.
+ * publishes it on demand. A page calls `connect` when it shows the editor,
+ * `disconnect` when it hides it, `receive` for each fresh server copy and `dispose` at the end.
  */
 export function mountMachineEditor(props: MachineEditorProps, { baseline = "published", wait = 800 }: MachineEditorOptions = {}) {
-  const { form, dispose } = mountFields(
-    {
-      definition: machineForm,
-      // Publishing replaces a draft save on its way. It would otherwise join that one and publish nothing.
-      engine: quietSaves(latestWins(createSubmissionEngine), ({ auto }: SaveArguments) => auto),
-      rows: fieldRows(),
-      timing: fieldTiming(),
-      features: (plan, made, update) => {
-        const editor = pipe(
-          plan,
-          journal(),
-          connection(),
-          history(made),
-          rebase(made, update),
-          autosave(made, () => made.submit({ auto: true }), wait),
-        );
-        const saved: typeof editor = baseline === "saved" ? pipe(editor, baselineOnSubmit(made, update)) : editor;
-        return saved;
-      },
-    },
-    props,
-  );
+  const editor = withFeatures(machineForm, withHistory(), withRebase(), withAutosave({ wait, args: { auto: true } }));
+  // Both give a form of the same type, apart from a member that has no value.
+  const { form, connect, disconnect, dispose } = baseline === "saved"
+    ? mountDefinition(withFeatures(editor, withBaselineOnSubmit()), props)
+    : mountDefinition(editor, props);
   if (baseline === "published") {
     form.status.subscribe(() => {
       const status = form.status.get();
@@ -119,6 +107,8 @@ export function mountMachineEditor(props: MachineEditorProps, { baseline = "publ
   }
   return {
     form,
+    connect,
+    disconnect,
     dispose,
     publish: () => form.submit({ auto: false }),
     /** Takes a machine that somebody else changed on the server, and keeps the user's unpublished edits. */

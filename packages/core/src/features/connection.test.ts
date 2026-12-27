@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { defineForm } from "../define/definition.js";
-import { mount } from "../define/mount.js";
+import { mount } from "../fixtures/mount-plan.js";
 import { pipe } from "../define/pipe.js";
 import { equalValues } from "../internal/equality.js";
 import { createFieldHandles, type FieldHandles } from "../internal/field-handle.js";

@@ -7,7 +7,7 @@ import type { SubmissionEngine } from "./engine.js";
  * after any cancel. Without this step, `submit` returns the pending promise.
  *
  * ```ts
- * mountForm({ definition, engine: latestWins(createSubmissionEngine) });
+ * const defineLatest = withEngine(latestWins(createSubmissionEngine));
  * ```
  *
  * Cancelling publishes, so a listener can submit, reset or dispose before the

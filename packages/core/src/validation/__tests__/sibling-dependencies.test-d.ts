@@ -1,21 +1,19 @@
 import { describe, expectTypeOf, it } from "vitest";
-import { defineForm } from "../../define/definition.js";
-import { fieldRows } from "../../define/field-rows.js";
+import { define as defineBase } from "../../define/define.js";
 import { fieldTiming } from "../../define/field-timing.js";
 import { pipe } from "../../define/pipe.js";
 import { withFields } from "../../define/with-fields.js";
-import { mountFields, withOutput } from "../../define/with-output.js";
+import { withRows } from "../../define/with-rows.js";
 import { withSubmission } from "../../define/with-submission.js";
-import type { ArrayRows } from "../../fields/array-rows.js";
+import { withTimedValidation, withValidation } from "../../define/with-validation.js";
 import { each } from "../../fields/each.js";
 import { field, validate, type Field } from "../../fields/field.js";
 import type { Fieldset } from "../../fields/fieldset.js";
-import type { SubmissionEngine } from "../../submission/engine.js";
+import type { EachRows } from "../../fields/keyed-rows.js";
 import { dependsOn, validateWith, type DependencyName } from "../dependencies.js";
 import { validateFieldset, type CheckSiblings } from "../fieldset.js";
 
 type Issue = { message: string } | undefined;
-declare const engine: SubmissionEngine;
 declare const on: boolean;
 declare const anyName: string;
 declare const lineName: `line${number}`;
@@ -26,7 +24,8 @@ declare const anySibling: (value: string, values: Record<string, string>) => Iss
 declare const widened: Field<string>;
 declare const loose: Fieldset;
 
-const define = pipe(defineForm, withFields, withOutput);
+const define = pipe(defineBase, withFields, withRows, withValidation);
+const defineTimed = pipe(defineBase, withFields, withRows, withTimedValidation(fieldTiming()));
 const kind = field("");
 const size = field(0);
 const value = field("", validate(required), dependsOn("kind"));
@@ -38,12 +37,13 @@ const check = <T extends Fieldset>(fieldset: T & CheckSiblings<T>): T => fieldse
 describe("dependsOn in a definition", () => {
   it("takes names beside the field, in groups and rows too, and keeps the types", () => {
     const limited = field(rows, dependsOn("kind", "group"));
-    const definition = define({ fields: { ...group, group, rows: limited }, onSubmit: (values) => values.rows[0]?.inner[0]?.value });
-    const { form } = mountFields({ definition, engine, rows: fieldRows(), timing: fieldTiming() });
+    const definition = defineTimed({ fields: { ...group, group, rows: limited }, onSubmit: (values) => values.rows[0]?.inner[0]?.value });
+    const { form } = definition["~mount"]();
     interface Inner { kind: string; value: string }
     interface Row extends Inner { inner: Inner[] }
     expectTypeOf(form.field("group").get().value).toEqualTypeOf<Readonly<Inner>>();
-    expectTypeOf(form.rows("rows")).toEqualTypeOf<ArrayRows<Row>>();
+    expectTypeOf(form.rows("rows")).toEqualTypeOf<EachRows<typeof limited>>();
+    expectTypeOf(form.rows("rows").get().items).toEqualTypeOf<readonly Row[]>();
     expectTypeOf<DependencyName<typeof limited>>().toEqualTypeOf<"kind" | "group">();
   });
 
@@ -56,7 +56,7 @@ describe("dependsOn in a definition", () => {
     // @ts-expect-error So it is in a callback's config.
     define(() => ({ fields: { kind, value: misspelled } }));
     // @ts-expect-error And with a submission step.
-    pipe(defineForm, withFields, withOutput, withSubmission<{ notify: boolean }>())({ fields: { kind, value: misspelled } });
+    pipe(defineBase, withFields, withRows, withValidation, withSubmission<{ notify: boolean }>())({ fields: { kind, value: misspelled } });
     // @ts-expect-error And without a form.
     void validateFieldset({ kind, value: misspelled }, { kind: "", value: "" });
     // @ts-expect-error One of the two names is right.

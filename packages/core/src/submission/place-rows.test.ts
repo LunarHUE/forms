@@ -3,7 +3,6 @@ import { each } from "../fields/each.js";
 import { field } from "../fields/field.js";
 import { fieldsetDefaults, type FieldsetInput, type FieldsetOutput } from "../fields/fieldset.js";
 import { schemaField } from "../fields/schema.js";
-import { createArrayRows } from "../fields/array-rows.js";
 import { createFormState } from "../internal/form-state.js";
 import { equalValues } from "../internal/equality.js";
 import { setIssues } from "../internal/issues.js";
@@ -117,15 +116,10 @@ describe("a row's error", () => {
   });
 
   it("follows a row that moved, and rows inside it", async () => {
-    const { form, start } = make();
-    const rows = createArrayRows(form, "members", { keyOf: ({ id }) => id });
+    const { form, start, setMembers } = make();
     const { reject } = await start();
-    const [first] = rows.get().rows;
-    if (!first) throw new Error("No row.");
-    rows.move(first, 2);
-    const [, , moved] = rows.get().items;
-    if (!moved) throw new Error("No item.");
-    rows.set(first, { ...moved, phones: reversed(moved.phones) });
+    setMembers(([first, ...rest]) => (first ? [...rest, first] : rest));
+    setMembers((members) => members.map((item) => (item.id === "a" ? { ...item, phones: reversed(item.phones) } : item)));
     expect(reject({ "members.0.email": taken, "members.0.phones.0.number": taken, "members.2.address.city": taken })).toEqual({
       applied: [
         { name: "members.0.email", path: ["members", 2, "email"] },

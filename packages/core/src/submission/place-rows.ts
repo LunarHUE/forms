@@ -203,8 +203,7 @@ export function keepRowErrors(state: FormState<Record<string, unknown>, PathErro
       }
       const edited = options?.edited !== false;
       state.run(() => {
-        // `fieldRows` would move these too. Not before an edit, because its rows
-        // expect their own write to be the next one.
+        // Clear nested errors before a non-edit write. A row edit needs its own write to happen first.
         if (!edited) state.setErrors(key, errors.filter((error) => !nested.has(error)));
         state.setValue(key, value, options);
         const { values } = state.get();

@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "vitest";
-import { mountForm } from "../define/headless.js";
+import { mountDefinition } from "../fixtures/mount.js";
 import {
   configOption,
   define,
@@ -41,7 +41,6 @@ interface Contact {
   age: number;
 }
 
-declare const engine: SubmissionEngine;
 
 const withAudit = configOption<Audit>("audit");
 const same = <D>(step: D): D => step;
@@ -62,7 +61,7 @@ describe("define", () => {
     expectTypeOf<OutputOf<typeof contact>>().toEqualTypeOf<Contact>();
     expectTypeOf<PropsOf<typeof contact>>().toEqualTypeOf<undefined>();
     expectTypeOf<ResultOf<typeof contact>>().toEqualTypeOf<number>();
-    expectTypeOf(mountForm({ definition: contact, engine }).form.get().values).toEqualTypeOf<Readonly<Contact>>();
+    expectTypeOf(mountDefinition(contact).form.get().values).toEqualTypeOf<Readonly<Contact>>();
   });
 
   it("infers the props from a callback and requires them", () => {
@@ -77,7 +76,7 @@ describe("define", () => {
     // @ts-expect-error props are required
     contact.resolve();
     // @ts-expect-error name is a string
-    mountForm({ definition: contact, engine }, { name: 1 });
+    mountDefinition(contact, { name: 1 });
   });
 
   it("refuses an incomplete config and unknown options", () => {

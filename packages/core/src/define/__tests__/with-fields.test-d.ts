@@ -1,10 +1,10 @@
 import { describe, expectTypeOf, it } from "vitest";
 import { field, validate, type DefaultField, type Field } from "../../fields/field.js";
 import type { Fieldset } from "../../fields/fieldset.js";
-import type { SubmissionEngine } from "../../submission/engine.js";
+import { mountDefinition } from "../../fixtures/mount.js";
+import { define as publicDefine } from "../define.js";
 import { defineForm, type InputOf, type OutputOf, type PropsOf, type ResultOf, type SubmitContext } from "../definition.js";
 import { configOption, type ConfigOption, type ExtendedDefine } from "../extension.js";
-import { mountForm } from "../headless.js";
 import { pipe } from "../pipe.js";
 import { withFields } from "../with-fields.js";
 
@@ -32,7 +32,6 @@ interface UserProps {
 declare const role: Role;
 declare const loose: Fieldset;
 declare const date: DefaultField<string, Date>;
-declare const engine: SubmissionEngine;
 declare function save(name: string): Promise<{ id: number }>;
 
 const required = (value: string) => (value ? undefined : { message: "Required" });
@@ -113,11 +112,11 @@ describe("a config with fields", () => {
   });
 
   it("mounts", () => {
-    const form = define((props: UserProps) => ({ fields: incomplete, defaultValues: props, onSubmit: (values) => values.role }));
-    const mounted = mountForm({ definition: form, engine }, { role: "user" });
+    const form = pipe(publicDefine, withFields)((props: UserProps) => ({ fields: incomplete, defaultValues: props, onSubmit: (values) => values.role }));
+    const mounted = mountDefinition(form, { role: "user" });
     expectTypeOf(mounted.form.field("role").get().value).toEqualTypeOf<Role>();
     // @ts-expect-error Props are required.
-    mountForm({ definition: form, engine });
+    mountDefinition(form);
     // @ts-expect-error The form has no such field.
     mounted.form.field("zip");
   });

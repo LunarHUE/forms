@@ -66,7 +66,7 @@ function mountInstance<V extends object>(
       cancel,
     };
   };
-  // Not `mountForm`, which brings what only features and submission steps use.
+  // Without `connect`, whose code only features and submission steps use. They add it in `prepare`.
   const mounted = mountHeadless(prepare({ definition: { resolve: () => resolved }, engine: gated, finish: (form) => form, ...resolved["~validation"] }));
   return {
     ...mounted,

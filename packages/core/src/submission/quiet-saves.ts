@@ -23,9 +23,9 @@ export interface QuietSavesOptions {
  * interface SaveArguments {
  *   auto: boolean;
  * }
- * const engine = quietSaves(createSubmissionEngine, ({ auto }: SaveArguments) => auto);
- * const { form } = mountForm({ definition, engine });
- * const saved = await form.submit({ auto: true });
+ * const engine = quietSaves(createSubmissionEngine, (intent) =>
+ *   typeof intent === "object" && intent !== null && "auto" in intent && intent.auto === true);
+ * const defineSave = pipe(withEngine(engine), withSubmission<SaveArguments>());
  * ```
  *
  * The status keeps describing the last visible attempt, so a quiet save that

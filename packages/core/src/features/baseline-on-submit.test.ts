@@ -1,20 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { define } from "../define/define.js";
-import { type Definition, defineForm } from "../define/definition.js";
-import { fieldRows } from "../define/field-rows.js";
+import { withFeatures, withHistory, withRebase } from "../define/feature-steps.js";
 import { fieldTiming } from "../define/field-timing.js";
-import { mountForm } from "../define/headless.js";
 import { pipe } from "../define/pipe.js";
+import { withBaselineOnSubmit } from "../define/with-baseline-on-submit.js";
 import { withEngine } from "../define/with-engine.js";
 import { withFields } from "../define/with-fields.js";
-import { mountFields, withOutput } from "../define/with-output.js";
+import { withRows } from "../define/with-rows.js";
 import { type SubmissionContext, withReject, withSubmission } from "../define/with-submission.js";
 import { withTimedValidation, withValidation } from "../define/with-validation.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
 import type { Row } from "../fields/rows.js";
+import { schemaField } from "../fields/schema.js";
 import { mountDefinition, withPlan } from "../fixtures/mount.js";
 import { saveHooks } from "../internal/save-hooks.js";
+import type { StandardSchemaV1 } from "../standard-schema.js";
 import { createSubmissionEngine, type SubmissionEngine } from "../submission/engine.js";
 import { latestWins } from "../submission/latest-wins.js";
 import { quietSaves } from "../submission/quiet-saves.js";
@@ -173,21 +174,19 @@ describe("the sent values", () => {
     expect(form.get().dirty).toEqual({ name: true });
   });
 
-  it("are the input that validate gives, not the output", async () => {
-    const definition: Definition<{ name: string }, { upper: string }, undefined, void> = {
-      resolve: () => ({ defaultValues: { name: " ada " }, props: undefined, onSubmit: () => {} }),
+  it("are the input, not the output that the schemas give", async () => {
+    const upper: StandardSchemaV1<string, string> = {
+      "~standard": { version: 1, vendor: "test", validate: (value) => ({ value: String(value).trim().toUpperCase() }) },
     };
-    const { form } = mountForm({
-      definition,
-      engine: createSubmissionEngine,
-      validate: (_, { input }) => {
-        const trimmed = { name: input.name.trim() };
-        return { input: trimmed, output: { upper: trimmed.name.toUpperCase() } };
-      },
-      features: (plan, made, update) => pipe(plan, baselineOnSubmit(made, update)),
-    });
+    const onSubmit = vi.fn<(values: { name: string }) => void>();
+    const { form } = mountDefinition(withPlan(
+      pipe(define, withFields, withValidation)({ fields: { name: schemaField(upper, "") }, onSubmit: (values) => { onSubmit(values); } }),
+      (plan, made, update) => pipe(plan, baselineOnSubmit(made, update)),
+    ));
+    form.field("name").setValue(" ada ");
     await form.submit();
-    expect(form.get()).toMatchObject({ values: { name: " ada " }, baseline: { name: "ada" }, dirty: { name: true } });
+    expect(onSubmit).toHaveBeenCalledWith({ name: "ADA" });
+    expect(form.get()).toMatchObject({ values: { name: " ada " }, baseline: { name: " ada " }, dirty: {} });
   });
 });
 
@@ -461,16 +460,16 @@ describe.each([["with keys", true], ["without keys", false]])("rows %s", (_, key
   function setupRows() {
     const { onSubmit, save } = slow<{ title: string; members: Member[] }>();
     const row = { id: field(0), email: field("", validate(required)) };
-    const { form } = mountFields({
-      definition: pipe(defineForm, withFields, withOutput)({
+    const { form } = mountDefinition(withFeatures(
+      pipe(define, withFields, withRows, withValidation)({
         fields: { title: field(""), members: keyed ? each(row, { keyOf: ({ id }) => id }) : each(row) },
         defaultValues: { title: "Team", members: [member(1), member(2), member(3)] },
         onSubmit: (values) => onSubmit(values),
       }),
-      engine: createSubmissionEngine,
-      rows: fieldRows(),
-      features: (plan, made, update) => pipe(plan, journal(), history(made), rebase(made, update), baselineOnSubmit(made, update)),
-    });
+      withHistory(),
+      withRebase(),
+      withBaselineOnSubmit(),
+    ));
     const rows = form.rows("members");
     const rowAt = (index: number): Row => {
       const found = rows.get().rows[index];

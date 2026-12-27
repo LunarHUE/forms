@@ -5,7 +5,6 @@ import { submissionArguments, type SingleShape } from "../submission/arguments.j
 import { placeErrors, type ErrorPlacement, type SubmittedErrors } from "../submission/place.js";
 import { trackRejected, type RejectedErrors } from "../submission/rejected.js";
 import type {
-  AnyDefinition,
   Definition,
   DefinitionConfig,
   DefinitionInstance,
@@ -17,7 +16,7 @@ import type {
 import { configOption, type AnyDefine, type CheckFree, type ConfigOption, type OptionError, type OptionsFor, type OptionsOf } from "./extension.js";
 import type { TimedMembers } from "./field-timing.js";
 import { connectSteps, type HeadlessForm } from "./headless.js";
-import type { ContextFor, OutputSubmissionDefine } from "./output-submission.js";
+import type { ContextFor } from "./output-submission.js";
 import { prepareMount } from "./with-engine.js";
 import type { FieldsConfig, FieldsOption } from "./with-fields.js";
 import type { FieldsetError, OutputConfig } from "./with-output.js";
@@ -43,21 +42,19 @@ export interface SubmissionContext<Input, Props, Intent> extends SubmitContext<I
   readonly reject: (this: void, errors?: SubmittedErrors<Input>) => ErrorPlacement<Input> | undefined;
 }
 
-/** What one instance's `resolve()` carries to `mountForm`, so only these steps import the code. */
+/** What one instance's `resolve()` carries to the mounted form, so only these steps import the code. */
 export interface SubmissionWiring<
   Input extends object,
   Intent,
   Call extends readonly unknown[],
-  Errors = SubmittedErrors<Input>,
-  Placed = ErrorPlacement<Input>,
 > extends RejectedErrors {
   /** Makes one attempt's intent from what `submit` was called with. */
   readonly intent: (...call: Call) => Intent;
   readonly place: (
     form: Pick<FormState<Input>, "get" | "run" | "setErrors">,
     input: Input,
-    errors: Errors,
-  ) => Placed;
+    errors: SubmittedErrors<Input>,
+  ) => ErrorPlacement<Input>;
 }
 
 /** What `form.submit` takes. Overrides are optional exactly when the config always has defaults. */
@@ -113,9 +110,9 @@ type MountSubmission<Input, Result, Intent, Call extends readonly unknown[], Mem
 ) => DefinitionInstance & { readonly form: SubmissionForm<Input, Result, Intent, Call, Members, Nested extends true ? FieldsetError : FormError> };
 
 /**
- * A definition whose `submit` takes `Call` and whose `onSubmit` gets `Intent`. Mount it with `useForm`,
- * `createForm` or `mountForm`. When `onSubmit` takes something else than the form holds, only `mountForm`
- * can, since its `validate` makes that.
+ * A definition whose `submit` takes `Call` and whose `onSubmit` gets `Intent`. Mount it with `useForm`
+ * or `createForm`. They refuse one whose `onSubmit` takes something else than the form holds, which
+ * only a validation step makes.
  */
 export interface SubmissionDefinition<
   Options extends ConfigOption,
@@ -292,40 +289,30 @@ export interface SubmissionSchemaDefine<Kind extends ValidatedKind, Known, Args,
   >;
 }
 
-/** What `withOutput` returns. It isn't an `AnyDefine`, since an option step would lose the output's type. */
-interface AnyOutputDefine {
-  (config: never): AnyDefinition;
-  readonly "~output": ConfigOption;
-}
-
 // `D` isn't limited to functions, for the reason `NeedsFields` gives.
 /** The define function after a submission step, or never for what can't have one. */
-type WithSubmission<D, Args> = D extends AnyOutputDefine
-  ? OutputSubmissionDefine<D["~output"], Args>
-  : D extends { readonly "~validated": infer Kind extends ValidatedKind }
-    ? SubmissionValidatedDefine<Kind, Args>
-    : "~rows" extends keyof D
-      ? SubmissionRowsDefine<OthersOf<D>, Args>
-      : "~others" extends keyof D
-        ? SubmissionFieldsDefine<OthersOf<D>, Args>
-        : D extends AnyDefine
-          ? SubmissionDefine<OptionsOf<D>, Args>
-          : // It has no property to tell it by, so this infers from the alias.
-            D extends SchemaDefine<infer Kind, infer Known, infer Read>
-            ? SubmissionSchemaDefine<Kind, Known, Args, Read>
-            : never;
-
-type EarlierOptions<D> = D extends AnyOutputDefine
-  ? D["~output"]
-  : D extends { readonly "~validated": infer Kind extends ValidatedKind }
-    ? Kind["options"]
+type WithSubmission<D, Args> = D extends { readonly "~validated": infer Kind extends ValidatedKind }
+  ? SubmissionValidatedDefine<Kind, Args>
+  : "~rows" extends keyof D
+    ? SubmissionRowsDefine<OthersOf<D>, Args>
     : "~others" extends keyof D
-      ? OthersOf<D>
+      ? SubmissionFieldsDefine<OthersOf<D>, Args>
       : D extends AnyDefine
-        ? OptionsOf<D>
-        : D extends SchemaDefine<infer Kind, unknown, unknown>
-          ? Kind["options"]
-          : ConfigOption;
+        ? SubmissionDefine<OptionsOf<D>, Args>
+        : // It has no property to tell it by, so this infers from the alias.
+          D extends SchemaDefine<infer Kind, infer Known, infer Read>
+          ? SubmissionSchemaDefine<Kind, Known, Args, Read>
+          : never;
+
+type EarlierOptions<D> = D extends { readonly "~validated": infer Kind extends ValidatedKind }
+  ? Kind["options"]
+  : "~others" extends keyof D
+    ? OthersOf<D>
+    : D extends AnyDefine
+      ? OptionsOf<D>
+      : D extends SchemaDefine<infer Kind, unknown, unknown>
+        ? Kind["options"]
+        : ConfigOption;
 
 /** `unknown` when `D` is a define function without a submission step or an option of the step's name. */
 type CheckDefine<D> = [WithSubmission<D, undefined>] extends [never]
@@ -349,8 +336,6 @@ function wire(define: unknown, intentOf: (config: LooseConfig) => (args?: object
       const own = typeof config === "function" ? config(props) : config;
       return { ...own, "~submission": { ...trackRejected(), intent: intentOf(own), place: placeErrors<Record<string, unknown>, FormError> } };
     });
-    // Only an internal define function has none. `mountForm` then makes the form.
-    if (!definition["~mount"]) return definition;
     const connected = prepareMount(definition, (options) => ({ ...options, connect: connectSteps }));
     // As `withFeature` leaves it, but with no feature yet.
     return { ...connected, "~features": { mount: connected["~mount"], setups: [] } };

@@ -1,13 +1,12 @@
 import { describe, expectTypeOf, it } from "vitest";
-import { defineForm } from "../../define/definition.js";
-import { fieldRows } from "../../define/field-rows.js";
-import { mountForm } from "../../define/headless.js";
+import { define } from "../../define/define.js";
 import { pipe } from "../../define/pipe.js";
 import { withFields } from "../../define/with-fields.js";
-import { mountFields, withOutput } from "../../define/with-output.js";
+import { withRows } from "../../define/with-rows.js";
 import { withSubmission } from "../../define/with-submission.js";
+import { withValidation } from "../../define/with-validation.js";
 import { field } from "../../fields/field.js";
-import type { SubmissionEngine } from "../engine.js";
+import { mountDefinition } from "../../fixtures/mount.js";
 import { webSubmit, type WebFormProps, type WebSubmit, type WebSubmitProps } from "../web.js";
 
 interface SaveArguments {
@@ -17,14 +16,13 @@ interface SaveArguments {
 type Command = { action: "draft" } | { action: "schedule"; at: Date };
 
 declare const multi: { submit: (action: string, notify: boolean) => Promise<void> };
-declare const engine: SubmissionEngine;
-const define = pipe(defineForm, withSubmission<SaveArguments>());
+const defineSaved = pipe(define, withSubmission<SaveArguments>());
 const defaultValues = { title: "" };
 
 describe("webSubmit", () => {
   it("takes overrides and needs no fallback when the form has defaults", () => {
-    const definition = define({ defaultValues, submitDefaults: { action: "draft", notify: false } });
-    const { form } = mountForm({ definition, engine });
+    const definition = defineSaved({ defaultValues, submitDefaults: { action: "draft", notify: false } });
+    const { form } = definition["~mount"]();
     const web = webSubmit(form);
     expectTypeOf(web.formProps).toEqualTypeOf<WebFormProps>();
     expectTypeOf(web.submitProps).parameters.toEqualTypeOf<[overrides?: Partial<SaveArguments>]>();
@@ -41,7 +39,7 @@ describe("webSubmit", () => {
   });
 
   it("requires whole arguments and a fallback when the form has no defaults", () => {
-    const { form } = mountForm({ definition: define({ defaultValues }), engine });
+    const { form } = defineSaved({ defaultValues })["~mount"]();
     const web = webSubmit(form, { fallback: { action: "draft", notify: false } });
     expectTypeOf(web.submitProps).parameters.toEqualTypeOf<[args: SaveArguments]>();
 
@@ -58,8 +56,8 @@ describe("webSubmit", () => {
   });
 
   it("keeps the members of a union apart", () => {
-    const command = pipe(defineForm, withSubmission<Command>());
-    const { form } = mountForm({ definition: command({ defaultValues }), engine });
+    const command = pipe(define, withSubmission<Command>());
+    const { form } = command({ defaultValues })["~mount"]();
     const web = webSubmit(form, { fallback: { action: "draft" } });
     expectTypeOf(web.submitProps).parameters.toEqualTypeOf<[args: Command]>();
     web.submitProps({ action: "schedule", at: new Date(0) });
@@ -74,7 +72,7 @@ describe("webSubmit", () => {
   });
 
   it("takes no arguments for an ordinary form", () => {
-    const { form } = mountForm({ definition: defineForm({ defaultValues }), engine });
+    const { form } = mountDefinition(define({ defaultValues }));
     const web = webSubmit(form);
     expectTypeOf(web.submitProps).parameters.toEqualTypeOf<[]>();
     // @ts-expect-error This form takes no arguments.
@@ -83,10 +81,10 @@ describe("webSubmit", () => {
     webSubmit(form, { fallback: { action: "draft" } });
   });
 
-  it("takes a form from mountFields", () => {
-    const team = pipe(defineForm, withFields, withOutput, withSubmission<SaveArguments>());
+  it("takes a form with rows and validation", () => {
+    const team = pipe(define, withFields, withRows, withValidation, withSubmission<SaveArguments>());
     const fields = { title: field("") };
-    const { form } = mountFields({ definition: team({ fields }), engine, rows: fieldRows() });
+    const { form } = team({ fields })["~mount"]();
     const web = webSubmit(form, { fallback: { action: "draft", notify: false } });
     expectTypeOf(web.submitProps).parameters.toEqualTypeOf<[args: SaveArguments]>();
     // @ts-expect-error The form's arguments are required.
@@ -97,7 +95,7 @@ describe("webSubmit", () => {
     interface Button {
       readonly form: object;
     }
-    const web = webSubmit(mountForm({ definition: defineForm({ defaultValues }), engine }).form);
+    const web = webSubmit(mountDefinition(define({ defaultValues })).form);
     expectTypeOf(web).toExtend<WebSubmit<[], Button>>();
     expectTypeOf<WebSubmitProps<Button>["ref"]>().parameters.toEqualTypeOf<[element: Button | null]>();
   });

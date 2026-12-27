@@ -3,148 +3,24 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { build } from "vite";
 
-for (const selected of ["original", "replacement"]) {
-  // Both candidates exist in the same module. A runtime reference from
-  // timeline to either factory must fail one of the two builds.
-  const source = `
-    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
-    import { feature } from "../packages/core/dist/esm/features/feature.js";
-    import { featurePlan, installFeatures } from "../packages/core/dist/esm/features/plan.js";
+// Two custom features and the public `withHistory` all provide `history`, and `timeline` finds it by name.
+// A definition bundles only the one it uses.
+for (const selected of ["original", "replacement", "withHistory()"]) {
+  const { code, modules } = await bundle("feature", `
+    import { define, withFeature, withFeatures, withHistory } from "../packages/core/dist/esm/index.js";
 
-    const original = /* @__PURE__ */ feature({ name: "history", setup: () => globalThis.originalProvider() });
-    const replacement = /* @__PURE__ */ feature({ name: "history", setup: () => globalThis.replacementProvider() });
-    const timeline = feature({
-      name: "timeline",
-      requires: ["history"],
-      setup: ({ form }) => ({ undo: () => form.history.undo() }),
-    });
-    const plan = pipe(featurePlan({}), ${selected}(), timeline());
-    export const mount = () => installFeatures(plan, {});
-  `;
-  const { code } = await bundle("feature", source);
+    const original = /* @__PURE__ */ withFeature("history", () => globalThis.originalProvider());
+    const replacement = /* @__PURE__ */ withFeature("history", () => globalThis.replacementProvider());
+    const timeline = withFeature("timeline", form => ({ undo: () => form.history.undo() }));
+    export const make = config => withFeatures(define(config), ${selected}, timeline);
+  `);
   for (const candidate of ["original", "replacement"]) {
     assert.equal(code.includes(`${candidate}Provider`), candidate === selected, `${selected} build, ${candidate} provider`);
   }
-}
-
-// `journal` is imported every time. Its consumer finds it by name, so another provider replaces it.
-for (const provider of [undefined, "replacement()", "journal()"]) {
-  const { code, modules } = await bundle("journal", `
-    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
-    import { feature } from "../packages/core/dist/esm/features/feature.js";
-    import { journal } from "../packages/core/dist/esm/features/journal.js";
-    import { featurePlan, installFeatures } from "../packages/core/dist/esm/features/plan.js";
-
-    const replacement = /* @__PURE__ */ feature({ name: "journal", setup: () => globalThis.replacementJournal() });
-    const history = /* @__PURE__ */ feature({
-      name: "history",
-      requires: ["journal"],
-      setup: ({ form }) => form.journal.subscribe(globalThis.record),
-    });
-    const plan = pipe(featurePlan({})${provider ? `, ${provider}, history()` : ""});
-    export const install = (form, onCleanup) => installFeatures(plan, form, onCleanup);
-  `);
-  assert.equal(modules.some(id => id.endsWith("/features/journal.js")), provider === "journal()", `${provider} build, journal`);
-  assert.equal(code.includes("replacementJournal"), provider === "replacement()", `${provider} build, replacement journal`);
-}
-
-// The real `history` imports only the journal's types, so another journal keeps `journal` out of the bundle. The same goes for the rows.
-for (const provider of [undefined, "replacement()", "journal()"]) {
-  const { modules } = await bundle("history", `
-    import { defineForm } from "../packages/core/dist/esm/define/definition.js";
-    import { mountForm } from "../packages/core/dist/esm/define/headless.js";
-    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
-    import { feature } from "../packages/core/dist/esm/features/feature.js";
-    import { history } from "../packages/core/dist/esm/features/history.js";
-    import { journal } from "../packages/core/dist/esm/features/journal.js";
-    import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
-
-    const replacement = /* @__PURE__ */ feature({ name: "journal", setup: () => globalThis.replacementJournal() });
-    const definition = defineForm({ defaultValues: { name: "" }, onSubmit: globalThis.save });
-    export const mount = () => mountForm({
-      definition,
-      engine: createSubmissionEngine,
-      ${provider ? `features: (plan, form) => pipe(plan, ${provider}, history(form)),` : ""}
-    });
-  `);
-  const has = (name) => modules.some((id) => id.endsWith(`/features/${name}.js`));
-  assert.equal(has("history"), provider !== undefined, `${provider} build, history`);
-  assert.equal(has("journal"), provider === "journal()", `${provider} build, journal of history`);
-  assert.ok(!has("persist"), `${provider} build, persist of history`);
-  assert.ok(!modules.some((id) => /\/(field|array)-rows\.js$/.test(id)), "history brings no rows");
-}
-
-// `bind` and `bindRebase` are both imported. A form that binds without `rebase` doesn't bundle it, and neither brings a journal or a connection.
-for (const [steps, rebased] of [[undefined, false], ["bind(form, options.store)", false], ["rebase(form, update), bindRebase(form, options.store)", true]]) {
-  for (const own of steps ? [false, true] : [false]) {
-    const { modules } = await bundle("bind", `
-      import { mountForm } from "../packages/core/dist/esm/define/headless.js";
-      import { pipe } from "../packages/core/dist/esm/define/pipe.js";
-      import { bind, bindRebase } from "../packages/core/dist/esm/features/bind.js";
-      import { connection } from "../packages/core/dist/esm/features/connection.js";
-      import { feature } from "../packages/core/dist/esm/features/feature.js";
-      import { journal } from "../packages/core/dist/esm/features/journal.js";
-      import { rebase } from "../packages/core/dist/esm/features/rebase.js";
-
-      const ownJournal = /* @__PURE__ */ feature({ name: "journal", setup: () => globalThis.ownJournal() });
-      const ownConnection = /* @__PURE__ */ feature({ name: "connection", setup: () => globalThis.ownConnection() });
-      export const mount = options => mountForm({
-        ...options,
-        ${steps ? `features: (plan, form, update) => pipe(plan, ${own ? "ownJournal(), ownConnection()" : "journal(), connection()"}, ${steps}),` : ""}
-      });
-    `);
-    const has = (name) => modules.some((id) => id.endsWith(`/features/${name}.js`));
-    assert.equal(has("bind"), steps !== undefined, `${steps} build, bind`);
-    for (const name of ["rebase", "rebase-plan"]) assert.equal(has(name), rebased, `${steps} build, ${name}`);
-    for (const name of ["journal", "connection"]) assert.equal(has(name), steps !== undefined && !own, `${steps} build, ${name}`);
-  }
-}
-
-// `rebase` is imported every time. It finds no journal and brings none, and only it brings the planner and the baseline's rows.
-for (const used of [false, true]) {
-  const { modules } = await bundle("rebase", `
-    import { fieldRows } from "../packages/core/dist/esm/define/field-rows.js";
-    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
-    import { mountFields } from "../packages/core/dist/esm/define/with-output.js";
-    import { rebase } from "../packages/core/dist/esm/features/rebase.js";
-
-    export const mount = options => mountFields({
-      ...options,
-      rows: fieldRows(),
-      ${used ? "features: (plan, form, update) => pipe(plan, rebase(form, update))," : ""}
-    });
-  `);
-  const has = (name) => modules.some((id) => id.endsWith(`/${name}.js`));
-  for (const name of ["features/rebase", "features/rebase-plan", "fields/baseline-rows"]) assert.equal(has(name), used, `${used ? "with" : "without"} rebase, ${name}`);
-  assert.ok(!has("features/journal"), "rebase brings no journal");
-}
-
-// `persist` imports only types from the journal and the connection, so others with those names replace both.
-for (const providers of [undefined, "otherJournal(), otherConnection()", "journal(), otherConnection()", "otherJournal(), connection()", "journal(), connection()"]) {
-  const { modules } = await bundle("persist", `
-    import { defineForm } from "../packages/core/dist/esm/define/definition.js";
-    import { mountForm } from "../packages/core/dist/esm/define/headless.js";
-    import { pipe } from "../packages/core/dist/esm/define/pipe.js";
-    import { connection } from "../packages/core/dist/esm/features/connection.js";
-    import { feature } from "../packages/core/dist/esm/features/feature.js";
-    import { journal } from "../packages/core/dist/esm/features/journal.js";
-    import { persist } from "../packages/core/dist/esm/features/persist.js";
-    import { createSubmissionEngine } from "../packages/core/dist/esm/submission/engine.js";
-
-    const otherJournal = /* @__PURE__ */ feature({ name: "journal", setup: () => globalThis.otherJournal() });
-    const otherConnection = /* @__PURE__ */ feature({ name: "connection", setup: () => globalThis.otherConnection() });
-    const definition = defineForm({ defaultValues: { name: "" }, onSubmit: globalThis.save });
-    export const mount = () => mountForm({
-      definition,
-      engine: createSubmissionEngine,
-      ${providers ? `features: (plan, form) => pipe(plan, ${providers}, persist(form, "draft")),` : ""}
-    });
-  `);
-  const has = (name) => modules.some((id) => id.endsWith(`/${name}.js`));
-  assert.equal(has("features/persist"), providers !== undefined, `${providers} build, persist`);
-  for (const name of ["journal", "connection"]) assert.equal(has(`features/${name}`), providers?.includes(`${name}()`) ?? false, `${providers} build, ${name} of persist`);
-  assert.ok(!has("features/history"), `${providers} build, history of persist`);
-  assert.ok(!modules.some((id) => /\/(plugins|store)\/\w+\.js$/.test(id)), `${providers} build, 0.2 modules`);
+  const kept = modules.flatMap((id) => /\/dist\/esm\/features\/(.+)\.js$/.exec(id)?.[1] ?? []).toSorted();
+  // A custom feature brings the connection for its `onConnect`, but no journal.
+  const own = ["connection", "feature", "plan"];
+  assert.deepEqual(kept, selected === "withHistory()" ? [...own, "history", "journal"].toSorted() : own, `${selected} build, features`);
 }
 
 // `latestWins` is imported every time, so only a form that calls it bundles it.
@@ -294,7 +170,7 @@ for (const root of ["core", "react", "solid"]) {
     const core = modules.flatMap((id) => /\/packages\/core\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []);
     const added = ["define/with-schema", "validation/whole-schema"];
     assert.deepEqual(core.filter((id) => added.includes(id)).toSorted(), schema ? added : [], `${root}, withSchema`);
-    assert.deepEqual(core.filter((id) => /with-rows|array-rows|field-timing|fieldset-timing/.test(id)), [], `${root}, rows and timings`);
+    assert.deepEqual(core.filter((id) => /with-rows|field-timing|fieldset-timing/.test(id)), [], `${root}, rows and timings`);
     assert.deepEqual(modules.filter((id) => /packages\/schema|node_modules\/(zod|valibot)/.test(id)), [], `${root}, schema libraries`);
   }
 }
@@ -311,11 +187,12 @@ const featureSteps = [
   ["withRebase()", ["rebase", "rebase-plan"]],
   ["withStore(store)", ["bind", "connection", "journal"]],
   ["withStore(store), withHistory()", ["bind", "connection", "history", "journal"]],
+  ["withStoreRebase(store)", ["bind", "connection", "journal", "rebase", "rebase-plan"]],
 ];
 for (const root of ["core", "react", "solid"]) {
   for (const [steps, features] of featureSteps) {
     const { modules } = await bundle("feature-steps", `
-      import { withAutosave, withBaselineOnSubmit, withFeatures, withHistory, withPersist, withRebase, withStore } from "../packages/${root}/dist/esm/index.js";
+      import { withAutosave, withBaselineOnSubmit, withFeatures, withHistory, withPersist, withRebase, withStore, withStoreRebase } from "../packages/${root}/dist/esm/index.js";
       import { define } from "../packages/${root}/dist/esm/index.js";
       const plain = config => define(config);
       export const make = (config, store) => ${steps ? `withFeatures(plain(config), ${steps})` : "plain(config)"};
@@ -324,6 +201,12 @@ for (const root of ["core", "react", "solid"]) {
     const kept = core.filter((id) => id.startsWith("features/")).toSorted();
     const expected = features.length > 0 ? [...features, "feature", "plan"].map((id) => `features/${id}`).toSorted() : [];
     assert.deepEqual(kept, expected, `${root} build with "${steps}", features`);
+    // Only a rebase brings the baseline's rows, and no other step brings any.
+    const rebases = features.includes("rebase");
+    assert.equal(core.includes("fields/baseline-rows"), rebases, `${root} build with "${steps}", baseline rows`);
+    if (!rebases) assert.deepEqual(core.filter((id) => /^(fields|define)\/.*rows$/.test(id)), [], `${root} build with "${steps}", rows`);
+    const saves = ["submission/autosave-engine", "submission/quiet-saves", "submission/watch"];
+    assert.deepEqual(core.filter((id) => saves.includes(id)).toSorted(), steps === "withAutosave()" ? saves : [], `${root} build with "${steps}", quiet saves`);
     assert.deepEqual(core.filter((id) => /^(plugins|store)(\/|$)/.test(id)), [], `${root} build with "${steps}", 0.2 modules`);
   }
 }
