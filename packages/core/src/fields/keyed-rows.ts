@@ -103,7 +103,7 @@ interface ArrayHandle extends Pick<RowFieldHandle<unknown>, "setValue" | "subscr
   readonly "~path": (this: void) => ErrorPath;
 }
 
-/** An error that `setErrors` of a row's field made. */
+/** An error attached to a row field, with its current path from the form root. */
 interface PlacedError extends FormError {
   readonly path: ErrorPath;
 }
@@ -114,7 +114,7 @@ export type Place = (this: void) => { readonly item: Item; readonly value: unkno
 /** A form's field, which takes what the internal handle does. */
 interface FormField extends Omit<ArrayHandle, "~path"> {
   readonly key: string;
-  readonly setErrors: (this: void, errors: readonly FormError[]) => void;
+  readonly setErrors: (this: void, errors: readonly FormError[], relocating?: boolean) => void;
   readonly get: (this: void) => { readonly touched: boolean };
   readonly setTouched: (this: void, touched: boolean, cells: readonly Cell[]) => void;
 }
@@ -155,8 +155,8 @@ export interface CellHandle extends RowFieldHandle<unknown>, Pick<ArrayHandle, "
 /** The row field of each error that is on one. It never changes, so it is still right after a rollback. */
 export const places = new WeakMap<object, Place>();
 
-const placed = (error: FormError, place: Place): FormError => {
-  const copy = { ...error, path: place()?.path };
+const placed = (error: FormError, place: Place, path = place()?.path): FormError => {
+  const copy = { ...error, path };
   places.set(copy, place);
   return copy;
 };
@@ -167,6 +167,12 @@ const errorsAt = (state: Snapshot, key: string) => listAt(state.errors, key) as 
 
 /** Those that `setErrors` put there. The validation moves its own issues, which come first. */
 const userErrorsAt = (form: FormAround, key: string) => errorsAt(form.get(), key).slice(listAt(form.get().issues, key).length);
+
+/** A group inside a row has one handle, but rejection can name a field within it. */
+function leaf(value: unknown, tail: ErrorPath): unknown {
+  for (const key of tail) value = typeof value === "object" && value !== null ? own(value, key) : undefined;
+  return value;
+}
 
 /**
  * Wraps the form's `each` field so that a write to it keeps the errors on fields of
@@ -188,9 +194,13 @@ export const keepErrors = (field: FormField, form: FormAround): RootHandle => ({
         held.flatMap(([error, was]) => {
           const place = places.get(error);
           const now = place?.();
-          if (edited ? !now || !Object.is(now.value, was?.value) : place && !now) return [];
-          return !place || !now || sameEntries(now.path, error.path) ? error : placed(error, place);
+          if (!place) return edited ? [] : error;
+          if (!now || !was) return [];
+          const tail = error.path.slice(was.path.length);
+          if (edited && !Object.is(leaf(now.value, tail), leaf(was.value, tail))) return [];
+          return sameEntries(now.path, was.path) ? error : placed(error, place, [...now.path, ...tail]);
         }),
+        true,
       );
     });
   },
@@ -344,4 +354,31 @@ function createKeyedRows(
     remove: write.remove,
     move: write.move,
   };
+}
+
+/**
+ * Finds the deepest row or row field that `path` leads to. `rows` are those of
+ * the array that `path` is in up to segment `at`, and `array` tells where that is,
+ * or undefined once a row around it is gone.
+ */
+export function findPlace(rows: TrackedRows, array: () => Pick<NonNullable<ReturnType<Place>>, "path"> | undefined, path: readonly PropertyKey[], at: number): Place | undefined {
+  const row = rows.get().rows[Number(path[at])];
+  if (!row) return undefined;
+  if (path.length === at + 1) {
+    return () => {
+      const around = array();
+      // `rows` still has its last list then.
+      if (!around) return undefined;
+      const { items, rows: list } = rows.get();
+      const index = list.indexOf(row);
+      const item = items[index];
+      return item && { item, value: item, path: [...around.path, index] };
+    };
+  }
+  const name = String(path[at + 1]);
+  // The handles of a row's fields have what `CellHandle` adds, which their public type leaves out.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const field = rows.field(row, name as never) as unknown as CellHandle;
+  const inner = rows.rows(row, name);
+  return (inner && findPlace(inner, field["~cell"], path, at + 2)) ?? field["~cell"];
 }

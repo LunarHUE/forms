@@ -1,7 +1,7 @@
 import type { FormError } from "../errors.js";
 import type { Field } from "../fields/field.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
-import { type CellHandle, type Place, places, type TrackedRows } from "../fields/keyed-rows.js";
+import { findPlace, type Place, places, type TrackedRows } from "../fields/keyed-rows.js";
 import { listAt, type FormState } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
 import { validateFieldset } from "../validation/fieldset.js";
@@ -104,33 +104,6 @@ function placed(error: FormError, place: Place, now: NonNullable<ReturnType<Plac
   const copy = { ...error, path: [...now.path, ...rest] };
   places.set(copy, place);
   return copy;
-}
-
-/**
- * Finds the deepest row or row field that `path` leads to. `rows` are those of
- * the array that `path` is in up to segment `at`, and `array` tells where that is,
- * or undefined once a row around it is gone.
- */
-function findPlace(rows: TrackedRows, array: () => Pick<NonNullable<ReturnType<Place>>, "path"> | undefined, path: readonly PropertyKey[], at: number): Place | undefined {
-  const row = rows.get().rows[Number(path[at])];
-  if (!row) return undefined;
-  if (path.length === at + 1) {
-    return () => {
-      const around = array();
-      // `rows` still has its last list then.
-      if (!around) return undefined;
-      const { items, rows: list } = rows.get();
-      const index = list.indexOf(row);
-      const item = items[index];
-      return item && { item, value: item, path: [...around.path, index] };
-    };
-  }
-  const name = String(path[at + 1]);
-  // The handles of a row's fields have what `CellHandle` adds, which their public type leaves out.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const field = rows.field(row, name as never) as unknown as CellHandle;
-  const inner = rows.rows(row, name);
-  return (inner && findPlace(inner, field["~cell"], path, at + 2)) ?? field["~cell"];
 }
 
 /** Checks the fields on every submit and when `timing` says, and keeps the issues on their rows between checks. */

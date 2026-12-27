@@ -106,7 +106,7 @@ export function createFieldHandles<V extends object, E = FormError>(form: FormSt
       },
       // Keyed rows pass `cells`.
       setTouched: (touched?: boolean, cells?: readonly Cell[]) => state.setTouched(key, touched, cells),
-      setErrors: (errors: unknown) => state.setErrors(key, errorList(errors)),
+      setErrors: (errors: unknown, relocating?: boolean) => state.setErrors(key, errorList(errors), relocating),
     };
   };
 
