@@ -1,8 +1,8 @@
-import { type FormError, textProps, type TextFieldView } from "@lunarhue/forms-react";
+import { textProps, type TextFieldView } from "@lunarhue/forms-react";
 import type { Usage } from "./form.js";
 
 interface TextFieldProps {
-  readonly field: TextFieldView & { readonly errors: readonly FormError[] };
+  readonly field: TextFieldView;
   readonly label: string;
   readonly type?: "text" | "email";
   readonly inputMode?: "numeric";

@@ -14,6 +14,7 @@ import {
   fieldTiming,
   type FieldIds,
   type FieldView,
+  type FormError,
   type HeadlessForm,
   type MountedForm,
   pipe,
@@ -71,8 +72,37 @@ test("every view has the field's ids, and the options take others", () => {
   void text.handle.id;
 });
 
+interface CodedError {
+  readonly code: number;
+}
+declare const coded: FieldView<StateHandle<string, CodedError>>;
+declare const codedAgree: FieldView<StateHandle<boolean, CodedError>>;
+
+test("a component's view has the errors of a form by default, or its own", () => {
+  expectTypeOf<TextFieldView["errors"]>().toEqualTypeOf<readonly FormError[]>();
+  expectTypeOf<CheckboxFieldView["errors"]>().toEqualTypeOf<readonly FormError[]>();
+  expectTypeOf<TextFieldView<CodedError>["errors"]>().toEqualTypeOf<readonly CodedError[]>();
+  expectTypeOf<CheckboxFieldView<CodedError>["errors"]>().toEqualTypeOf<readonly CodedError[]>();
+  for (const view of [text, timed, row]) expectTypeOf(view).toExtend<TextFieldView>();
+  for (const view of [agree, rowAgree]) expectTypeOf(view).toExtend<CheckboxFieldView>();
+  expectTypeOf(timed).toExtend<TextFieldView<FieldsetError>>();
+  expectTypeOf(coded).toExtend<TextFieldView<CodedError>>();
+  expectTypeOf(codedAgree).toExtend<CheckboxFieldView<CodedError>>();
+  // These have no message to show.
+  expectTypeOf(coded).not.toExtend<TextFieldView>();
+  expectTypeOf(codedAgree).not.toExtend<CheckboxFieldView>();
+});
+
+test("the prop makers take fields with any errors", () => {
+  expectTypeOf(textProps(coded)).toEqualTypeOf<TextFieldProps>();
+  expectTypeOf(checkboxProps(codedAgree)).toEqualTypeOf<CheckboxFieldProps>();
+  expectTypeOf<TextFieldView>().toExtend<TextFieldView<unknown>>();
+  expectTypeOf<CheckboxFieldView>().toExtend<CheckboxFieldView<unknown>>();
+});
+
 test("other values are refused", () => {
-  expectTypeOf(textProps).parameter(0).toEqualTypeOf<TextFieldView>();
+  expectTypeOf(textProps).parameter(0).toEqualTypeOf<TextFieldView<unknown>>();
+  expectTypeOf(checkboxProps).parameter(0).toEqualTypeOf<CheckboxFieldView<unknown>>();
   // @ts-expect-error A number has no one text.
   textProps(count);
   // @ts-expect-error An input can hold any text.

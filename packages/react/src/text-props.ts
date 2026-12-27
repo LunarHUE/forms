@@ -1,10 +1,14 @@
+import type { FormError } from "@lunarhue/forms-core";
 import { applyMask } from "@lunarhue/forms-core/adapter";
 import { type ControlPropsOptions, type ControlView, type SharedProps, sharedProps } from "./control-props.js";
 import type { FieldSource } from "./field.js";
 import { fieldTextRef, type TextHandle, type TextRef } from "./text-ref.js";
 
-/** The view of a text field, for a component that takes one. */
-export interface TextFieldView extends ControlView<string | null | undefined> {
+/**
+ * The view of a text field, for a component that takes one. `E` is the type of its errors. A component
+ * that doesn't read them can take `unknown`, which fits every form.
+ */
+export interface TextFieldView<E = FormError> extends ControlView<string | null | undefined, E> {
   readonly setValue: (value: string) => void;
   /** Writes the masked text and returns it. Only a field with a `mask` has it. */
   readonly handleInput?: (text: string) => string;
@@ -23,7 +27,7 @@ export interface TextFieldProps extends SharedProps {
 }
 
 /** The handlers of a field with a mask. */
-function maskedProps(field: TextFieldView, handleInput: (text: string) => string, onBlur: () => void) {
+function maskedProps(field: TextFieldView<unknown>, handleInput: (text: string) => string, onBlur: () => void) {
   return {
     onChange: ({ target, nativeEvent }: Parameters<TextFieldProps["onChange"]>[0]) => {
       // Changing the control's text would end the composition. The field takes it
@@ -58,7 +62,7 @@ function maskedProps(field: TextFieldView, handleInput: (text: string) => string
  * A field with a `mask` formats what the user types and keeps the caret in
  * place. Text from an input method is formatted when its composition ends.
  */
-export function textProps(field: TextFieldView, options: ControlPropsOptions = {}): TextFieldProps {
+export function textProps(field: TextFieldView<unknown>, options: ControlPropsOptions = {}): TextFieldProps {
   const shared = sharedProps(field, options);
   return {
     ...shared,

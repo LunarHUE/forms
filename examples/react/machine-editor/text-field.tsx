@@ -1,7 +1,7 @@
-import { type FormError, textProps, type TextFieldView } from "@lunarhue/forms-react";
+import { textProps, type TextFieldView } from "@lunarhue/forms-react";
 
 interface Props {
-  readonly field: TextFieldView & { readonly errors: readonly FormError[] };
+  readonly field: TextFieldView;
   readonly label: string;
 }
 

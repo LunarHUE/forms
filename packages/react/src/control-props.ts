@@ -14,9 +14,9 @@ export interface ControlPropsOptions {
 }
 
 /** What both kinds of control read of a field's view. A field of a row or in a fieldset has no `handleBlur`. */
-export interface ControlView<T> extends FieldIds {
+export interface ControlView<T, E = unknown> extends FieldIds {
   readonly value: T;
-  readonly errors: readonly unknown[];
+  readonly errors: readonly E[];
   setTouched(): void;
   readonly handleBlur?: () => void;
 }

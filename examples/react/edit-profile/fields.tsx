@@ -1,7 +1,6 @@
-import { type CheckboxFieldView, checkboxProps, type FormError, type TextFieldView, textProps } from "@lunarhue/forms-react";
+import { type CheckboxFieldView, checkboxProps, type TextFieldView, textProps } from "@lunarhue/forms-react";
 
 interface TextView extends TextFieldView {
-  readonly errors: readonly FormError[];
   readonly dirty: boolean;
 }
 

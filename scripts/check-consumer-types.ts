@@ -43,6 +43,12 @@ export const defineChecked = pipe(define, summary, withFields, withRows, withVal
 export const defineApp = pipe(define, withFields, withUI({ components: { Save: () => null } }));
 export const appForm = defineApp({ fields: { name: field("") }, ui: { components: { Clear: () => null } } });
 export const kit = createFormUI({ fields: { Text: (_props: { readonly field: TextFieldView; readonly label: string }) => null }, components: { Send: () => null } });
+export interface CodedError { readonly code: number }
+export const showText = (view: TextFieldView) => view.errors.map(({ message }) => message);
+export const showCheck = (view: CheckboxFieldView) => view.errors[0];
+export const showCodes = (view: TextFieldView<CodedError> | CheckboxFieldView<CodedError>) => view.errors.map(({ code }) => code);
+export const bindText = (view: TextFieldView<CodedError>) => ({ view, props: textProps(view) });
+export const bindCheck = (view: CheckboxFieldView<CodedError>) => ({ view, props: checkboxProps(view) });
 export const useApp = () => ${hook}(appForm);
 export const useText = () => ${hook}(kitForm).Text;
 export const withKit = withUI(kit);
@@ -148,6 +154,7 @@ interface Names {
 
 const everything = (entry: string, { hook, fieldHook, pendingHook, textRef, rowsHook, webSubmit }: Names) => `
 import {
+  checkboxProps,
   configOption,
   createFormUI,
   debounce,
@@ -166,6 +173,7 @@ import {
   pipe,
   schemaField,
   submitWhen,
+  textProps,
   validate,
   validateAsync,
   validateRows,
@@ -202,6 +210,7 @@ import {
   type SubmissionEngine,
   type SubmissionHooks,
   type SubmitContext,
+  type CheckboxFieldView,
   type TextFieldView,
 } from "${entry}";
 

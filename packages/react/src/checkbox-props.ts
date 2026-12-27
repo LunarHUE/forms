@@ -1,8 +1,12 @@
+import type { FormError } from "@lunarhue/forms-core";
 import { type ControlPropsOptions, type ControlView, type SharedProps, sharedProps } from "./control-props.js";
 import type { FieldSource } from "./field.js";
 
-/** The view of a boolean field, for a component that takes one. */
-export interface CheckboxFieldView extends ControlView<boolean | null | undefined> {
+/**
+ * The view of a boolean field, for a component that takes one. `E` is the type of its errors. A component
+ * that doesn't read them can take `unknown`, which fits every form.
+ */
+export interface CheckboxFieldView<E = FormError> extends ControlView<boolean | null | undefined, E> {
   readonly setValue: (value: boolean) => void;
   readonly handle: FieldSource & {
     readonly get: () => { readonly value: boolean | null | undefined };
@@ -28,7 +32,7 @@ export interface CheckboxFieldProps extends SharedProps {
  * Missing values render unchecked until the user chooses a boolean.
  * A blur calls the field's `handleBlur` when it has one, and marks it touched otherwise.
  */
-export function checkboxProps(field: CheckboxFieldView, options: ControlPropsOptions = {}): CheckboxFieldProps {
+export function checkboxProps(field: CheckboxFieldView<unknown>, options: ControlPropsOptions = {}): CheckboxFieldProps {
   return {
     ...sharedProps(field, options),
     type: "checkbox",

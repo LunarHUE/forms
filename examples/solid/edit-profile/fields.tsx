@@ -1,8 +1,7 @@
-import { type CheckboxFieldView, checkboxProps, type FormError, type TextFieldView, textProps } from "@lunarhue/forms-solid";
+import { type CheckboxFieldView, checkboxProps, type TextFieldView, textProps } from "@lunarhue/forms-solid";
 import { Show } from "solid-js";
 
 interface TextView extends TextFieldView {
-  readonly errors: readonly FormError[];
   readonly dirty: boolean;
 }
 

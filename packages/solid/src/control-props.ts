@@ -1,12 +1,12 @@
 import { applyMask } from "@lunarhue/forms-core/adapter";
-import { errorId, type MaskMembers } from "@lunarhue/forms-core";
+import { errorId, type FormError, type MaskMembers } from "@lunarhue/forms-core";
 import type { FieldIds, ViewableHandle } from "./field.js";
 import { createTextRef } from "./text-ref.js";
 
 /** What both kinds of control read and write of a field's view. A field of a row or in a fieldset has no `handleBlur`. */
-interface ControlView<T, W> extends FieldIds {
+interface ControlView<T, W, E> extends FieldIds {
   readonly value: T;
-  readonly errors: readonly unknown[];
+  readonly errors: readonly E[];
   readonly setValue: (value: W) => void;
   setTouched(): void;
   readonly handleBlur?: () => void;
@@ -18,13 +18,19 @@ interface ControlView<T, W> extends FieldIds {
   };
 }
 
-/** The view of a text field, for a component that takes one. */
-export interface TextFieldView extends ControlView<string | null | undefined, string> {
-  readonly handle: ControlView<string | null | undefined, string>["handle"] & MaskMembers;
+/**
+ * The view of a text field, for a component that takes one. `E` is the type of its errors. A component
+ * that doesn't read them can take `unknown`, which fits every form.
+ */
+export interface TextFieldView<E = FormError> extends ControlView<string | null | undefined, string, E> {
+  readonly handle: ControlView<string | null | undefined, string, E>["handle"] & MaskMembers;
 }
 
-/** The view of a boolean field, for a component that takes one. */
-export interface CheckboxFieldView extends ControlView<boolean | null | undefined, boolean> {}
+/**
+ * The view of a boolean field, for a component that takes one. `E` is the type of its errors. A component
+ * that doesn't read them can take `unknown`, which fits every form.
+ */
+export interface CheckboxFieldView<E = FormError> extends ControlView<boolean | null | undefined, boolean, E> {}
 
 /** Options for `textProps` and `checkboxProps`. A getter can return a signal's value. */
 export interface ControlPropsOptions {
@@ -75,7 +81,7 @@ const controlId = (view: FieldIds, options?: ControlPropsOptions) => options?.id
 const describedBy = (view: FieldIds & { readonly errors: readonly unknown[] }, options?: ControlPropsOptions) =>
   [options?.describedBy, view.errors.length > 0 && errorId(controlId(view, options))].filter(Boolean).join(" ") || undefined;
 
-const blur = (view: Pick<TextFieldView, "handleBlur" | "setTouched">) => () => {
+const blur = (view: Pick<TextFieldView<unknown>, "handleBlur" | "setTouched">) => () => {
   if (view.handleBlur) view.handleBlur();
   else view.setTouched();
 };
@@ -98,7 +104,7 @@ const blur = (view: Pick<TextFieldView, "handleBlur" | "setTouched">) => () => {
  * A field with a `mask` is formatted on each input, and on blur if the mask has `blur`. While an input
  * method composes, the field has the text as it is.
  */
-export function textProps(view: TextFieldView, options?: ControlPropsOptions): TextFieldProps {
+export function textProps(view: TextFieldView<unknown>, options?: ControlPropsOptions): TextFieldProps {
   const { handleInput, formatBlur } = view.handle;
   const leave = blur(view);
   return {
@@ -121,7 +127,7 @@ export function textProps(view: TextFieldView, options?: ControlPropsOptions): T
 }
 
 /** Returns the props that bind a native checkbox, `type: "checkbox"` among them. Otherwise as `textProps`. A missing value is unchecked. */
-export function checkboxProps(view: CheckboxFieldView, options?: ControlPropsOptions): CheckboxFieldProps {
+export function checkboxProps(view: CheckboxFieldView<unknown>, options?: ControlPropsOptions): CheckboxFieldProps {
   return {
     type: "checkbox",
     get id() { return controlId(view, options); },

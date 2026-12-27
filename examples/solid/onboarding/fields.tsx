@@ -1,9 +1,9 @@
-import { type FormError, textProps, type TextFieldView } from "@lunarhue/forms-solid";
+import { textProps, type TextFieldView } from "@lunarhue/forms-solid";
 import { For, Show } from "solid-js";
 import type { Usage } from "./form.js";
 
 interface TextFieldProps {
-  readonly field: TextFieldView & { readonly errors: readonly FormError[] };
+  readonly field: TextFieldView;
   readonly label: string;
   readonly type?: "text" | "email";
   readonly inputmode?: "numeric";
