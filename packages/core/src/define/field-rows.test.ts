@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { validateAsync } from "../validation/validate-async.js";
+import { fieldTiming } from "./field-timing.js";
+import { feature } from "../features/feature.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
 import type { Row } from "../fields/rows.js";
@@ -606,5 +609,45 @@ describe("dispose", () => {
     form.status.subscribe(undo);
     expect(dispose).toThrow("undo");
     expect(rows.get().rows).toEqual([]);
+  });
+
+  it.each(["setup", "cleanup"])("lets go of the rows when the %s of a feature throws", (part) => {
+    const onStale = vi.fn<(stale: Row) => void>();
+    const failing = feature({
+      name: "failing",
+      setup: ({ onCleanup }) => {
+        if (part === "setup") undo();
+        onCleanup(undo);
+      },
+    });
+    expect(() => {
+      mountFields({
+        definition: define({ fields: { members: each(row) }, defaultValues: { members: [a, b] } }),
+        engine,
+        rows: fieldRows({ onStale }),
+        features: (plan) => pipe(plan, failing()),
+      }).dispose();
+    }).toThrow("undo");
+    expect(onStale).toHaveBeenCalledTimes(2);
+  });
+
+  it("runs the features' cleanups while the rows and checks still work", () => {
+    const log: string[] = [];
+    const last = feature({ name: "last", setup: ({ onCleanup }, look: () => string) => onCleanup(() => { log.push(look()); }) });
+    const { form, dispose } = mountFields({
+      definition: define({
+        fields: { name: field("", validateAsync(() => new Promise<undefined>(() => {}))), members: each(row) },
+        defaultValues: { members: [a, b] },
+      }),
+      engine,
+      rows: fieldRows({ onStale: () => { log.push("row released"); } }),
+      timing: fieldTiming({ on: "input" }),
+      features: (plan, given) =>
+        pipe(plan, last(() => `${given.rows("members").get().rows.length} rows, pending ${String(given.field("name").pending.get())}`)),
+    });
+    form.field("name").setValue("Grace");
+    dispose();
+    dispose();
+    expect(log).toEqual(["2 rows, pending true", "row released", "row released"]);
   });
 });

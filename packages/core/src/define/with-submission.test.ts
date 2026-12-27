@@ -1,12 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
-import { field } from "../fields/field.js";
+import { field, validate } from "../fields/field.js";
+import { schemaField } from "../fields/schema.js";
+import { mountDefinition } from "../fixtures/mount.js";
+import type { StandardSchemaV1 } from "../standard-schema.js";
 import { createSubmissionEngine, type SubmissionEngine } from "../submission/engine.js";
-import { defineForm } from "./definition.js";
+import { define } from "./define.js";
 import { configOption, type ConfigOption } from "./extension.js";
-import { mountForm } from "./headless.js";
 import { pipe } from "./pipe.js";
+import { withEngine } from "./with-engine.js";
 import { withFields } from "./with-fields.js";
 import { withReject, withSubmission, type SubmissionContext } from "./with-submission.js";
+import { withValidation } from "./with-validation.js";
 
 interface SaveArguments {
   action: "draft" | "publish";
@@ -22,8 +26,7 @@ interface Props {
 }
 type Context = SubmissionContext<Values, Props, SaveArguments>;
 
-const engine = createSubmissionEngine;
-const define = pipe(defineForm, withSubmission<SaveArguments>());
+const defineSave = pipe(define, withSubmission<SaveArguments>());
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => {
@@ -37,14 +40,14 @@ const click = (submit: () => unknown) => Reflect.apply(submit, undefined, [{ typ
 
 const taken = { message: "Taken" };
 
-function setup(onSubmit: (values: Values, ctx: Context) => unknown = () => "saved", use: SubmissionEngine = engine) {
+function setup(onSubmit: (values: Values, ctx: Context) => unknown = () => "saved", use: SubmissionEngine = createSubmissionEngine) {
   const config = vi.fn<(props: Props) => { defaultValues: Values; submitDefaults: SaveArguments; onSubmit: typeof onSubmit }>(({ id, action }: Props) => ({
     defaultValues: { title: id, body: "" },
     submitDefaults: { action, notify: false },
     onSubmit,
   }));
-  const definition = define(config);
-  return { config, mount: (props: Props = { id: "a", action: "draft" }) => mountForm({ definition, engine: use }, props) };
+  const definition = pipe(withEngine(use), withSubmission<SaveArguments>())(config);
+  return { config, mount: (props: Props = { id: "a", action: "draft" }) => mountDefinition(definition, props) };
 }
 
 describe("arguments", () => {
@@ -72,15 +75,15 @@ describe("arguments", () => {
 
   it("reads the defaults when the form is mounted", async () => {
     const submitDefaults: SaveArguments = { action: "draft", notify: false };
-    const definition = define({ defaultValues: { title: "" }, submitDefaults });
-    const { form } = mountForm({ definition, engine });
+    const definition = defineSave({ defaultValues: { title: "" }, submitDefaults });
+    const { form } = mountDefinition(definition);
     submitDefaults.action = "publish";
     expect(await form.submit()).toMatchObject({ intent: { action: "draft", notify: false } });
-    expect(await mountForm({ definition, engine }).form.submit()).toMatchObject({ intent: { action: "publish" } });
+    expect(await mountDefinition(definition).form.submit()).toMatchObject({ intent: { action: "publish" } });
   });
 
   it("passes required arguments through the settlement and status", async () => {
-    const { form } = mountForm({ definition: define({ defaultValues: { title: "" }, onSubmit: (_, { intent }) => intent.action }), engine });
+    const { form } = mountDefinition(defineSave({ defaultValues: { title: "" }, onSubmit: (_, { intent }) => intent.action }));
     const args: SaveArguments = { action: "publish", notify: true };
     const settled = form.submit(args);
     args.action = "draft";
@@ -101,8 +104,11 @@ describe("arguments", () => {
   });
 
   it("settles a refused form with its arguments", async () => {
-    const definition = define({ defaultValues: { title: "" }, submitDefaults: { action: "draft", notify: false } });
-    const { form } = mountForm({ definition, engine, validate: () => false });
+    const definition = pipe(define, withFields, withValidation, withSubmission<SaveArguments>())({
+      fields: { title: field("", validate(() => ({ message: "Required" }))) },
+      submitDefaults: { action: "draft", notify: false },
+    });
+    const { form } = mountDefinition(definition);
     expect(await form.submit()).toEqual({ status: "invalid", reason: "validation", intent: { action: "draft", notify: false } });
   });
 });
@@ -136,18 +142,17 @@ describe("reject", () => {
 
   it("compares the input when onSubmit gets a transformed output", async () => {
     const outputs: unknown[] = [];
-    const definition = define({
-      defaultValues: { count: "1" },
+    const count: StandardSchemaV1<string, number> = {
+      "~standard": { version: 1, vendor: "test", validate: async (value) => ({ value: Number(value) }) },
+    };
+    const definition = pipe(define, withFields, withValidation, withSubmission<SaveArguments>())({
+      fields: { count: schemaField(count, "1") },
       submitDefaults: { action: "draft", notify: false },
-      onSubmit: (values: { count: number }, { input, reject }) => {
+      onSubmit: (values, { input, reject }) => {
         outputs.push(values, input, reject({ count: { message: "Too many" } }));
       },
     });
-    const { form } = mountForm({
-      definition,
-      engine,
-      validate: async (_form, { input }) => ({ input, output: { count: Number(input.count) } }),
-    });
+    const { form } = mountDefinition(definition);
     expect((await form.submit()).status).toBe("rejected");
     expect(outputs).toEqual([{ count: 1 }, { count: "1" }, { applied: ["count"], unapplied: [] }]);
     expect(form.field("count").get().errors).toEqual([{ message: "Too many" }]);
@@ -241,18 +246,18 @@ it("works with an injected engine that keeps its state on the context", async ()
 describe("composition", () => {
   it("adds reject alone and ignores what submit is called with", async () => {
     const seen: unknown[] = [];
-    const login = pipe(defineForm, withReject)({
+    const login = pipe(define, withReject)({
       defaultValues: { email: "" },
       onSubmit: (_values, { intent, reject }) => seen.push(intent, reject({ email: taken })),
     });
-    const { form } = mountForm({ definition: login, engine });
+    const { form } = mountDefinition(login);
     expect(await click(form.submit)).toEqual({ status: "rejected", intent: undefined });
     expect(seen).toEqual([undefined, { applied: ["email"], unapplied: [] }]);
   });
 
   it("leaves an ordinary form's submit and context alone", async () => {
     const onSubmit = vi.fn<() => number>(() => 1);
-    const { form } = mountForm({ definition: defineForm({ defaultValues: { title: "" }, onSubmit }), engine });
+    const { form } = mountDefinition(define({ defaultValues: { title: "" }, onSubmit }));
     expect(await click(form.submit)).toEqual({ status: "succeeded", intent: undefined, result: 1 });
     expect(onSubmit.mock.calls).toEqual([[{ title: "" }, { input: { title: "" }, props: undefined, signal: expect.objectContaining({ aborted: false }) }]]);
   });
@@ -261,21 +266,21 @@ describe("composition", () => {
     interface Summary extends ConfigOption {
       readonly summary: string;
     }
-    const definition = pipe(defineForm, configOption<Summary>("summary"), withFields, withSubmission<SaveArguments>())({
+    const definition = pipe(define, configOption<Summary>("summary"), withFields, withSubmission<SaveArguments>())({
       fields: { title: field("Hello") },
       summary: "Post",
       submitDefaults: { action: "draft", notify: false },
       onSubmit: (values, { intent }) => `${intent.action} ${values.title}`,
     });
     expect(definition.resolve()).toMatchObject({ summary: "Post", defaultValues: { title: "Hello" } });
-    expect(await mountForm({ definition, engine }).form.submit()).toMatchObject({ result: "draft Hello" });
+    expect(await mountDefinition(definition).form.submit()).toMatchObject({ result: "draft Hello" });
   });
 
   it("refuses an option that already has its name", () => {
     interface Taken extends ConfigOption {
       readonly submitDefaults: string;
     }
-    const earlier = pipe(defineForm, configOption<Taken>("submitDefaults"));
+    const earlier = pipe(define, configOption<Taken>("submitDefaults"));
     // @ts-expect-error The types refuse it too.
     expect(() => withReject(earlier)).toThrow('Option "submitDefaults" is already defined.');
   });

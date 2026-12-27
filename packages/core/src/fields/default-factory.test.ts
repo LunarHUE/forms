@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { defineForm } from "../define/definition.js";
-import { mountForm } from "../define/headless.js";
+import { define } from "../define/define.js";
 import { pipe } from "../define/pipe.js";
 import { withFields } from "../define/with-fields.js";
+import { mountDefinition } from "../fixtures/mount.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
-import { createSubmissionEngine } from "../submission/engine.js";
 import { defaultFactory } from "./default-factory.js";
 import { each } from "./each.js";
 import { field, validate, type Field } from "./field.js";
@@ -122,18 +121,18 @@ describe("resolving", () => {
 
 it("gives each mounted form its own value, which a reset goes back to", async () => {
   const { address, make } = addressField();
-  const define = pipe(defineForm, withFields);
-  const customer = define({ fields: { billing: address, shipping: address }, onSubmit: (values) => values.billing.city });
-  const order = define(({ city }: { city: string }) => ({
+  const defineFields = pipe(define, withFields);
+  const customer = defineFields({ fields: { billing: address, shipping: address }, onSubmit: (values) => values.billing.city });
+  const order = defineFields(({ city }: { city: string }) => ({
     fields: { address },
     defaultValues: { address: { city, tags: [] } },
     onSubmit: (values) => values.address.city,
   }));
   expect(make).not.toHaveBeenCalled();
-  const a = mountForm({ definition: customer, engine: createSubmissionEngine });
-  const b = mountForm({ definition: customer, engine: createSubmissionEngine });
+  const a = mountDefinition(customer);
+  const b = mountDefinition(customer);
   expect(make).toHaveBeenCalledTimes(4);
-  const c = mountForm({ definition: order, engine: createSubmissionEngine }, { city: "Bergen" });
+  const c = mountDefinition(order, { city: "Bergen" });
   const { billing, shipping } = a.form.get().values;
   expect(new Set([billing, shipping, b.form.get().values.billing, b.form.get().values.shipping]).size).toBe(4);
 

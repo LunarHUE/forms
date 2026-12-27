@@ -1,6 +1,7 @@
 import { describe, expectTypeOf, it } from "vitest";
 import { field } from "../../fields/field.js";
-import { createSubmissionEngine, type Settlement } from "../../submission/engine.js";
+import { mountDefinition } from "../../fixtures/mount.js";
+import type { Settlement } from "../../submission/engine.js";
 import type { ErrorPlacement } from "../../submission/place.js";
 import type { PlatformAbortSignal } from "../../value.js";
 import type { InputOf, OutputOf, PropsOf, ResultOf } from "../definition.js";
@@ -16,7 +17,6 @@ import {
 } from "../fixtures/project-mutation.js";
 import type { SubmitStatus } from "../headless.js";
 import { pipe } from "../pipe.js";
-import { mountFields } from "../with-output.js";
 import { withSubmission } from "../with-submission.js";
 
 interface Values {
@@ -40,7 +40,7 @@ describe("a mutation form", () => {
   });
 
   it("types submit the same when mounted directly and through the app's helper", () => {
-    const { form } = mountFields({ definition: projectForm, engine: createSubmissionEngine }, props);
+    const { form } = mountDefinition(projectForm, props);
     expectTypeOf(form.submit).parameters.toEqualTypeOf<[overrides?: Partial<SaveArguments>]>();
     expectTypeOf(form.submit).returns.toEqualTypeOf<Promise<Settlement<SaveArguments, Saved>>>();
     expectTypeOf(form.status.get()).toEqualTypeOf<SubmitStatus<Saved, SaveArguments>>();
@@ -55,11 +55,11 @@ describe("a mutation form", () => {
     const { save, ...rest } = props;
     expectTypeOf(save).toEqualTypeOf<ProjectProps["save"]>();
     // @ts-expect-error There are no props.
-    void (() => mountFields({ definition: projectForm, engine: createSubmissionEngine }));
+    void (() => mountDefinition(projectForm));
     // @ts-expect-error `save` is missing.
-    void (() => mountFields({ definition: projectForm, engine: createSubmissionEngine }, rest));
+    void (() => mountDefinition(projectForm, rest));
     // @ts-expect-error `save` resolves to a response.
-    void (() => mountFields({ definition: projectForm, engine: createSubmissionEngine }, { ...rest, save: async () => "saved" }));
+    void (() => mountDefinition(projectForm, { ...rest, save: async () => "saved" }));
   });
 
   it("infers the handler and the option without annotations", () => {
@@ -81,7 +81,7 @@ describe("a mutation form", () => {
         expectTypeOf(own).toEqualTypeOf<ProjectProps>();
       },
     }));
-    const { form } = mountFields({ definition, engine: createSubmissionEngine }, props);
+    const { form } = mountDefinition(definition, props);
     // Without `submitDefaults`, each submit passes every argument.
     expectTypeOf(form.submit).parameters.toEqualTypeOf<[args: SaveArguments]>();
     expectTypeOf<ResultOf<typeof definition>>().toEqualTypeOf<{ version: number }>();
@@ -102,11 +102,11 @@ describe("limits", () => {
 
   it("takes no option after the submission step", () => {
     expectTypeOf(define).not.toHaveProperty("optionNames");
-    // @ts-expect-error Options go before withOutput and withSubmission.
+    // @ts-expect-error Options go before withSubmission.
     void (() => pipe(define, configOption<OnSuccess>("onSuccess")));
   });
 
   it("doesn't return custom options from the mount", () => {
-    expectTypeOf(mountFields({ definition: projectForm, engine: createSubmissionEngine }, props)).not.toHaveProperty("onSuccess");
+    expectTypeOf(mountDefinition(projectForm, props)).not.toHaveProperty("onSuccess");
   });
 });

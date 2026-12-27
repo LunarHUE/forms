@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { defineForm } from "../define/definition.js";
-import { mountForm } from "../define/headless.js";
-import { createSubmissionEngine } from "../submission/engine.js";
+import { define } from "../define/define.js";
+import { mountDefinition } from "../fixtures/mount.js";
 import { field, validate, type Field } from "./field.js";
 import { fieldsetDefaults } from "./fieldset.js";
 
@@ -85,17 +84,17 @@ it("refuses what isn't a fieldset or its defaults", () => {
 });
 
 it("shares a nested fieldset between two forms", async () => {
-  const customer = defineForm(() => ({
+  const customer = define(() => ({
     defaultValues: fieldsetDefaults({ name: field(""), address }),
     onSubmit: (values) => `${values.name}, ${values.address.city}`,
   }));
-  const order = defineForm(({ city }: { city: string }) => ({
+  const order = define(({ city }: { city: string }) => ({
     defaultValues: fieldsetDefaults({ total: field(0), delivery: { address } }, { delivery: { address: { city } } }),
     onSubmit: (values) => values.delivery.address.city,
   }));
-  const a = mountForm({ definition: customer, engine: createSubmissionEngine });
-  const b = mountForm({ definition: customer, engine: createSubmissionEngine });
-  const c = mountForm({ definition: order, engine: createSubmissionEngine }, { city: "Bergen" });
+  const a = mountDefinition(customer);
+  const b = mountDefinition(customer);
+  const c = mountDefinition(order, { city: "Bergen" });
   expect(a.form.get().values.address).not.toBe(b.form.get().values.address);
 
   a.form.field("name").setValue("Ada");

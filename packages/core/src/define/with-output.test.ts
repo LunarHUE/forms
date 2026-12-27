@@ -3,15 +3,16 @@ import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
 import type { Fieldset } from "../fields/fieldset.js";
 import { schemaField } from "../fields/schema.js";
+import { errorPath, mountDefinition } from "../fixtures/mount.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
-import { createSubmissionEngine } from "../submission/engine.js";
 import { validateWhen } from "../validation/conditions.js";
 import { validateWith } from "../validation/dependencies.js";
-import { defineForm } from "./definition.js";
+import { define } from "./define.js";
 import { configOption, type ConfigOption } from "./extension.js";
 import { pipe } from "./pipe.js";
 import { withFields } from "./with-fields.js";
-import { mountFields, withOutput } from "./with-output.js";
+import { withOutput } from "./with-output.js";
+import { withValidation } from "./with-validation.js";
 
 declare function setTimeout(run: () => void, ms: number): unknown;
 
@@ -24,8 +25,6 @@ const toCount = (value: unknown): Parsed<number> =>
   Number.isNaN(Number(value)) ? { issues: [{ message: "Not a number" }] } : { value: Number(value) };
 const count = schema(toCount);
 const required = (value: string) => (value ? undefined : { message: "Required" });
-const engine = createSubmissionEngine;
-const define = pipe(defineForm, withFields, withOutput);
 
 /** A schema whose runs the test settles by hand, in `runs`. */
 function deferred() {
@@ -39,7 +38,7 @@ function make() {
   const { slow, runs } = deferred();
   const onSubmit = vi.fn<(values: unknown) => string>(() => "saved");
   const fields = { slow: schemaField(slow, "1"), name: field("", validate(required)), group: { count: schemaField(count, "2") } };
-  const mounted = mountFields({ definition: define({ fields, onSubmit: (values) => onSubmit(values) }), engine });
+  const mounted = mountDefinition(pipe(define, withFields, withValidation)({ fields, onSubmit: (values) => onSubmit(values) }));
   const settle = (result: Parsed<number>) => runs[runs.length - 1]?.resolve(result);
   return { ...mounted, runs, settle, onSubmit };
 }
@@ -51,16 +50,13 @@ describe("a valid submission", () => {
     const check = vi.fn<(value: string) => undefined>();
     const run = vi.fn<(value: unknown) => Parsed<number>>(toCount);
     const onSubmit = vi.fn<(values: unknown, input: unknown) => void>();
-    const { form } = mountFields({
-      definition: define({
-        fields: { name: field("", validate(check)), item: { count: field(schemaField(schema(run), "1"), validate(check)) } },
-        onSubmit: (values, { input }) => {
-          onSubmit(values, input);
-          return values.item.count + 1;
-        },
-      }),
-      engine,
-    });
+    const { form } = mountDefinition(pipe(define, withFields, withValidation)({
+      fields: { name: field("", validate(check)), item: { count: field(schemaField(schema(run), "1"), validate(check)) } },
+      onSubmit: (values, { input }) => {
+        onSubmit(values, input);
+        return values.item.count + 1;
+      },
+    }));
     form.field("item").setValue({ count: "41" });
     expect(run).not.toHaveBeenCalled();
     expect(await form.submit()).toEqual({ status: "succeeded", intent: undefined, result: 42 });
@@ -102,10 +98,7 @@ describe("an invalid submission", () => {
   it("puts issues with their full path before the user errors, in one commit", async () => {
     const place = schema<never>(() => ({ issues: [{ message: "Zip", path: ["lines", { key: 0 }] }] }));
     const onSubmit = vi.fn<() => void>();
-    const { form } = mountFields({
-      definition: define({ fields: { name: field("", validate(required)), billing: { place: schemaField(place, "") }, other: field("") }, onSubmit }),
-      engine,
-    });
+    const { form } = mountDefinition(pipe(define, withFields, withValidation)({ fields: { name: field("", validate(required)), billing: { place: schemaField(place, "") }, other: field("") }, onSubmit }));
     form.field("name").setErrors({ message: "User" });
     form.field("other").setErrors({ message: "Other" });
     const heard = vi.fn<() => void>();
@@ -125,7 +118,7 @@ describe("an invalid submission", () => {
   it("is refused even without an issue to show", async () => {
     const onSubmit = vi.fn<() => void>();
     const empty = schemaField(schema<never>(() => ({ issues: [] })), "");
-    const { form } = mountFields({ definition: define({ fields: { empty }, onSubmit }), engine });
+    const { form } = mountDefinition(pipe(define, withFields, withValidation)({ fields: { empty }, onSubmit }));
     expect(await form.submit()).toMatchObject({ status: "invalid" });
     expect(onSubmit).not.toHaveBeenCalled();
   });
@@ -157,14 +150,14 @@ function makeOrder(nested: StandardSchemaV1<string, number>) {
   const atMost = validateWith(["max"], (rows: readonly unknown[], { max }: { max: string }) =>
     rows.length > Number(max) ? { message: `At most ${max}` } : undefined);
   const lines = field(each({ ...span, parts: each({ ...span, size: schemaField(nested, "0") }) }), atMost);
-  const definition = define({
+  const definition = pipe(define, withFields, withValidation)({
     fields: { max: schemaField(count, "2"), lines },
     onSubmit: (values) => {
       onSubmit(values);
       return values.lines.map((line) => line.to + line.parts.reduce((sum, part) => sum + part.size, 0));
     },
   });
-  return { ...mountFields({ definition, engine }), seen, onSubmit };
+  return { ...mountDefinition(definition), seen, onSubmit };
 }
 
 describe("rows and sibling checks", () => {
@@ -211,7 +204,7 @@ describe("rows and sibling checks", () => {
     const { slow, runs } = deferred();
     const seen = vi.fn<(value: string, values: object) => void>();
     const end = field("2", validateWith(["start"], (value: string, values: { start: string }) => { seen(value, values); }));
-    const { form } = mountFields({ definition: define({ fields: { start: schemaField(slow, "1"), end }, onSubmit: (values) => values }), engine });
+    const { form } = mountDefinition(pipe(define, withFields, withValidation)({ fields: { start: schemaField(slow, "1"), end }, onSubmit: (values) => values }));
     form.field("start").setValue("3");
     const attempt = form.submit();
     form.field("start").setValue("4");
@@ -233,7 +226,7 @@ async function editing(fields: Fieldset, values: Readonly<Record<string, unknown
   const { slow, runs } = deferred();
   const onSubmit = vi.fn<() => void>();
   const all: Fieldset = { ...fields, slow: schemaField(slow, "1") };
-  const { form } = mountFields({ definition: define({ fields: all, defaultValues: {}, onSubmit }), engine });
+  const { form } = mountDefinition(pipe(define, withFields, withValidation)({ fields: all, defaultValues: {}, onSubmit }));
   // The cases have different fields, so their values have no common type.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const write = (next: object) => { for (const [key, value] of Object.entries(next)) form.field(key).setValue(value as never); };
@@ -313,7 +306,7 @@ describe("edits while validation is pending", () => {
     const lines = each({ code: field("", validate(required)), parts }, { keyOf: ({ code }) => code });
     const before = [{ code: "x", parts: [a, c] }, { code: "y", parts: [a, b] }];
     const after = [{ code: "y", parts: [{ ...b }, { ...a, name: "ok" }] }, { code: "x", parts: [{ ...c }, { ...a }] }];
-    expect((await editRows(lines, before, after)).map(({ path }) => path)).toEqual([
+    expect((await editRows(lines, before, after)).map(errorPath)).toEqual([
       ["lines", 1, "parts", 1, "name"],
       ["lines", 1, "parts", 1, "note"],
       ["lines", 0, "parts", 1, "note"],
@@ -349,7 +342,7 @@ describe("edits while validation is pending", () => {
 
   it("replace the issues from before and keep the user errors", async () => {
     const { slow, runs } = deferred();
-    const { form } = mountFields({ definition: define({ fields: { lines: keyed, slow: schemaField(slow, "1") }, onSubmit: () => undefined }), engine });
+    const { form } = mountDefinition(pipe(define, withFields, withValidation)({ fields: { lines: keyed, slow: schemaField(slow, "1") }, onSubmit: () => undefined }));
     form.field("lines").setValue([a, b]);
     const first = form.submit();
     runs[0]?.resolve({ value: 1 });
@@ -386,7 +379,7 @@ describe("a failure", () => {
       if (broken) throw undefined;
       return undefined;
     });
-    const { form } = mountFields({ definition: define({ fields: { a: field("", flaky) }, onSubmit: ({ a }) => a }), engine });
+    const { form } = mountDefinition(pipe(define, withFields, withValidation)({ fields: { a: field("", flaky) }, onSubmit: ({ a }) => a }));
     expect(await form.submit()).toStrictEqual({ status: "failed", intent: undefined, error: undefined });
     broken = false;
     expect(await form.submit()).toMatchObject({ status: "succeeded", result: "" });
@@ -436,7 +429,7 @@ describe("cancellation", () => {
 describe("mounts", () => {
   it("resolve once each and use the fields and props of their own instance", async () => {
     const config = vi.fn<(max: number) => void>();
-    const definition = define(({ max }: { max: number }) => {
+    const definition = pipe(define, withFields, withValidation)(({ max }: { max: number }) => {
       config(max);
       const atMost = validate((value: string) => (Number(value) > max ? { message: `At most ${max}` } : undefined));
       return {
@@ -445,8 +438,8 @@ describe("mounts", () => {
         onSubmit: (values, { props }) => values.count + props.max,
       };
     });
-    const low = mountFields({ definition, engine }, { max: 1 });
-    const high = mountFields({ definition, engine }, { max: 10 });
+    const low = mountDefinition(definition, { max: 1 });
+    const high = mountDefinition(definition, { max: 10 });
     expect(config.mock.calls).toEqual([[1], [10]]);
     const both = [low.form.submit(), high.form.submit()] as const;
     expect(await both[0]).toMatchObject({ status: "invalid" });
@@ -462,8 +455,8 @@ describe("mounts", () => {
 
   it("keep one instance's pending validation apart from another's failure", async () => {
     const { slow, runs } = deferred();
-    const definition = define({ fields: { slow: schemaField(slow, "1") }, onSubmit: (values) => values.slow });
-    const [a, b] = [mountFields({ definition, engine }), mountFields({ definition, engine })];
+    const definition = pipe(define, withFields, withValidation)({ fields: { slow: schemaField(slow, "1") }, onSubmit: (values) => values.slow });
+    const [a, b] = [mountDefinition(definition), mountDefinition(definition)];
     const first = a.form.submit();
     const second = b.form.submit();
     runs[0]?.reject(new Error("Offline"));
@@ -477,7 +470,7 @@ describe("mounts", () => {
     interface Summary extends ConfigOption {
       readonly summary: (output: this["~form"]["output"]) => number;
     }
-    const summarized = pipe(defineForm, configOption<Summary>("summary"), withFields, withOutput);
+    const summarized = pipe(define, configOption<Summary>("summary"), withFields, withOutput);
     const definition = summarized({ fields: { count: schemaField(count, "1") }, summary: (output) => output.count });
     expect(definition.resolve().summary({ count: 3 })).toBe(3);
   });

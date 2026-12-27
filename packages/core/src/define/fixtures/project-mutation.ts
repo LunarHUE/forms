@@ -1,13 +1,14 @@
 import type { FormError } from "../../errors.js";
 import { field, validate } from "../../fields/field.js";
+import { mountDefinition } from "../../fixtures/mount.js";
 import { createSubmissionEngine, type SubmissionEngine } from "../../submission/engine.js";
 import type { PlatformAbortSignal } from "../../value.js";
-import { defineForm } from "../definition.js";
 import { configOption, type ConfigOption } from "../extension.js";
 import { pipe } from "../pipe.js";
+import { withEngine } from "../with-engine.js";
 import { withFields } from "../with-fields.js";
-import { mountFields, withOutput } from "../with-output.js";
 import { withSubmission } from "../with-submission.js";
+import { withValidation } from "../with-validation.js";
 
 export interface Project {
   readonly id: string;
@@ -43,11 +44,12 @@ export interface OnSuccess extends ConfigOption {
 }
 
 /** What an app would share between its mutation forms. Each form adds its own arguments. */
-export const mutationForm = pipe(defineForm, configOption<OnSuccess>("onSuccess"), withFields, withOutput);
+export const mutationFormWith = (engine: SubmissionEngine) => pipe(withEngine(engine), configOption<OnSuccess>("onSuccess"), withFields, withValidation);
+export const mutationForm = mutationFormWith(createSubmissionEngine);
 
 const required = validate((value: string) => (value.trim() ? undefined : { message: "Required" }));
 
-export const projectForm = pipe(mutationForm, withSubmission<SaveArguments>())(({ project, notify }: ProjectProps) => ({
+const projectFormWith = (engine: SubmissionEngine) => pipe(mutationFormWith(engine), withSubmission<SaveArguments>())(({ project, notify }: ProjectProps) => ({
   fields: { name: field("", required), slug: field("", required) },
   defaultValues: { name: project.name, slug: project.slug },
   submitDefaults: { action: "draft", notify },
@@ -62,13 +64,16 @@ export const projectForm = pipe(mutationForm, withSubmission<SaveArguments>())((
   },
 }));
 
+export const projectForm = projectFormWith(createSubmissionEngine);
+
 /** Mounts `projectForm` and runs its `onSuccess`. */
 export function mountProject(props: ProjectProps, engine: SubmissionEngine = createSubmissionEngine) {
-  // `mountFields` doesn't return the custom options, so resolve here and hand it the result.
-  const resolved = projectForm.resolve(props);
-  const mounted = mountFields({ definition: { resolve: (_props: ProjectProps) => resolved }, engine }, props);
+  const definition = projectFormWith(engine);
+  // The mounted form doesn't have the custom options.
+  const { onSuccess } = definition.resolve(props);
+  const mounted = mountDefinition(definition, props);
   mounted.form.status.subscribe((status) => {
-    if (status.status === "succeeded") resolved.onSuccess?.(status.result, props);
+    if (status.status === "succeeded") onSuccess?.(status.result, props);
   });
   return mounted;
 }

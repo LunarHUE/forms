@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { defineForm } from "../define/definition.js";
-import { mountForm } from "../define/headless.js";
+import { define } from "../define/define.js";
 import { pipe } from "../define/pipe.js";
 import { withFields } from "../define/with-fields.js";
-import { createSubmissionEngine } from "../submission/engine.js";
+import { mountDefinition } from "../fixtures/mount.js";
 import { checkField } from "../validation/check.js";
 import { each, type EachField } from "./each.js";
 import { field, validate, type Field } from "./field.js";
@@ -17,7 +16,7 @@ const notEmpty = (rows: readonly unknown[]) => (rows.length > 0 ? undefined : { 
 const phone = { number: field("", limit(20)), kind: field("home") };
 const member = { id: field(""), role: field(validate(required)), phones: each(phone) };
 const members = each(member, { keyOf: (row) => row.id });
-const define = pipe(defineForm, withFields);
+const defineFields = pipe(define, withFields);
 
 const ada = { id: "a", role: "admin", phones: [] };
 
@@ -49,18 +48,18 @@ describe("the declaration", () => {
 
 describe("defaults", () => {
   it("start empty, also when a row field has no default", () => {
-    const form = define({ fields: { name: field(""), team: { members } } });
+    const form = defineFields({ fields: { name: field(""), team: { members } } });
     expect(form.resolve().defaultValues).toStrictEqual({ name: "", team: { members: [] } });
   });
 
   it("can be replaced by each form and instance", () => {
-    const form = define(({ id }: { id: string }) => ({
+    const form = defineFields(({ id }: { id: string }) => ({
       fields: { members },
       defaultValues: { members: [{ ...ada, id }] },
     }));
     expect(form.resolve({ id: "x" }).defaultValues).toStrictEqual({ members: [{ ...ada, id: "x" }] });
     expect(form.resolve({ id: "y" }).defaultValues).toStrictEqual({ members: [{ ...ada, id: "y" }] });
-    expect(define({ fields: { members } }).resolve().defaultValues).toStrictEqual({ members: [] });
+    expect(defineFields({ fields: { members } }).resolve().defaultValues).toStrictEqual({ members: [] });
   });
 
   it("of a new row come from its fields", () => {
@@ -84,9 +83,9 @@ describe("defaults", () => {
 });
 
 it("mounts independent forms whose writes leave the declaration empty", async () => {
-  const definition = define({ fields: { members }, onSubmit: (values) => values.members.map((row) => row.id) });
-  const a = mountForm({ definition, engine: createSubmissionEngine });
-  const b = mountForm({ definition, engine: createSubmissionEngine });
+  const definition = defineFields({ fields: { members }, onSubmit: (values) => values.members.map((row) => row.id) });
+  const a = mountDefinition(definition);
+  const b = mountDefinition(definition);
   const phones = [{ number: "1", kind: "home" }];
   a.form.field("members").setValue([{ ...ada, phones }]);
   expect(a.form.get().dirty).toEqual({ members: true });
