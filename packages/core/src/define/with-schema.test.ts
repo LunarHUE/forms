@@ -277,7 +277,7 @@ describe("a schema for the form", () => {
     expect(messages(form.field("again"))).toEqual(["Different"]);
     const dropped = form.submit();
     form.field("password").setValue("y");
-    expect(await dropped).toMatchObject({ status: "invalid" });
+    expect(await dropped).toMatchObject({ status: "cancelled" });
     expect(messages(form.field("again"))).toEqual([]);
   });
 });

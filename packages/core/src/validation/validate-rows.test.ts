@@ -214,7 +214,7 @@ describe("validateRows in a form", () => {
     const again = form.submit();
     form.field("members").setValue([person(2, "b@"), person(3, "b@"), person(1, "a@", [...same])]);
     answer();
-    expect(await again).toMatchObject({ status: "invalid" });
+    expect(await again).toMatchObject({ status: "cancelled" });
     expect(form.get().issues).toEqual({});
   });
 });

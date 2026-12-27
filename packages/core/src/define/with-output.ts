@@ -1,7 +1,7 @@
 import type { FormError } from "../errors.js";
 import type { NoFeatures } from "../features/plan.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
-import type { FormState } from "../internal/form-state.js";
+import { listAt, type FormState } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
 import type { SubmissionEngine } from "../submission/engine.js";
 import type { MountFieldRowsSubmissionOptions, MountFieldsSubmissionOptions, RowErrorsWiring } from "./output-submission.js";
@@ -126,11 +126,15 @@ type LooseForm<F extends Fieldset, Result> = MountedForm<FieldsetInput<F>, Resul
  * Validates one submission's input and puts the issues on the top-level fields they are in.
  * `place` can swap each error for a copy, once its path is the current one.
  * `validate` replaces the validation of the fields one by one.
+ *
+ * When edits made every issue stale, the form shows none of them, so the
+ * submission is cancelled and not invalid. A newer check of the same value may
+ * have written its own issue in place of this one's, which still counts.
  */
 export function checkOutput<F extends Fieldset>(
   form: Pick<FormState<FieldsetInput<F>>, "get" | "run" | "update">,
   fields: F & CheckSiblings<F>,
-  { input, signal }: ValidateContext<FieldsetInput<F>>,
+  { input, signal, "~discard": discard }: ValidateContext<FieldsetInput<F>>,
   start?: StartSubmit,
   place = (error: FieldsetError) => error,
   validate = validateFieldset,
@@ -152,6 +156,8 @@ export function checkOutput<F extends Fieldset>(
         // This also clears the older issues, which this run replaces even where the value was edited.
         setIssues<Record<string, unknown>>(form, key, current.filter(({ path }) => path?.[0] === key));
       }
+      const { issues } = form.get();
+      if (found.length > 0 && !current.some(({ path = [] }) => listAt(issues, String(path[0])).length > 0)) discard?.();
     });
     // This is the one place that makes a checked output.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
@@ -174,6 +180,7 @@ export function checkOutput<F extends Fieldset>(
  * to an array drops the errors about the array itself. An error in a row
  * follows it to its new index when the array's `keyOf` finds it. Without
  * `keyOf`, an edited row loses all its errors, since it may be another row.
+ * When no error is left to show, the submission settles as `cancelled`.
  *
  * A check or schema that throws settles it as `failed` with what it threw, the
  * first one in declaration order. The form then keeps the issues it had.

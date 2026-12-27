@@ -242,9 +242,12 @@ async function editing(fields: Fieldset, values: Readonly<Record<string, unknown
   expect(form.status.get()).toEqual({ status: "submitting" });
   write(edited);
   runs[0]?.resolve({ value: 1 });
-  expect(await attempt).toMatchObject({ status: "invalid" });
+  const { status } = await attempt;
+  const { errors } = form.get();
+  // Without an error left to show, it isn't invalid.
+  expect(status).toBe(Object.keys(errors).length > 0 ? "invalid" : "cancelled");
   expect(onSubmit).not.toHaveBeenCalled();
-  return form.get().errors;
+  return errors;
 }
 
 const keyed = each(row, { keyOf: ({ id }) => id });

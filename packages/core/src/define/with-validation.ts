@@ -227,6 +227,9 @@ function connectTiming<I extends DefinitionInstance>(instance: I, timed: FormTim
  * field. An issue about a whole row is only in the errors of the top-level
  * array, and follows the row too.
  *
+ * An edit during asynchronous checks drops the issues it may have made stale.
+ * When that leaves none to show, the submission settles as `cancelled`.
+ *
  * `onSubmit` gets what the schemas return, in new objects and arrays, without
  * the fields whose `submitWhen` is false. The form keeps the values as they
  * were edited, which are also in the context's `input`.
