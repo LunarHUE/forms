@@ -274,7 +274,7 @@ for (const root of ["core", "react", "solid"]) {
     `);
     const core = modules.flatMap((id) => /\/packages\/core\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []).toSorted();
     const plain = [...new Set([...mounting, ...fields, "define/with-rows", ...rowModules])];
-    const checks = ["define/with-output", "define/with-validation", "fields/schema", "internal/find-row", "internal/issues", "validation/check", "validation/fieldset", "validation/fieldset-issues"];
+    const checks = ["define/with-output", "define/with-validation", "fields/schema", "internal/find-row", "internal/issues", "validation/check", "validation/fieldset", "validation/fieldset-issues", "validation/follow-rows"];
     const timings = ["define/field-timing", "validation/dependencies", "validation/fieldset-timing", "validation/timing"];
     const name = `${root}, ${timed ? "withTimedValidation" : `${checked ? "with" : "without"} withValidation`}`;
     assert.deepEqual(core, [...plain, ...(checked ? checks : []), ...(timed ? timings : [])].toSorted(), `${name}, core modules`);
