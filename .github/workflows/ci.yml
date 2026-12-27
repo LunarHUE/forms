@@ -87,6 +87,8 @@ jobs:
           || '["chromium", "firefox", "webkit"]') }}
     env:
       E2E_BROWSER: ${{ matrix.browser }}
+      # Exercise the published exports on Chromium. Other browsers resolve the source.
+      E2E_DIST: ${{ matrix.browser == 'chromium' }}
       MAJORS: >-
         ${{ matrix.browser != 'chromium'
         && github.event_name != 'schedule'
@@ -117,6 +119,8 @@ jobs:
         uses: ./.github/actions/playwright
         with:
           browser: ${{ matrix.browser }}
+      - if: env.E2E_DIST == 'true' && env.RELEASE != 'true' && steps.setup.outputs.docs-only != 'true'
+        run: bun run build
       # Pull requests run the majors their changes reach, except the one from
       # next/0.3.0 into main. That one, pushes to main, the weekly run and
       # manual runs do all of them. MAJORS is unquoted so that
