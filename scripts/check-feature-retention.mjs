@@ -476,6 +476,33 @@ for (const [root, entry] of [["core", "plugins/index"], ["react", "plugins"], ["
   }
 }
 
+// All of these are imported every time. A definition brings the features of only the steps it uses, and a
+// journal or a connection only if one of those needs it. Nothing of the 0.2 plugins with similar names comes along.
+/** @type {[string, string[]][]} */
+const featureSteps = [
+  ["", []],
+  ["withHistory()", ["history", "journal"]],
+  ["withPersist('draft')", ["connection", "journal", "persist"]],
+  ["withRebase()", ["rebase", "rebase-plan"]],
+  ["withStore(store)", ["bind", "connection", "journal"]],
+  ["withStore(store), withHistory()", ["bind", "connection", "history", "journal"]],
+];
+for (const [root, entry] of [["core", "plugins/index"], ["react", "plugins"], ["solid", "plugins"]]) {
+  for (const [steps, features] of featureSteps) {
+    const { modules } = await bundle("feature-steps", `
+      import { withFeatures, withHistory, withPersist, withRebase, withStore } from "../packages/${root}/dist/esm/${entry}.js";
+      import { define } from "../packages/${root}/dist/esm/index.js";
+      const plain = config => define(config);
+      export const make = (config, store) => ${steps ? `withFeatures(plain(config), ${steps})` : "plain(config)"};
+    `);
+    const core = modules.flatMap((id) => /\/packages\/core\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []);
+    const kept = core.filter((id) => id.startsWith("features/")).toSorted();
+    const expected = features.length > 0 ? [...features, "feature", "plan"].map((id) => `features/${id}`).toSorted() : [];
+    assert.deepEqual(kept, expected, `${root} build with "${steps}", features`);
+    assert.deepEqual(core.filter((id) => /^(plugins|store)(\/|$)/.test(id)), [], `${root} build with "${steps}", 0.2 modules`);
+  }
+}
+
 // The size limits of 0.2 import these lists, so an export that isn't in one would have no limit.
 const added = ["configOption", "define", "each", "field", "withEngine", "withFields", "withRows"];
 const legacyFile = (/** @type {string} */ name) => join(import.meta.dir, `fixtures/legacy/${name}.js`);

@@ -66,6 +66,24 @@ export const useValidate = () => useTimed().validate;
 export const validateStep = () => useTimed().validate(["total", "lines"]);
 `;
 
+// Every step from ./plugins that adds a feature to a definition.
+const featured = (hook: string) => `
+export interface Saved { sku: string }
+export declare const saved: StoreBinding<Saved>;
+export const storeStep = withStore(saved);
+export const ownStoreStep = withStoreRebase(({ store }: { readonly store: StoreBinding<Saved> }) => store);
+export const featureSteps = [withHistory(), withPersist("draft"), withRebase()] as const;
+export const saving = define((_props: { readonly store: StoreBinding<Saved> }) => ({ defaultValues: { sku: "" }, onSubmit: async (values) => values.sku.length }));
+export const storedOrder = withFeatures(saving, storeStep, withHistory(), withPersist(() => "draft"), withRebase());
+export const useStored = () => ${hook}(storedOrder, { store: saved });
+export const useStoredHistory = () => useStored().history;
+export const useStoredRebase = () => useStored().rebase;
+export const rebasedOrder = ownStoreStep(saving);
+export const undoableOrder = withFeatures(timedOrder, withHistory(10));
+export const useUndoable = () => ${hook}(undoableOrder, { total: "1" });
+export const useUndoableLines = () => useUndoable().rows("lines");
+`;
+
 const plugins = (adapter: string, hook: string, fieldHook: string, pendingHook: string, textRef: string, rowsHook: string) => `
 import {
   configOption,
@@ -98,12 +116,19 @@ import {
   ruled,
   rules,
   schemaField,
+  type StoreBinding,
   submitWhen,
   validate,
   validateAsync,
   validateRows,
   validateWhen,
   validateWith,
+  withFeatures,
+  withHistory,
+  withPersist,
+  withRebase,
+  withStore,
+  withStoreRebase,
   withTimedValidation,
   withValidation,
 } from "@lunarhue/forms-${adapter}/plugins";
@@ -188,7 +213,7 @@ export const useGroupMembers = () => {
   return row && useGroups().rows(row, "members");
 };
 export const submitProfile = () => ${hook}(profile).submit();
-${validated(hook, fieldHook, pendingHook)}`;
+${validated(hook, fieldHook, pendingHook)}${featured(hook)}`;
 
 // Valibot, zustand and devtools with React, zod and a signal with Solid, so
 // each of the five plugin entries shows up in one consumer.
