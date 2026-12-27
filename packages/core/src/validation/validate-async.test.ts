@@ -1,16 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
-import { defineForm } from "../define/definition.js";
-import { fieldRows } from "../define/field-rows.js";
+import { define } from "../define/define.js";
 import { fieldTiming } from "../define/field-timing.js";
 import { pipe } from "../define/pipe.js";
 import { withFields } from "../define/with-fields.js";
-import { mountFields, withOutput } from "../define/with-output.js";
+import { withRows } from "../define/with-rows.js";
+import { withTimedValidation } from "../define/with-validation.js";
 import type { FormError } from "../errors.js";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
 import { schemaField } from "../fields/schema.js";
+import { mountDefinition } from "../fixtures/mount.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
-import { createSubmissionEngine } from "../submission/engine.js";
 import type { PlatformAbortSignal } from "../value.js";
 import { submitWhen, validateWhen } from "./conditions.js";
 import { validateWith } from "./dependencies.js";
@@ -19,8 +19,6 @@ import { validateAsync, type AsyncCheckContext } from "./validate-async.js";
 
 declare const AbortController: new () => { readonly signal: PlatformAbortSignal; abort(): void };
 
-const engine = createSubmissionEngine;
-const define = pipe(defineForm, withFields, withOutput);
 const error = (message: string) => ({ message });
 const at = (message: string, ...path: PropertyKey[]) => ({ message, path });
 const returned = (message: string, ...path: PropertyKey[]) => ({ source: "returned", path, error: error(message) });
@@ -167,20 +165,15 @@ function mount() {
   const onFailure = vi.fn<(failures: readonly unknown[]) => void>();
   const saved = vi.fn<(values: unknown) => void>();
   const member = { id: field(""), email: field(schemaField(upper, ""), validateAsync(row.check)) };
-  const mounted = mountFields({
-    definition: define({
-      fields: {
-        name: field("", validateAsync(top.check)),
-        address: { on: field(false), zip: field("", submitWhen(["on"], enabled), validateWhen(["on"], enabled), validateAsync(nested.check)) },
-        members: field(each(member, { keyOf: ({ id }) => id }), validateAsync(list)),
-      },
-      defaultValues: { members: [{ id: "1", email: "a" }, { id: "2", email: "b" }] },
-      onSubmit: (values) => { saved(values); },
-    }),
-    engine,
-    rows: fieldRows(),
-    timing: fieldTiming({ onFailure }),
-  });
+  const mounted = mountDefinition(pipe(define, withFields, withRows, withTimedValidation(fieldTiming({ onFailure })))({
+    fields: {
+      name: field("", validateAsync(top.check)),
+      address: { on: field(false), zip: field("", submitWhen(["on"], enabled), validateWhen(["on"], enabled), validateAsync(nested.check)) },
+      members: field(each(member, { keyOf: ({ id }) => id }), validateAsync(list)),
+    },
+    defaultValues: { members: [{ id: "1", email: "a" }, { id: "2", email: "b" }] },
+    onSubmit: (values) => { saved(values); },
+  }));
   return { ...mounted, top, nested, row, list, onFailure, saved };
 }
 

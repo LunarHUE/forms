@@ -2,25 +2,23 @@ import { describe, expect, it, vi } from "vitest";
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
 import { schemaField } from "../fields/schema.js";
+import { mountDefinition } from "../fixtures/mount.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
-import { createSubmissionEngine } from "../submission/engine.js";
 import { validateWhen } from "../validation/conditions.js";
 import { validateWith } from "../validation/dependencies.js";
-import { validateAsync, type AsyncCheckContext } from "../validation/validate-async.js";
 import type { FieldsetFailure } from "../validation/fieldset.js";
 import type { FieldsetTimingOptions } from "../validation/fieldset-timing.js";
+import { validateAsync, type AsyncCheckContext } from "../validation/validate-async.js";
 import type { PlatformAbortSignal } from "../value.js";
-import { defineForm } from "./definition.js";
-import { fieldRows } from "./field-rows.js";
+import { define } from "./define.js";
 import { fieldTiming } from "./field-timing.js";
 import { pipe } from "./pipe.js";
 import { withFields } from "./with-fields.js";
-import { mountFields, withOutput } from "./with-output.js";
+import { withRows } from "./with-rows.js";
+import { withTimedValidation, withValidation } from "./with-validation.js";
 
 declare const AbortController: new () => { readonly signal: PlatformAbortSignal; abort(): void };
 
-const engine = createSubmissionEngine;
-const define = pipe(defineForm, withFields, withOutput);
 const error = (message: string) => ({ message });
 const at = (message: string, ...path: PropertyKey[]) => ({ message, path });
 const matches = (confirm: string, { password }: { password: string }) => (confirm === password ? undefined : error("Differs"));
@@ -58,19 +56,15 @@ function mount(options?: FieldsetTimingOptions) {
     checked(value);
     return value ? undefined : error("Required");
   };
-  const mounted = mountFields({
-    definition: define({
-      fields: {
-        name: field("", validate(required)),
-        password: field(""),
-        confirm: field("", validateWith(["password"], matches)),
-        address: { city: field(""), zip: field("", validateWhen(["city"], (_zip: string, { city }: { city: string }) => city !== ""), validate((zip: string) => (zip ? undefined : error("No zip")))) },
-      },
-      onSubmit: (values) => { onSubmit(values); },
-    }),
-    engine,
-    timing: fieldTiming(options),
-  });
+  const mounted = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming(options)))({
+    fields: {
+      name: field("", validate(required)),
+      password: field(""),
+      confirm: field("", validateWith(["password"], matches)),
+      address: { city: field(""), zip: field("", validateWhen(["city"], (_zip: string, { city }: { city: string }) => city !== ""), validate((zip: string) => (zip ? undefined : error("No zip")))) },
+    },
+    onSubmit: (values) => { onSubmit(values); },
+  }));
   const commits = vi.fn<() => void>();
   mounted.form.subscribe(commits);
   return { ...mounted, checked, onSubmit, commits };
@@ -141,9 +135,9 @@ describe("edits and blurs", () => {
   });
 
   it("returns the same handle every time and keeps forms from one source apart", () => {
-    const definition = define({ fields: { name: field("", validate((name: string) => (name ? undefined : error("Required")))) } });
-    const timing = fieldTiming();
-    const [one, two] = [mountFields({ definition, engine, timing }), mountFields({ definition, engine, timing })];
+    const defineTimed = pipe(define, withFields, withTimedValidation(fieldTiming()));
+    const definition = defineTimed({ fields: { name: field("", validate((name: string) => (name ? undefined : error("Required")))) } });
+    const [one, two] = [mountDefinition(definition), mountDefinition(definition)];
     expect(one.form.field("name")).toBe(one.form.field("name"));
     one.form.field("name").handleBlur();
     expect(one.form.get().issues).toEqual({ name: [at("Required", "name")] });
@@ -151,7 +145,7 @@ describe("edits and blurs", () => {
   });
 
   it("is opt-in", async () => {
-    const { form } = mountFields({ definition: define({ fields: { name: field("", validate(() => error("No"))) } }), engine });
+    const { form } = mountDefinition(pipe(define, withFields, withValidation)({ fields: { name: field("", validate(() => error("No"))) } }));
     await form.submit();
     form.field("name").setValue("a");
     expect(form.get().issues).toEqual({ name: [at("No", "name")] });
@@ -179,11 +173,7 @@ describe("validate", () => {
 function mountAsync(options?: FieldsetTimingOptions) {
   const { schema, ...checks } = deferred();
   const onSubmit = vi.fn<(values: unknown) => void>();
-  const mounted = mountFields({
-    definition: define({ fields: { name: schemaField(schema, ""), other: schemaField(schema, "") }, onSubmit: (values) => { onSubmit(values); } }),
-    engine,
-    timing: fieldTiming(options),
-  });
+  const mounted = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming(options)))({ fields: { name: schemaField(schema, ""), other: schemaField(schema, "") }, onSubmit: (values) => { onSubmit(values); } }));
   return { ...mounted, ...checks, onSubmit };
 }
 
@@ -487,18 +477,14 @@ function mountRequests(options?: FieldsetTimingOptions) {
         onAbort(signal, () => { reject(new Error("aborted")); });
         requests.push({ name, signal, fail: reject, answer: (message) => { resolve(message === undefined ? undefined : error(message)); } });
       }));
-  const mounted = mountFields({
-    definition: define({
-      fields: {
-        name: field("", ask("name")),
-        other: field("", ask("other")),
-        plain: field("", validate((value: string) => (value ? undefined : error("Required")))),
-        confirm: field("", validateWith(["plain"], (_confirm: string, _values: { plain: string }) => undefined), ask("confirm")),
-      },
-    }),
-    engine,
-    timing: fieldTiming(options),
-  });
+  const mounted = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming(options)))({
+    fields: {
+      name: field("", ask("name")),
+      other: field("", ask("other")),
+      plain: field("", validate((value: string) => (value ? undefined : error("Required")))),
+      confirm: field("", validateWith(["plain"], (_confirm: string, _values: { plain: string }) => undefined), ask("confirm")),
+    },
+  }));
   const request = (index: number) => {
     const found = requests[index];
     if (!found) throw new Error(`There is no request ${index}.`);
@@ -675,19 +661,15 @@ describe("abort signals", () => {
       }
     });
     try {
-      const { form } = mountFields({
-        definition: define({
-          fields: {
-            plain: field("", validate((value: string) => (value ? undefined : error("Required")))),
-            cached: field("", validateAsync((value: string, { signal }: AsyncCheckContext) => {
-              onAbort(signal, abort);
-              return value ? undefined : error("Required");
-            })),
-          },
-        }),
-        engine,
-        timing: fieldTiming(),
-      });
+      const { form } = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming()))({
+        fields: {
+          plain: field("", validate((value: string) => (value ? undefined : error("Required")))),
+          cached: field("", validateAsync((value: string, { signal }: AsyncCheckContext) => {
+            onAbort(signal, abort);
+            return value ? undefined : error("Required");
+          })),
+        },
+      }));
       form.field("plain").handleBlur();
       form.field("plain").setValue("a");
       expect(made).not.toHaveBeenCalled();
@@ -709,12 +691,7 @@ interface Member {
 
 function mountRows(members: Member[], email: StandardSchemaV1<string, string>) {
   const row = { id: field(0), email: schemaField(email, "") };
-  const mounted = mountFields({
-    definition: define({ fields: { members: each(row, { keyOf: ({ id }) => id }) }, defaultValues: { members } }),
-    engine,
-    rows: fieldRows(),
-    timing: fieldTiming(),
-  });
+  const mounted = mountDefinition(pipe(define, withFields, withRows, withTimedValidation(fieldTiming()))({ fields: { members: each(row, { keyOf: ({ id }) => id }) }, defaultValues: { members } }));
   const { form } = mounted;
   const rows = form.rows("members");
   const row0 = () => {
@@ -813,12 +790,7 @@ describe("rows", () => {
         return new Promise<undefined>(() => undefined);
       })),
     };
-    const { form } = mountFields({
-      definition: define({ fields: { members: each(row, { keyOf: ({ id }) => id }) }, defaultValues: { members: [bad, good] } }),
-      engine,
-      rows: fieldRows(),
-      timing: fieldTiming(),
-    });
+    const { form } = mountDefinition(pipe(define, withFields, withRows, withTimedValidation(fieldTiming()))({ fields: { members: each(row, { keyOf: ({ id }) => id }) }, defaultValues: { members: [bad, good] } }));
     form.field("members").handleBlur();
     const [first] = form.rows("members").get().rows;
     if (!first) throw new Error("There are no rows.");
@@ -826,14 +798,16 @@ describe("rows", () => {
     expect(signals.map((signal) => signal?.aborted)).toEqual([true, true, false, false]);
   });
 
-  it("releases the rows and the checks on dispose", async () => {
+  it("drops the checks on dispose, and the form keeps its rows", async () => {
     const { schema, runs } = deferred();
     const { form, rows, dispose, paths } = mountRows([bad], schema);
     form.field("members").handleBlur();
+    const { items } = rows.get();
     dispose();
     for (const pending of runs) pending.settle();
     await settle();
     expect(paths()).toEqual([]);
-    expect(rows.get().rows).toEqual([]);
+    expect(rows.get().items).toBe(items);
+    expect(form.get().values.members).toBe(items);
   });
 });

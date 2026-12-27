@@ -5,7 +5,7 @@ import { field, validate } from "../../fields/field.js";
 import { createSubmissionEngine } from "../../submission/engine.js";
 import { latestWins } from "../../submission/latest-wins.js";
 import { quietSaves } from "../../submission/quiet-saves.js";
-import { mount } from "../../fixtures/mount.js";
+import { mountDefinition } from "../../fixtures/mount.js";
 import { define } from "../define.js";
 import { fieldTiming } from "../field-timing.js";
 import type { RowSubmissionContext } from "../output-submission.js";
@@ -65,7 +65,7 @@ function setup(use: keyof typeof engines = "joins") {
       if (errors) reject(errors);
     },
   });
-  const { form } = mount(definition);
+  const { form } = mountDefinition(definition);
   const refuse = async (errors: Errors, auto = false) => {
     server.answer = () => errors;
     expect((await form.submit({ auto })).status).toBe("rejected");
@@ -117,7 +117,7 @@ describe("a successful submit after a rejection", () => {
       defaultValues: { title: "a" },
       onSubmit: (_values, { reject }) => { if (refuse) reject({ title: taken }); },
     });
-    const [{ form }, { form: other }] = [mount(definition), mount(definition)];
+    const [{ form }, { form: other }] = [mountDefinition(definition), mountDefinition(definition)];
     await Promise.all([form.submit(), other.submit()]);
     refuse = false;
     await form.submit();
@@ -313,7 +313,7 @@ describe("a run that throws", () => {
         if (attempts++ === 0) stopIn(form, () => { reject({ title: taken }); });
       },
     });
-    const { form } = mount(definition);
+    const { form } = mountDefinition(definition);
     form.field("title").setErrors([manual]);
     expect((await form.submit()).status).toBe("rejected");
     expect(form.get().errors).toEqual({ title: [manual] });
@@ -373,7 +373,7 @@ describe("attempts that don't succeed", () => {
         return new Promise<undefined>(() => {});
       },
     });
-    const { form } = mount(definition);
+    const { form } = mountDefinition(definition);
     const first = form.submit();
     await vi.waitFor(() => { expect(form.get().errors).toEqual({ title: [taken] }); });
     expect((await form.submit()).status).toBe("succeeded");

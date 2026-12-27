@@ -7,7 +7,7 @@ import { createSubmissionEngine } from "../../submission/engine.js";
 import type { FieldsetFailure } from "../../validation/fieldset.js";
 import type { FieldsetTimingOptions } from "../../validation/fieldset-timing.js";
 import { validateAsync } from "../../validation/validate-async.js";
-import { mount as mountPublic } from "../../fixtures/mount.js";
+import { errorPath, mountDefinition } from "../../fixtures/mount.js";
 import { define } from "../define.js";
 import { defineForm } from "../definition.js";
 import { fieldRows } from "../field-rows.js";
@@ -58,7 +58,7 @@ function mount(structure: "group" | "row", { people = [a, b, c], keyed = true, .
   const timing = fieldTiming(options);
   // Only the private `fieldRows` moves the issues of rows in a group.
   const { form } = structure === "row"
-    ? mountPublic(pipe(define, withFields, withRows, withTimedValidation(timing))(config))
+    ? mountDefinition(pipe(define, withFields, withRows, withTimedValidation(timing))(config))
     : mountFields({ definition: privateDefine(config), engine: createSubmissionEngine, rows: fieldRows(), timing });
   const rows = form.rows("rows");
   const group = { title: "Team", people };
@@ -100,7 +100,7 @@ function mount(structure: "group" | "row", { people = [a, b, c], keyed = true, .
     shown: () => {
       const prefix = structure === "group" ? "group.people." : "rows.1.people.";
       return (form.get().issues[key] ?? []).map((error) => {
-        const name = "path" in error && Array.isArray(error.path) ? error.path.map(String).join(".") : "";
+        const name = errorPath(error).map(String).join(".");
         return `${name.startsWith(prefix) ? name.slice(prefix.length) : name}: ${error.message}`;
       });
     },
@@ -380,5 +380,25 @@ describe("nested rows without timing, with the private fieldRows", () => {
     group.setValue({ people: [{ id: "c" }, { id: "a" }] }, { edited: false });
     expect(group.get().errors).toEqual([whole, { message: "Taken", path: ["group", "people", 1, "id"] }]);
     expect(group.get().errors[0]).toBe(whole);
+  });
+
+  it("move the errors of a rejection that has their path, and clear them with the next success", async () => {
+    let refuse = true;
+    const members = each({ id: field("") }, { keyOf });
+    const { form } = mountFields({
+      definition: pipe(privateDefine, withReject, withRowErrors)({
+        fields: { members },
+        defaultValues: { members: [{ id: "a" }, { id: "b" }] },
+        onSubmit: (_values, { reject }) => { if (refuse) reject({ members: { message: "Taken", path: ["members", 1, "id"] } }); },
+      }),
+      engine: createSubmissionEngine,
+      rows: fieldRows(),
+    });
+    await form.submit();
+    form.field("members").setValue([{ id: "b" }, { id: "a" }], { edited: false });
+    expect(form.get().errors.members).toEqual([{ message: "Taken", path: ["members", 0, "id"] }]);
+    refuse = false;
+    await form.submit();
+    expect(form.get().errors).toEqual({});
   });
 });
