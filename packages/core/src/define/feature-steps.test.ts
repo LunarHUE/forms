@@ -6,6 +6,7 @@ import {
   field,
   fieldTiming,
   pipe,
+  type StandardSchemaV1,
   type StoreBinding,
   validate,
   withEngine,
@@ -15,9 +16,11 @@ import {
   withPersist,
   withRebase,
   withRows,
+  withSchema,
   withStore,
   withStoreRebase,
   withTimedValidation,
+  withValidation,
 } from "../index.js";
 import { createSubmissionEngine } from "../submission/engine.js";
 
@@ -68,6 +71,20 @@ const grace: Profile = { name: "Grace", city: "New York" };
 const profile = define({ defaultValues: { name: "", city: "" }, onSubmit: async (values) => values.name });
 
 describe("withStore", () => {
+  it("keeps extra store properties through schema form edits", () => {
+    const schema: StandardSchemaV1<Profile> = {
+      "~standard": { version: 1, vendor: "test", validate: () => ({ value: grace }) },
+    };
+    const store = createStore(ada);
+    const definition = pipe(define, withFields, withValidation, withSchema())({ schema, defaultValues: ada });
+    const { form } = connect(withStore(store.binding)(definition)["~mount"]());
+    const record = { ...grace, id: "2" };
+    store.change(record);
+    expect(form.get().values).toEqual(record);
+    form.field("name").setValue("Lin");
+    expect(store.read()).toEqual({ ...record, name: "Lin" });
+  });
+
   const fromProps = withFeatures(
     define((_props: { store: StoreBinding<Profile> }) => ({ defaultValues: { name: "", city: "" }, onSubmit: async (values) => values.name })),
     withStore(({ store }: { store: StoreBinding<Profile> }) => store),

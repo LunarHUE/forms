@@ -297,6 +297,9 @@ function fill(fields: Fieldset, given: unknown, found: unknown): unknown {
  */
 const refuseMissing = (fields: Fieldset) => <Form extends { readonly field: (key: never) => unknown }>(form: Form): Form => ({
   ...form,
+  // A bound record may carry metadata outside the schema. Let the binding
+  // mirror those keys without offering unvalidated handles to callers.
+  "~storeField": form.field,
   field(key: never) {
     if (!hasOwn(fields, key)) throw new Error(`The form has no field "${String(key)}". Give it a default in defaultValues or fields, or return its key from defaultOf.`);
     return form.field(key);

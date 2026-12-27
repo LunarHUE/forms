@@ -8,6 +8,7 @@ import type { RebaseConflict, RebaseDecision } from "./rebase-plan.js";
 
 /** What a binding needs of the form with the values `V`. Any form from the mount functions fits. */
 export interface BindForm<V> {
+  readonly "~storeField"?: BindForm<V>["field"];
   get(this: void): Pick<AnySnapshot, "values">;
   /** As in `FormState`. */
   beforeWrite(this: void, hook: (next: AnySnapshot, current: AnySnapshot) => void): () => void;
@@ -253,7 +254,7 @@ export const bind = <V extends object>(form: BindForm<V>, options: BindOptions<N
           if (edits.some((edit) => edit.key === key)) continue;
           // The store has the form's type. An updater, since a value may itself be a function.
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-          form.field(key as never).setValue((() => valueAt(value, key)) as never, { replace: true, edited: false });
+          (form["~storeField"] ?? form.field)(key as never).setValue((() => valueAt(value, key)) as never, { replace: true, edited: false });
         }
       });
     },
