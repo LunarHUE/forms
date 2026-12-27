@@ -1,4 +1,5 @@
 import type { OnCleanup } from "../features/plan.js";
+import { misuse } from "../misuse.js";
 
 /** What one instance's features and form have to release. `createCleanups` makes it. */
 export interface Cleanups {
@@ -15,7 +16,7 @@ export function createCleanups(): Cleanups {
   let cleanups: (() => void)[] | undefined;
   return {
     add(cleanup) {
-      if (disposed) throw new Error("A feature can't register a cleanup after its form is disposed.");
+      if (disposed) throw misuse("A feature can't register a cleanup after its form is disposed.");
       (cleanups ??= []).push(cleanup);
     },
     dispose(cancel) {

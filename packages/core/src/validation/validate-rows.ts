@@ -1,6 +1,7 @@
 import type { FormError } from "../errors.js";
 import { validate, type Field } from "../fields/field.js";
 import { hasOwn, own } from "../internal/equality.js";
+import { misuse } from "../misuse.js";
 import type { PathMaxDepth } from "../path.js";
 import type { ValidatorResult } from "../validator.js";
 import type { ChildValue, ItemOf, KeysOf, ShapeOf } from "../value.js";
@@ -32,7 +33,7 @@ function assertRows(rows: unknown, path: readonly PropertyKey[]): void {
   for (const segment of path) {
     if (typeof held !== "object" || held === null) return;
     if (Array.isArray(held) && !hasOwn(held, String(segment))) {
-      throw new Error(`A row check returned the path "${path.map(String).join(".")}", but there is no row ${String(segment)}.`);
+      throw misuse(`A row check returned the path "${path.map(String).join(".")}", but there is no row ${String(segment)}.`);
     }
     held = own(held, String(segment));
   }

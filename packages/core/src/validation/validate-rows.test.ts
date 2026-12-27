@@ -8,6 +8,7 @@ import { withTimedValidation, withValidation } from "../define/with-validation.j
 import { each } from "../fields/each.js";
 import { field, validate } from "../fields/field.js";
 import { mountDefinition } from "../fixtures/mount.js";
+import { misuse } from "../misuse.js";
 import { validateWhen } from "./conditions.js";
 import { validateFieldset, type FieldsetFailure } from "./fieldset.js";
 import { validateAsync } from "./validate-async.js";
@@ -40,7 +41,7 @@ const cause = (...errors: RowError<{ phones: { value: string }[] }>[]) => {
   return result instanceof Promise || result.status !== "failed" ? result : result.failures.map(({ path, cause: thrown }) => [path, String(thrown)]);
 };
 const failure = (path: string, index: number) =>
-  [[["members"], `Error: A row check returned the path "${path}", but there is no row ${index}.`]];
+  [[["members"], String(misuse(`A row check returned the path "${path}", but there is no row ${index}.`))]];
 
 describe("validateRows in validateFieldset", () => {
   it("puts its issues before the rows' own, with the path of the row, and stops the array's later checks", () => {

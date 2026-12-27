@@ -1,6 +1,7 @@
 import { memo } from "../internal/memo.js";
 import type { Rollback } from "../internal/transaction.js";
 import { sameEntries } from "../internal/equality.js";
+import { misuse } from "../misuse.js";
 
 /** What a list's own key function returns for an item. Keys compare as in a `Map`, so `1` and `"1"` differ. */
 export type RowKey = string | number;
@@ -68,7 +69,7 @@ export function createRows<T>(keyOf?: (item: T) => RowKey): Rows<T> {
     const indexes = new Map<RowKey, number>();
     for (const [index, item] of items.entries()) {
       const key = keyOf ? keyOf(item) : index;
-      if (indexes.has(key)) throw new Error(`Two rows have the key ${JSON.stringify(key)}. Each row needs its own.`);
+      if (indexes.has(key)) throw misuse(`Two rows have the key ${JSON.stringify(key)}. Each row needs its own.`);
       indexes.set(key, index);
     }
     return indexes;

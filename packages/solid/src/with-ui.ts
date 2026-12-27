@@ -2,6 +2,7 @@ import { makeWithUI } from "@lunarhue/forms-core/adapter";
 import { merge, omit } from "#solid";
 import { type Component, createComponent } from "solid-js";
 import type { createField, FieldProps } from "./field.js";
+import { misuse } from "./misuse.js";
 
 type AnyProps = Record<string, unknown>;
 
@@ -29,7 +30,7 @@ export const withUI = /* @__PURE__ */ makeWithUI((form, ui) => {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const { Field } = form as { readonly Field: ReturnType<typeof createField> };
   const attach = (name: string, component: (props: AnyProps) => unknown) => {
-    if (name in form) throw new Error(`A form already has "${name}", so withUI can't add it.`);
+    if (name in form) throw misuse(`A form already has "${name}", so withUI can't add it.`);
     Object.assign(form, { [name]: component });
   };
   for (const [name, component] of entries(ui.fields)) {

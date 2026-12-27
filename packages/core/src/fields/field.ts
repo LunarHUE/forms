@@ -1,5 +1,6 @@
 import type { FormError } from "../errors.js";
 import { isPlainObject, own } from "../internal/equality.js";
+import { misuse } from "../misuse.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { ValidatorResult } from "../validator.js";
 import type { Widened } from "../value.js";
@@ -152,7 +153,7 @@ export function field(first: unknown, ...steps: Step<never, unknown>[]): unknown
     // The overloads checked that each step takes what the one before it returned.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const next = "~standard" in step ? { ...current, schema: step } : step(current as never);
-    if (!isField(next)) throw new Error("A field step must return a field.");
+    if (!isField(next)) throw misuse("A field step must return a field.");
     current = next;
   }
   return current;

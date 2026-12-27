@@ -1,5 +1,6 @@
 import type { SchemaFieldset } from "../define/with-schema.js";
 import { hasOwn, isPlainObject, own } from "../internal/equality.js";
+import { misuse } from "../misuse.js";
 import type { DefaultFactory } from "./default-factory.js";
 import { isField, type DefaultField, type Field, type FieldInput, type FieldOutput } from "./field.js";
 import { nesting } from "./nested-handles.js";
@@ -110,8 +111,8 @@ export type DefaultsArgs<T> = [MissingDefault<T>] extends [never]
 
 function resolve(fields: unknown, defaults: unknown, path: readonly string[]): object {
   const name = path.length > 0 ? `"${path.join(".")}"` : "The fieldset";
-  if (!isPlainObject(fields)) throw new Error(`${name} must be a field or a plain object of fields.`);
-  if (!isPlainObject(defaults)) throw new Error(`${name} needs a plain object of defaults.`);
+  if (!isPlainObject(fields)) throw misuse(`${name} must be a field or a plain object of fields.`);
+  if (!isPlainObject(defaults)) throw misuse(`${name} needs a plain object of defaults.`);
   // `fromEntries` defines each key, so a field named `__proto__` can't change the prototype.
   return Object.fromEntries(
     Object.entries(fields).map(([key, node]) => {
@@ -121,7 +122,7 @@ function resolve(fields: unknown, defaults: unknown, path: readonly string[]): o
       const createDefault = own(node, "createDefault");
       if (typeof createDefault === "function") return [key, createDefault()];
       if (hasOwn(node, "defaultValue")) return [key, own(node, "defaultValue")];
-      throw new Error(`"${at.join(".")}" has no default. Declare one on the field or pass it in.`);
+      throw misuse(`"${at.join(".")}" has no default. Declare one on the field or pass it in.`);
     }),
   );
 }

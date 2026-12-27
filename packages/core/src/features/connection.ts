@@ -1,3 +1,4 @@
+import { misuse } from "../misuse.js";
 import { feature } from "./feature.js";
 
 /** What a form with the `connection` feature has under that name. */
@@ -87,7 +88,7 @@ function createConnection() {
   };
   const connection: Connection = {
     add(start) {
-      if (disposed) throw new Error("A feature can't add a resource after its form is disposed.");
+      if (disposed) throw misuse("A feature can't add a resource after its form is disposed.");
       const resource: Resource = { start };
       resources.push(resource);
       settle(resource);

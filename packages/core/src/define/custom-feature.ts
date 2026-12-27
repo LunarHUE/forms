@@ -1,6 +1,7 @@
 import { connection, type Connection } from "../features/connection.js";
 import type { CheckName, FeatureError } from "../features/feature.js";
 import { addFeature } from "../features/plan.js";
+import { misuse } from "../misuse.js";
 import { type CheckFeature, type FeaturedDefinition, type FormFrom, type MountableDefinition, withFeature as extend } from "./with-feature.js";
 
 /** `unknown` when a custom feature can have `Name`. */
@@ -63,7 +64,7 @@ export function withFeature(...args: [name: string, setup: Setup] | [definition:
 type Setup = (form: never, onConnect: Connection["add"]) => unknown;
 
 function refuseReserved(name: string): void {
-  if (name === "journal" || name === "connection") throw new Error(`Feature name "${name}" is reserved.`);
+  if (name === "journal" || name === "connection") throw misuse(`Feature name "${name}" is reserved.`);
 }
 
 function add(definition: MountableDefinition, name: string, setup: Setup) {

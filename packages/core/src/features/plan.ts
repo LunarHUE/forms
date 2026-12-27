@@ -1,3 +1,4 @@
+import { misuse } from "../misuse.js";
 /** Carries a plan's types. Never set at runtime. */
 declare const types: unique symbol;
 
@@ -62,10 +63,10 @@ export function addFeature<Form extends object, Features extends object>(
 ): FeaturePlan<Form, Features> {
   const { name, requires } = feature;
   const planned = new Set(plan.features.map((other) => other.name));
-  if (isBuiltIn(name) || plan.reserved.includes(name)) throw new Error(`Feature name "${name}" is reserved.`);
-  if (planned.has(name)) throw new Error(`Feature "${name}" is already in this form.`);
+  if (isBuiltIn(name) || plan.reserved.includes(name)) throw misuse(`Feature name "${name}" is reserved.`);
+  if (planned.has(name)) throw misuse(`Feature "${name}" is already in this form.`);
   const missing = requires.find((required) => !planned.has(required));
-  if (missing !== undefined) throw new Error(`Feature "${name}" requires "${missing}". Add "${missing}" before it.`);
+  if (missing !== undefined) throw misuse(`Feature "${name}" requires "${missing}". Add "${missing}" before it.`);
   return Object.freeze({
     reserved: plan.reserved,
     features: Object.freeze([...plan.features, Object.freeze({ ...feature, requires: Object.freeze([...requires]) })]),
@@ -87,7 +88,7 @@ export function installPlan<Form extends object, Features extends object>(
   onCleanup: OnCleanup,
 ): Form & Features {
   for (const { name } of plan.features) {
-    if (name in form) throw new Error(`Feature "${name}" would replace a member of the form.`);
+    if (name in form) throw misuse(`Feature "${name}" would replace a member of the form.`);
   }
   for (const { name, setup } of plan.features) {
     // Not writable, so nothing swaps the API that later features hold.
@@ -99,7 +100,7 @@ export function installPlan<Form extends object, Features extends object>(
 }
 
 const refuseCleanup: OnCleanup = () => {
-  throw new Error("This form can't run feature cleanups, because nothing disposes it.");
+  throw misuse("This form can't run feature cleanups, because nothing disposes it.");
 };
 
 /**

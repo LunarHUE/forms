@@ -1,7 +1,10 @@
 // Run with Node after build to exercise package self-references through exports.
 // During development, Bun can resolve the same imports with --conditions=@lunarhue/source.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import * as core from "@lunarhue/forms-core";
 
 const { define, each, field, pipe, validate, withFeatures, withFields, withHistory, withRows, withValidation } = core;
@@ -9,6 +12,19 @@ const { define, each, field, pipe, validate, withFeatures, withFields, withHisto
 // The CommonJS build has the same exports.
 const required = createRequire(import.meta.url)("@lunarhue/forms-core");
 assert.deepEqual(Object.keys(required).toSorted(), Object.keys(core).toSorted());
+
+// Each package's development errors name a guide that its tarball has at that path.
+for (const [name, file] of [["core", "misuse"], ["react", "problem"], ["solid", "misuse"]]) {
+  const dir = fileURLToPath(new URL(`../../${name}/`, import.meta.url));
+  const guide = `skills/forms-${name}/SKILL.md`;
+  const { stdout } = spawnSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: dir, encoding: "utf8" });
+  assert.ok(JSON.parse(stdout)[0].files.some(({ path }) => path === guide), `${name} packs ${guide}`);
+  assert.match(readFileSync(`${dir}${guide}`, "utf8"), new RegExp(`^---\\nname: forms-${name}\\ndescription: `));
+  for (const format of ["esm", "cjs"]) {
+    const built = readFileSync(`${dir}dist/${format}/${file}.js`, "utf8");
+    assert.ok(built.includes(`node_modules/@lunarhue/forms-${name}/${guide}`), `${name} ${format} names ${guide}`);
+  }
+}
 
 for (const api of [core, required]) {
   const address = api.fieldset({ city: api.field("Oslo") });

@@ -5,6 +5,7 @@ import type { TextHandle } from "../fields/mask.js";
 import type { FieldsetMembers } from "../fields/nested-handles.js";
 import { type Nesting, nestingOf } from "../fields/nesting.js";
 import { own } from "../internal/equality.js";
+import { misuse } from "../misuse.js";
 import type { DefinitionConfig, defineForm, DefinitionInstance, SubmitContext } from "./definition.js";
 import {
   configOption,
@@ -98,7 +99,7 @@ function findNesting(fields: object, path = ""): Nesting | undefined {
   for (const [key, node] of Object.entries(fields)) {
     const nesting = nestingOf(node);
     if (nesting) found = nesting;
-    else if (!isField(node)) throw new Error(`"${path}${key}" is a plain object. Wrap a nested group of fields in fieldset().`);
+    else if (!isField(node)) throw misuse(`"${path}${key}" is a plain object. Wrap a nested group of fields in fieldset().`);
     // The row of an `each` is plain, but the groups in it aren't.
     const inside: unknown = nesting ? node : own(node, "~each") && own(node, "row");
     if (typeof inside === "object" && inside) findNesting(inside, `${path}${key}.`);

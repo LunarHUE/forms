@@ -15,6 +15,7 @@
   },
   "files": [
     "dist",
+    "skills",
     "v1"
   ],
   "main": "./dist/cjs/index.js",

@@ -6,6 +6,7 @@ import type { ResetHook } from "../internal/reset-hooks.js";
 import type { ConnectSteps, Wired } from "./connect-steps.js";
 import { createTransactionState, type TransactionState } from "../internal/transaction.js";
 import type { FormResetOptions } from "../handle.js";
+import { misuse } from "../misuse.js";
 import type { Settlement, Snapshot, SubmissionEngine, SubmissionHooks } from "../submission/engine.js";
 import type { PlatformAbortSignal } from "../value.js";
 import type { ResolveArgs, ResolvedDefinition } from "./definition.js";
@@ -145,7 +146,7 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
   let depth = 0;
   let disposed = false;
   const refuseInRun = (name: string) => {
-    if (depth > 0) throw new Error(`Call ${name}() after run(), not inside it.`);
+    if (depth > 0) throw misuse(`Call ${name}() after run(), not inside it.`);
   };
   const run: typeof state.run = (fn) =>
     state.run(() => {

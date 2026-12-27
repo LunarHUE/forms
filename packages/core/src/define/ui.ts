@@ -3,6 +3,7 @@ import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset
 import type { RowFieldHandle } from "../fields/keyed-rows.js";
 import type { FieldsetMembers } from "../fields/nested-handles.js";
 import type { StateHandle } from "../internal/field-handle.js";
+import { misuse } from "../misuse.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { AnyDefinition, DefinitionConfig, InputOf } from "./definition.js";
 import type { ConfigOption, ExtendedDefinition, OptionError, OptionsFor } from "./extension.js";
@@ -47,7 +48,7 @@ export function extendFormUI<A extends FormUI, B extends FormUI>(base: A, extra:
     components: { ...base.components, ...extra.components },
   };
   for (const key of Object.keys(ui.fields)) {
-    if (hasOwn(ui.components, key)) throw new Error(`Duplicate UI component "${key}".`);
+    if (hasOwn(ui.components, key)) throw misuse(`Duplicate UI component "${key}".`);
   }
   // Spreading a generic record loses its literal keys.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion

@@ -5,6 +5,7 @@ import { valueAt } from "../fields/scoped-handle.js";
 import { equalValues, own, sameEntries } from "../internal/equality.js";
 import { listAt, putList, type FormState } from "../internal/form-state.js";
 import { memo } from "../internal/memo.js";
+import { misuse } from "../misuse.js";
 import type { Path } from "../path.js";
 import { followed } from "../validation/follow-rows.js";
 import { feature, type FeatureStep } from "./feature.js";
@@ -154,7 +155,7 @@ function createRebase<S extends AnySnapshot>(given: RebaseForm<S>, update: (chan
         },
         resolve,
       );
-      if (form.get() !== before) throw new Error("A rebase's resolve function must not write to the form.");
+      if (form.get() !== before) throw misuse("A rebase's resolve function must not write to the form.");
 
       const changed = Object.keys({ ...values, ...planned }).filter((key) => !Object.is(own(values, key), own(planned, key)));
       try {

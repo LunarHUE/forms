@@ -7,6 +7,7 @@ import type { FieldsetHandles, FieldsetMembers } from "../fields/nested-handles.
 import { nest, nestingOf } from "../fields/nesting.js";
 import { isSchema, schemaField, type SchemaField } from "../fields/schema.js";
 import { hasOwn, isPlainObject, own } from "../internal/equality.js";
+import { misuse } from "../misuse.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { CheckSiblings, FieldsetResult } from "../validation/fieldset.js";
 import { formLevel, validateWhole } from "../validation/whole-schema.js";
@@ -288,7 +289,7 @@ function toFields(node: SchemaFieldset, defaultOf: LooseDefaultOf, path: readonl
       if (!defaultOf || !isSchema(schema) || hasDefault(field)) return [key, field];
       const createDefault = () => {
         const found = defaultOf(schema);
-        if (!found) throw new Error(`"${at.join(".")}" has no default. Declare one on the field or pass it in.`);
+        if (!found) throw misuse(`"${at.join(".")}" has no default. Declare one on the field or pass it in.`);
         return found.value;
       };
       return [key, { ...field, createDefault }];
@@ -302,7 +303,7 @@ function toFields(node: SchemaFieldset, defaultOf: LooseDefaultOf, path: readonl
 function refuseOutput(node: unknown, path: string): void {
   if (!isPlainObject(node)) return;
   if (isSchema(node) || (isField(node) && (isSchema(own(node, "schema")) || hasOwn(node, "~submitWhen")))) {
-    throw new Error(`The form's schema makes the output of "${path}", so its field can't have a schema or submitWhen.`);
+    throw misuse(`The form's schema makes the output of "${path}", so its field can't have a schema or submitWhen.`);
   }
   const inside = isField(node) ? (own(node, "~each") === true ? own(node, "row") : undefined) : node;
   for (const [key, child] of Object.entries(inside ?? {})) refuseOutput(child, `${path}.${key}`);
@@ -329,7 +330,7 @@ const refuseMissing = (fields: Fieldset) => <Form extends { readonly field: (key
   // mirror those keys without offering unvalidated handles to callers.
   "~storeField": form.field,
   field(key: never) {
-    if (!hasOwn(fields, key)) throw new Error(`The form has no field "${String(key)}". Give it a default in defaultValues or fields, or return its key from defaultOf.`);
+    if (!hasOwn(fields, key)) throw misuse(`The form has no field "${String(key)}". Give it a default in defaultValues or fields, or return its key from defaultOf.`);
     return form.field(key);
   },
 });
@@ -341,10 +342,10 @@ function wholeConfig({ schema, fields = {}, extraFields = {}, defaultValues = {}
   const found = isPlainObject(read?.value) ? read.value : {};
   // Standard Schema can't list a schema's keys, but the types ask for a default of each.
   const given = Object.keys({ ...found, ...fields, ...defaultValues });
-  if (defaultOf && !given.length) throw new Error("The form's schema has no default. Pass defaultValues.");
+  if (defaultOf && !given.length) throw misuse("The form's schema has no default. Pass defaultValues.");
   const extras = toFields(extraFields, defaultOf);
   for (const key of Object.keys(extras)) {
-    if (hasOwn(found, key) || hasOwn(fields, key)) throw new Error(`"${key}" is a field of the form's schema, so it can't be in extraFields.`);
+    if (hasOwn(found, key) || hasOwn(fields, key)) throw misuse(`"${key}" is a field of the form's schema, so it can't be in extraFields.`);
   }
   refuseOutput(fields, "fields");
   const names = given.filter((key) => !hasOwn(extras, key));

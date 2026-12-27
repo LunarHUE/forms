@@ -3,6 +3,7 @@ import { provider } from "#solid";
 import { createComponent, createContext, useContext } from "solid-js";
 import type { AdaptedForm, BoundTo, SolidHeadlessForm } from "./create-form.js";
 import type { SolidElement } from "./field.js";
+import { misuse } from "./misuse.js";
 
 /** The form that `createForm` makes from the definition `D`, for the props of a component that takes it. */
 export type FormOf<D extends MountableDefinition> = AdaptedForm<FormFrom<D>> & BoundTo<D>;
@@ -44,9 +45,9 @@ export function useFormContext<D extends MountableDefinition>(definition: D): Fo
 export function useFormContext(): AnyMountedForm;
 export function useFormContext(definition?: object): unknown {
   const form: (ProvidedForm & { readonly "~definition"?: object }) | null = useContext(FormContext);
-  if (!form) throw new Error("useFormContext needs a FormProvider around the component.");
+  if (!form) throw misuse("useFormContext needs a FormProvider around the component.");
   if (definition && form["~definition"] !== definition) {
-    throw new Error("The form of the closest FormProvider was made from another definition than the one useFormContext got.");
+    throw misuse("The form of the closest FormProvider was made from another definition than the one useFormContext got.");
   }
   return form;
 }

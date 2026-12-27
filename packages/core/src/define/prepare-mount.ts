@@ -1,3 +1,4 @@
+import { misuse } from "../misuse.js";
 import type { DefinitionInstance } from "./definition.js";
 import type { PrepareMount } from "./with-engine.js";
 
@@ -24,7 +25,7 @@ const prepared =
  */
 export function prepareMount<D extends PreparedDefinition>(definition: D, change: PrepareMount): D & { readonly "~mount": Mount } {
   const { "~mount": mount, "~features": features } = definition;
-  if (!mount) throw new Error("Only a definition made with `define` or `withEngine` can have features.");
+  if (!mount) throw misuse("Only a definition made with `define` or `withEngine` can have features.");
   return {
     ...definition,
     "~mount": prepared(mount, change),

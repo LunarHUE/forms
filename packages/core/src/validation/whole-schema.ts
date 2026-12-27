@@ -3,6 +3,7 @@ import type { Fieldset } from "../fields/fieldset.js";
 import { issuePath } from "../fields/schema.js";
 import { hasOwn, isPlainObject, own, sameAt, sameEntries } from "../internal/equality.js";
 import type { CheckPart } from "../internal/form-state.js";
+import { misuse } from "../misuse.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { PlatformAbortSignal } from "../value.js";
 import { type CheckBatch, type FieldsetIssue, type FieldsetPath, type FieldsetResult, validateFieldset } from "./fieldset.js";
@@ -142,9 +143,9 @@ export function validateWhole(schema: StandardSchemaV1, fields: Fieldset, extras
   /** Adds the output of the extras to the schema's. The types allow neither error. */
   const merge = (output: unknown, checked: unknown): unknown => {
     if (Object.keys(extras).length === 0) return output;
-    if (!isPlainObject(output)) throw new Error("The schema's output has to be a plain object to add extraFields to it.");
+    if (!isPlainObject(output)) throw misuse("The schema's output has to be a plain object to add extraFields to it.");
     const added = pick(checked, true);
-    for (const [key] of added) if (hasOwn(output, key)) throw new Error(`"${key}" in extraFields is also in the schema's output.`);
+    for (const [key] of added) if (hasOwn(output, key)) throw misuse(`"${key}" in extraFields is also in the schema's output.`);
     return { ...output, ...Object.fromEntries(added) };
   };
 

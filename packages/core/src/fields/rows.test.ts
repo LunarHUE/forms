@@ -151,7 +151,7 @@ it("rejects duplicate keys and changes nothing", () => {
     () => members.set(before, rowAt(before, 0), member(2, "copy")),
   ];
   for (const change of duplicates) {
-    expect(() => { state.set(change()); }).toThrow(/^Two rows have the key \d\. Each row needs its own\.$/);
+    expect(() => { state.set(change()); }).toThrow(/^Two rows have the key \d\. Each row needs its own\./);
   }
   expect(state.get()).toBe(before);
   expect(listener).not.toHaveBeenCalled();

@@ -2,6 +2,7 @@ import type { CheckFree } from "../features/feature.js";
 import { featurePlanOf, type FeaturePlan, installPlan, type NoFeatures } from "../features/plan.js";
 import type { AnySnapshot } from "../features/journal.js";
 import type { Connection } from "../features/connection.js";
+import { misuse } from "../misuse.js";
 import type { AnyDefinition, DefinitionInstance, InputOf, ResultOf } from "./definition.js";
 import { connectSteps } from "./connect-steps.js";
 import type { HeadlessForm } from "./headless.js";
@@ -143,7 +144,7 @@ export function withFeature<D extends MountableDefinition, Added extends object>
   first = false,
 ): FeaturedDefinition<D, Added> {
   const { "~mount": mount } = definition;
-  if (!mount) throw new Error("Only a definition made with `define` or `withEngine` can have features.");
+  if (!mount) throw misuse("Only a definition made with `define` or `withEngine` can have features.");
   // Only this function sets it.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const before = definition["~features"] as FeatureSteps | undefined;

@@ -17,6 +17,7 @@
     "adapter",
     "dist",
     "native",
+    "skills",
     "valibot",
     "zod"
   ],

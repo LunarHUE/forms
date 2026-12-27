@@ -16,7 +16,8 @@
   "files": [
     "dist",
     "react-runtime.cjs",
-    "legacy"
+    "legacy",
+    "skills"
   ],
   "main": "./dist/cjs/index.js",
   "module": "./dist/esm/index.js",
