@@ -89,13 +89,13 @@
       "lunarhue": {
         "total": {
           "min": 345672,
-          "gzip": 106898,
-          "brotli": 92728
+          "gzip": 106913,
+          "brotli": 92800
         },
         "forms": {
           "min": 46345,
-          "gzip": 17328,
-          "brotli": 15764
+          "gzip": 17336,
+          "brotli": 15734
         },
         "app": {
           "min": 5105,
@@ -125,13 +125,13 @@
       "lunarhue": {
         "total": {
           "min": 362764,
-          "gzip": 112461,
-          "brotli": 97508
+          "gzip": 112508,
+          "brotli": 97529
         },
         "forms": {
           "min": 62869,
-          "gzip": 22613,
-          "brotli": 20550
+          "gzip": 22634,
+          "brotli": 20561
         },
         "app": {
           "min": 12627,
