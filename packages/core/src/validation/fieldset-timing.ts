@@ -1,6 +1,7 @@
 import type { FieldsetError } from "../define/with-output.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
-import { own } from "../internal/equality.js";
+import { byCell, places } from "../fields/keyed-rows.js";
+import { own, sameEntries } from "../internal/equality.js";
 import type { CheckMark } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
 import { createTransactionState } from "../internal/transaction.js";
@@ -260,7 +261,21 @@ export function createFieldsetTiming<T extends Fieldset>(
           else if (failed) continue;
           else if (checked.current?.get(key) === mark) settledKeys.push(key);
           const issues = outdated ? [] : found.filter(({ path }) => path[0] === key);
-          setIssues<Record<string, unknown>>(form, key, issues.map((issue) => place(toError(issue))));
+          const previous = form.get().issues[key];
+          const used = new Set<FieldsetError>();
+          const next = issues.map((issue) => {
+            const error = place(toError(issue));
+            const cell = places.get(error);
+            if (!cell || !previous) return error;
+            // Rechecking a sibling must not wake a cell whose issues stayed the same.
+            const match = byCell(previous).get(cell)?.find((old: FieldsetError) =>
+              !used.has(old) && sameEntries(old.path ?? [], error.path ?? []) && sameEntries(old, { ...error, path: old.path }),
+            );
+            if (!match) return error;
+            used.add(match);
+            return match;
+          });
+          setIssues<Record<string, unknown>>(form, key, next);
         }
         // Without its mark, a field says that nothing newer than its issues is on the way.
         if (mark && settledKeys.length > 0) markChecked(form, settledKeys);

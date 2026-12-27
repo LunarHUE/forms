@@ -1,7 +1,7 @@
 import type { FormError, Many } from "../errors.js";
 import type { WriteOptions } from "../handle.js";
-import { equalValues, own, sameEntries } from "../internal/equality.js";
-import { type Cell, cellsOf, type FormStateSnapshot, listAt, sameFieldIn, sameState } from "../internal/form-state.js";
+import { equalValues, own, sameAt, sameEntries } from "../internal/equality.js";
+import { type Cell, cellsOf, type FormStateSnapshot, listAt, sameState } from "../internal/form-state.js";
 import { memo } from "../internal/memo.js";
 import type { TransactionState } from "../internal/transaction.js";
 import { errorList } from "../internal/write.js";
@@ -165,6 +165,19 @@ const placed = (error: FormError, place: Place, path = place()?.path): FormError
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion
 const errorsAt = (state: Snapshot, key: string) => listAt(state.errors, key) as readonly PlacedError[];
 
+// Every subscribed cell reads the same immutable list. Group it once per snapshot.
+export const byCell = /* @__PURE__ */ memo(new WeakMap<readonly FormError[], Map<Place, FormError[]>>(), (errors: readonly FormError[]) => {
+  const groups = new Map<Place, FormError[]>();
+  for (const error of errors) {
+    const cell = places.get(error);
+    if (!cell) continue;
+    const list = groups.get(cell);
+    if (list) list.push(error);
+    else groups.set(cell, [error]);
+  }
+  return groups;
+});
+
 /** Those that `setErrors` put there. The validation moves its own issues, which come first. */
 const userErrorsAt = (form: FormAround, key: string) => errorsAt(form.get(), key).slice(listAt(form.get().issues, key).length);
 
@@ -286,17 +299,18 @@ function createKeyedRows(
       };
       const path = () => [...array["~path"](), indexOfRow(get().rows, row), name];
       const isTouched = (state = form.get()) => cellsOf(state).includes(cell);
-      const errorsIn = (state: Snapshot) => errorsAt(state, root.key).filter((error) => places.get(error) === cell);
+      const errorsIn = (state: Snapshot) => byCell(errorsAt(state, root.key)).get(cell) ?? [];
       /** Whether this field differs between two states. It runs for every listener on every commit, so it makes no state. */
       const differs = (now: Snapshot, previous: Snapshot): boolean => {
         if (isTouched(now) !== isTouched(previous)) return true;
-        if (sameFieldIn(now, previous, root.key, ["values", "baseline"])) return false;
+        const sameErrors = sameAt(now.errors, previous.errors, root.key);
+        if (sameErrors && sameAt(now.values, previous.values, root.key) && sameAt(now.baseline, previous.baseline, root.key)) return false;
         const [is, was] = [item("values", now), item("values", previous)];
         if (!is) return false;
         if (!was || !Object.is(is[name], was[name])) return true;
         const [base, old] = [item("baseline", now)?.[name], item("baseline", previous)?.[name]];
         if (!Object.is(base, old) && equalValues(is[name], base) !== equalValues(is[name], old)) return true;
-        return !sameEntries(errorsIn(now), errorsIn(previous));
+        return !sameErrors && !sameEntries(errorsIn(now), errorsIn(previous));
       };
       const initial: RowFieldState<unknown> = { value: started?.[name], dirty: false, touched: false, errors: [] };
       // The last state read. A row can be gone before a late component hydrates with it, so its first one counts.

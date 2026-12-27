@@ -485,3 +485,20 @@ describe("a disconnect of a form with a timing", () => {
     expect(pending()).toEqual([true, false]);
   });
 });
+
+it("keeps untouched invalid cell snapshots stable while another row becomes valid", async () => {
+  const { form } = mount({ on: "input" }, [task("a", ""), task("b", "")]);
+  const tasks = form.rows("tasks");
+  const [a, b] = tasks.get().rows;
+  if (!a || !b) throw new Error("Missing tasks");
+  await form.validate(["tasks"]);
+  const other = tasks.field(b, "name");
+  const before = other.get();
+  expect(before.errors).toMatchObject([{ message: "Required" }]);
+  const changed = vi.fn<() => void>();
+  const stop = other.subscribe(changed);
+  tasks.field(a, "name").setValue("Fixed");
+  expect(changed).not.toHaveBeenCalled();
+  expect(other.get()).toBe(before);
+  stop();
+});
