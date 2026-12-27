@@ -2,12 +2,13 @@ import { describe, expectTypeOf, it } from "vitest";
 import type { FormError } from "../../errors.js";
 import { each } from "../../fields/each.js";
 import { field } from "../../fields/field.js";
+import { fieldset } from "../../fields/fieldset.js";
 import type { KeyedRows } from "../../fields/keyed-rows.js";
 import { schemaField } from "../../fields/schema.js";
 import { mountDefinition } from "../../fixtures/mount.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
 import type { Settlement } from "../../submission/engine.js";
-import type { ErrorPlacement } from "../../submission/place.js";
+import type { ErrorPlacement, RejectReport } from "../../submission/place.js";
 import type { RowErrorPlacement } from "../../submission/place-rows.js";
 import type { PlatformAbortSignal } from "../../value.js";
 import { validateWith } from "../../validation/dependencies.js";
@@ -22,6 +23,7 @@ import { withFields } from "../with-fields.js";
 import type { FieldsetError } from "../with-output.js";
 import { withRowErrors } from "../with-row-errors.js";
 import { withRows } from "../with-rows.js";
+import { withSchema } from "../with-schema.js";
 import { withReject, withSubmission, type SubmissionContext } from "../with-submission.js";
 import { withTimedValidation, withValidation } from "../with-validation.js";
 
@@ -145,7 +147,7 @@ describe("withSubmission after withValidation", () => {
     const form = define({
       fields,
       onSubmit: (_values, { reject }) => {
-        expectTypeOf(reject({ title: { message: "Taken" } })).toEqualTypeOf<ErrorPlacement<Input> | undefined>();
+        expectTypeOf(reject({ title: { message: "Taken" } })).toEqualTypeOf<RejectReport<ErrorPlacement<Input>>>();
         // @ts-expect-error A nested name needs withRowErrors.
         reject({ "members.0.due": { message: "Taken" } });
         // @ts-expect-error The form has no such field.
@@ -186,9 +188,11 @@ describe("withRowErrors", () => {
         expectTypeOf(values).toEqualTypeOf<Output>();
         expectTypeOf(ctx).toEqualTypeOf<RowSubmissionContext<Input, Props, SaveArguments>>();
         const placed = ctx.reject({ title: { message: "Taken" }, "members.0.due": [{ message: "Full" }] });
-        expectTypeOf(placed).toEqualTypeOf<RowErrorPlacement<FieldsetError> | undefined>();
+        expectTypeOf(placed).toEqualTypeOf<RejectReport<RowErrorPlacement<FieldsetError>>>();
         // @ts-expect-error The form has no such array.
         ctx.reject({ "member.0.due": { message: "Full" } });
+        // @ts-expect-error The rows have no such field.
+        ctx.reject({ "members.0.deu": { message: "Full" } });
         // @ts-expect-error An error has a message.
         ctx.reject({ "members.0.due": { code: 1 } });
         return values.members.length;
@@ -205,9 +209,9 @@ describe("withRowErrors", () => {
   it("follows withReject too", () => {
     const definition = pipe(publicDefine, withFields, withValidation, withReject, withRowErrors)({
       fields,
-      onSubmit: (_values, { reject }) => reject({ "members.0.due": { message: "Full" } })?.applied.length,
+      onSubmit: (_values, { reject }) => reject({ "members.0.due": { message: "Full" } }).applied.length,
     });
-    expectTypeOf(mountDefinition(definition).form.submit()).toEqualTypeOf<Promise<Settlement<undefined, number | undefined>>>();
+    expectTypeOf(mountDefinition(definition).form.submit()).toEqualTypeOf<Promise<Settlement<undefined, number>>>();
   });
 
   it("comes last, once, after a submission step", () => {
@@ -246,6 +250,49 @@ it("keeps earlier options and refuses later ones", () => {
   }
   // @ts-expect-error The option's name is taken.
   void (() => pipe(publicDefine, configOption<Taken>("submitDefaults"), withFields, withValidation, withReject));
+});
+
+it("checks names in rows of rows and in groups", () => {
+  const definition = pipe(publicDefine, withFields, withRows, withValidation, withReject, withRowErrors)({
+    fields: {
+      network: fieldset({ hostname: field("") }),
+      disks: each({ label: field(""), partitions: each({ mount: field("") }) }),
+    },
+    onSubmit: (_values, { reject }) => {
+      reject({ "network.hostname": { message: "Taken" }, "disks.0.label": { message: "Taken" }, "disks.0.partitions.0.mount": { message: "Taken" } });
+      // @ts-expect-error The array is named "partitions".
+      reject({ "disks.0.partition.0.mount": { message: "Taken" } });
+      // @ts-expect-error A partition has no such field.
+      reject({ "disks.0.partitions.0.mout": { message: "Taken" } });
+      // @ts-expect-error A row has an index.
+      reject({ "disks.first.label": { message: "Taken" } });
+      // @ts-expect-error The group has no such field.
+      reject({ "network.hostnam": { message: "Taken" } });
+    },
+  });
+  expectTypeOf<ResultOf<typeof definition>>().toEqualTypeOf<void>();
+});
+
+it("gives a custom option the result without a rejection", () => {
+  interface Done extends ConfigOption {
+    readonly done?: (result: this["~form"]["result"]) => void;
+  }
+  const saved = pipe(publicDefine, configOption<Done>("done"), withFields);
+  pipe(saved, withReject)({
+    fields: { title: field("") },
+    onSubmit: (values, { reject }) => values.title || reject(),
+    done: (result) => { expectTypeOf(result).toEqualTypeOf<string>(); },
+  });
+  pipe(saved, withValidation, withReject)({
+    fields: { title: field("") },
+    onSubmit: async (values, { reject }) => values.title || reject(),
+    done: (result) => { expectTypeOf(result).toEqualTypeOf<string>(); },
+  });
+  pipe(saved, withValidation, withSchema(), withReject)({
+    fields: { title: field("") },
+    onSubmit: (values, { reject }) => values.title || reject(),
+    done: (result) => { expectTypeOf(result).toEqualTypeOf<string>(); },
+  });
 });
 
 it("keeps submission arguments and scoped validation with timed rows", () => {

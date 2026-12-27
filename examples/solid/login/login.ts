@@ -24,7 +24,7 @@ export const login = defineForm({
   },
   onSubmit: async (credentials, { reject, signal }) => {
     const user = await signIn(credentials, signal);
-    if (!user) reject({ password: { message: "The email or password is incorrect." } });
-    return user?.name;
+    if (!user) return reject({ password: { message: "The email or password is incorrect." } });
+    return user.name;
   },
 });

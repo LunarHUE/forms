@@ -3,7 +3,7 @@ import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset
 import type { FieldsetMembers } from "../fields/nested-handles.js";
 import type { FormState } from "../internal/form-state.js";
 import { submissionArguments, type SingleShape } from "../submission/arguments.js";
-import { placeErrors, type ErrorPlacement, type SubmittedErrors } from "../submission/place.js";
+import { placeErrors, type ErrorPlacement, type RejectReport, type SubmittedErrors, type SuccessOf } from "../submission/place.js";
 import { trackRejected, type RejectedErrors } from "../submission/rejected.js";
 import type {
   Definition,
@@ -32,14 +32,17 @@ export interface SubmissionContext<Input, Props, Intent> extends IntentContext<I
   /**
    * Settles the submission as `rejected` once `onSubmit` returns. The errors go
    * on the fields that still hold what was submitted, and the report says which
-   * weren't. Returns undefined without errors, and after the submission has
-   * settled or was cancelled. A late call writes nothing.
+   * weren't. A call without errors gets an empty report. So does a late one,
+   * after the submission has settled or was cancelled, which writes nothing.
+   *
+   * `return reject(errors)` leaves `onSubmit` early and adds nothing to the
+   * form's result type.
    *
    * The errors that are still there when a later submit succeeds are cleared,
    * together with the change of status. A `setErrors` on the field makes all it
    * writes manual, so those stay, even if they came from `reject`.
    */
-  readonly reject: (this: void, errors?: SubmittedErrors<Input>) => ErrorPlacement<Input> | undefined;
+  readonly reject: (this: void, errors?: SubmittedErrors<Input>) => RejectReport<ErrorPlacement<Input>>;
 }
 
 /** `true` after `withRowErrors`, `false` for a `reject` of top-level fields, and `"none"` after `withIntent`, which has no `reject`. */
@@ -99,8 +102,8 @@ export type DefaultsFor<Args> = (Args & SingleShape<Args>) | undefined;
 /** The form of a definition with a submission step. `Members` is what the other steps add to it or replace. */
 export type SubmissionForm<Input, Result, Intent, Call extends readonly unknown[], Members extends object = object, ErrorType extends FormError = FormError> = ("field" extends keyof Members
   ? // A timed form's handles know more.
-    Omit<HeadlessForm<Input, Awaited<Result>, ErrorType, Intent, Call>, "field">
-  : HeadlessForm<Input, Awaited<Result>, ErrorType, Intent, Call>) &
+    Omit<HeadlessForm<Input, SuccessOf<Result>, ErrorType, Intent, Call>, "field">
+  : HeadlessForm<Input, SuccessOf<Result>, ErrorType, Intent, Call>) &
   Members;
 
 /** One instance's config, with what its submission step adds. */
@@ -112,10 +115,10 @@ export interface ResolvedSubmission<Input extends object, Output, Props, Result,
 
 /** What both kinds of definition below have. */
 interface SubmissionBase<Options extends ConfigOption, Input extends object, Output, Props, Result, Intent, Call extends readonly unknown[], Nested extends RejectKind>
-  extends Pick<Definition<Input, Output, Props, Result>, "~types"> {
+  extends Pick<Definition<Input, Output, Props, SuccessOf<Result>>, "~types"> {
   /** Returns the config for one new instance, as `Definition` does. */
   readonly resolve: (...args: ResolveArgs<Props>) => ResolvedSubmission<Input, Output, Props, Result, Intent, Call, Nested> &
-    OptionsFor<Options, Input, Output, Props, Result>;
+    OptionsFor<Options, Input, Output, Props, SuccessOf<Result>>;
   /** Internal. The adapters tell by it that `~mount` has the type of the whole form. */
   readonly "~features": object;
 }
@@ -176,7 +179,7 @@ export type SubmissionValuesConfig<Options extends ConfigOption, Input, Output, 
   ContextFor<Nested, Input, Props, Args>
 > &
   SubmitDefaults<Args, Defaults> &
-  OptionsFor<Options, Input, Output, Props, Result>;
+  OptionsFor<Options, Input, Output, Props, SuccessOf<Result>>;
 
 /** What a submission step tells `withUI` about the define function it made. `from` names the step before it. */
 export interface SubmittedKind {
@@ -199,14 +202,16 @@ export interface SubmissionDefine<Options extends ConfigOption, Args, Nested ext
 }
 
 export type SubmissionFieldsConfig<Options extends ConfigOption, F extends Fieldset, Output, Props, Result, Args, Defaults, Nested extends RejectKind = false> = FieldsConfig<
-  Options,
+  ConfigOption,
   F,
   Props,
   Result,
   Output,
   ContextFor<Nested, FieldsetInput<F>, Props, Args>
 > &
-  SubmitDefaults<Args, Defaults>;
+  SubmitDefaults<Args, Defaults> &
+  // Not through `FieldsConfig`, which would give them a rejection's report as a result.
+  OptionsFor<Options, FieldsetInput<F>, Output, Props, SuccessOf<Result>>;
 
 /** The same after `withFields`. A config without `fields` still works. */
 export interface SubmissionFieldsDefine<Options extends ConfigOption, Args, Nested extends RejectKind = false> {
@@ -247,13 +252,14 @@ export interface SubmissionRowsDefine<Options extends ConfigOption, Args, Nested
 }
 
 export type SubmissionValidatedConfig<Options extends ConfigOption, F extends Fieldset, Props, Result, Args, Defaults, Nested extends RejectKind> = OutputConfig<
-  Options,
+  ConfigOption,
   F,
   Props,
   Result,
   ContextFor<Nested, FieldsetInput<F>, Props, Args>
 > &
-  SubmitDefaults<Args, Defaults>;
+  SubmitDefaults<Args, Defaults> &
+  OptionsFor<Options, FieldsetInput<F>, FieldsetOutput<F>, Props, SuccessOf<Result>>;
 
 /** The same after `withValidation` or `withTimedValidation`. `onSubmit` takes the output of the fields. */
 export interface SubmissionValidatedDefine<Kind extends ValidatedKind, Args, Nested extends RejectKind = false> {
@@ -283,7 +289,7 @@ export type SubmissionSchemaConfig<Kind extends ValidatedKind, Known, S extends 
   readonly extraFields?: X;
   // The rest only checks these three. Not `Omit`, through which the handler would still get the smaller context.
 } & Pick<SchemaConfig<Kind["options"], Known, S, F, X, Props, Result, Read>, "schema" | "fields" | "extraFields" | "defaultValues"> &
-  OptionsFor<Kind["options"], FieldsetInput<FormFields<S, F, X, Known, Read>>, FormOutput<S, F, X, Known>, Props, Result> &
+  OptionsFor<Kind["options"], FieldsetInput<FormFields<S, F, X, Known, Read>>, FormOutput<S, F, X, Known>, Props, SuccessOf<Result>> &
   Pick<
     DefinitionConfig<
       NoInfer<FieldsetInput<FormFields<S, F, X, Known, Read>>>,
@@ -352,7 +358,7 @@ type EarlierOptions<D> = D extends { readonly "~validated": infer Kind extends V
 
 /** `unknown` when `D` is a define function without a submission step or an option of the step's name. */
 type CheckDefine<D> = "~baseUI" extends keyof D ? WithoutUI : [WithSubmission<D, undefined>] extends [never]
-  ? OptionError<"Add one submission step, after every other step of the define function.">
+  ? OptionError<"Add one submission step, after every other step of the define function. For both intent and reject, use withSubmission.">
   : CheckFree<SubmitDefaultsOption, EarlierOptions<D>>;
 
 /** The step that `withSubmission` and `withReject` are. */
@@ -395,8 +401,8 @@ const argumentsOf = ({ submitDefaults }: LooseConfig) => submissionArguments(sub
 const rejecting = () => ({
   ...trackRejected(),
   place: placeErrors<Record<string, unknown>, FormError>,
-  // A wrapper, because an engine's `reject` may need its `this`.
-  context: (attempt: Attempt) => ({ intent: attempt.intent, reject: (errors?: never) => attempt.reject(errors) }),
+  // A wrapper, because an engine's `reject` may need its `this`. It returns undefined when it placed nothing.
+  context: (attempt: Attempt) => ({ intent: attempt.intent, reject: (errors?: never) => attempt.reject(errors) ?? { applied: [], unapplied: [] } }),
 });
 
 const addArguments = (define: unknown) => wire(define, argumentsOf, connectSteps, rejecting);
@@ -416,7 +422,7 @@ const connectIntent: ConnectSteps = ({ "~submission": wiring }, state) => ({
 });
 
 /**
- * `withSubmission` without `reject`. `onSubmit` gets the attempt's `intent`, and `submit` and
+ * `withSubmission` without `reject`. It can't be combined with `withReject`. `onSubmit` gets the attempt's `intent`, and `submit` and
  * `submitDefaults` work as they do there. A form made with it ships no code for a rejection, so
  * use it when the handler never puts a server's errors on the fields.
  *
@@ -458,7 +464,7 @@ export function withIntent(): unknown {
  *   submitDefaults: { action, notify: false },
  *   onSubmit: async (values, { intent, reject }) => {
  *     const saved = await save(values, intent.action);
- *     if (saved.errors) reject(saved.errors);
+ *     if (saved.errors) return reject(saved.errors);
  *     return saved.id;
  *   },
  * }));

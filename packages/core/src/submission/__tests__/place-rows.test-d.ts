@@ -31,6 +31,53 @@ it("takes top-level names and dotted names that start with one", () => {
   placeRowErrors(form, { other: field(1) }, input, {});
 });
 
+it("checks every segment of a name", () => {
+  interface Machine {
+    disks: { label: string; partitions: { mount: string; size?: number }[] }[];
+    network: { hostname: string; proxy?: { host: string } | undefined };
+    target: { kind: "path"; path: string } | { kind: "url"; url: string };
+    created: Date;
+    0: string;
+  }
+  type Names = Exclude<keyof SubmittedRowErrors<Machine>, keyof Machine>;
+  expectTypeOf<Names>().toEqualTypeOf<
+    | `disks.${number}`
+    | `disks.${number}.label`
+    | `disks.${number}.partitions`
+    | `disks.${number}.partitions.${number}`
+    | `disks.${number}.partitions.${number}.mount`
+    | `disks.${number}.partitions.${number}.size`
+    | "network.hostname"
+    | "network.proxy"
+    | "network.proxy.host"
+    | "target.kind"
+    | "target.path"
+    | "target.url"
+  >();
+  const taken = { message: "Taken" };
+  expectTypeOf({ "disks.0.partitions.0.mount": taken }).toExtend<SubmittedRowErrors<Machine>>();
+  // @ts-expect-error The array is named "partitions".
+  void ({ "disks.0.partition.0.mount": taken } satisfies SubmittedRowErrors<Machine>);
+  // @ts-expect-error A date has no fields.
+  void ({ "created.day": taken } satisfies SubmittedRowErrors<Machine>);
+});
+
+it("takes any name inside unknown and recursive values", () => {
+  interface Folder {
+    name: string;
+    folders: Folder[];
+  }
+  const errors = { "extra.any.name": error, "root.name": error, "root.folders.0.folders.1.name": error };
+  expectTypeOf(errors).toExtend<SubmittedRowErrors<{ extra: unknown; root: Folder }>>();
+  // @ts-expect-error The first folder's own fields are still checked.
+  void ({ "root.nam": error } satisfies SubmittedRowErrors<{ root: Folder }>);
+});
+
+it("takes the names of a server's own type when they fit", () => {
+  type FromServer = Readonly<Partial<Record<"title" | `members.${number}.${string}`, ApiError>>>;
+  expectTypeOf<FromServer>().toExtend<SubmittedRowErrors<Values, ApiError>>();
+});
+
 it("takes names that only the server knows", () => {
   expectTypeOf<Record<string, ApiError>>().toExtend<SubmittedRowErrors<Values, ApiError>>();
 });

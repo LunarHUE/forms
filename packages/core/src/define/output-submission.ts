@@ -1,3 +1,4 @@
+import type { RejectReport } from "../submission/place.js";
 import type { RowErrorPlacement, SubmittedRowErrors } from "../submission/place-rows.js";
 import type { SubmitContext } from "./definition.js";
 import type { FieldsetError } from "./with-output.js";
@@ -12,7 +13,7 @@ export interface RowSubmissionContext<Input, Props, Intent> extends SubmitContex
    * `"members.0.email"`. An index is the row's place in the submitted input.
    * The report's paths say where each field is now.
    */
-  readonly reject: (this: void, errors?: SubmittedRowErrors<Input, FieldsetError>) => RowErrorPlacement<FieldsetError> | undefined;
+  readonly reject: (this: void, errors?: SubmittedRowErrors<Input, FieldsetError>) => RejectReport<RowErrorPlacement<FieldsetError>>;
 }
 
 export type ContextFor<Nested extends RejectKind, Input, Props, Intent> = Nested extends true

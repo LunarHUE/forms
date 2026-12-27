@@ -112,7 +112,7 @@ describe.each([["createSubmissionEngine", createSubmissionEngine], ["latestWins"
     expect(save(0).context.signal.aborted).toBe(true);
     // The value it was about is back, so only the cancellation can refuse the errors.
     title.setValue("two");
-    expect(save(0).context.reject({ title: { message: "Taken" } })).toBeUndefined();
+    expect(save(0).context.reject({ title: { message: "Taken" } })).toEqual({ applied: [], unapplied: [] });
     save(0).resolve("late");
     await nextTurn();
     expect(title.get().errors).toEqual([]);

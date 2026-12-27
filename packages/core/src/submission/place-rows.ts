@@ -6,7 +6,7 @@ import { hasOwn } from "../internal/equality.js";
 import { follow, keepFollowed } from "../validation/follow-rows.js";
 import { createRowFinder } from "../internal/find-row.js";
 import type { FormKey, FormState } from "../internal/form-state.js";
-import type { DeepReadonly } from "../value.js";
+import type { DeepReadonly, KeysOf, LeafValue } from "../value.js";
 import { placeErrors, type SubmittedErrors } from "./place.js";
 
 /** Property names and row indexes from the root of the form, as in a validation issue. */
@@ -17,9 +17,40 @@ export interface PathError extends FormError {
   readonly path?: readonly PropertyKey[];
 }
 
-/** `SubmittedErrors` that can also name a nested field, such as `"members.0.email"`. An index is the row's place in the submitted input. */
+/** True when `V` is one of the types in `Around`. */
+type IsAround<V, Around extends readonly unknown[]> = Around extends readonly [infer Head, ...infer Rest]
+  ? [V, Head] extends [Head, V]
+    ? true
+    : IsAround<V, Rest>
+  : false;
+
+/**
+ * The dotted names of what is inside a value. `unknown` can hold anything, so
+ * it takes any name. So does a type met again inside itself, as in a tree,
+ * whose names never end. `Around` holds the types around the value.
+ */
+type NameIn<V, Around extends readonly unknown[] = []> = unknown extends V
+  ? string
+  : V extends LeafValue
+    ? never
+    : IsAround<V, Around> extends true
+      ? string
+      : V extends readonly (infer Item)[]
+        ? NameAt<number, Item, [...Around, V]>
+        : { [K in KeysOf<V>]-?: NameAt<K, V[K], [...Around, V]> }[KeysOf<V>];
+
+type NameAt<K extends string | number, V, Around extends readonly unknown[]> = `${K}` | `${K}.${NameIn<V, Around>}`;
+
+/** The dotted names of everything inside the top-level fields of `V`. */
+type NestedName<V> = { [K in FormKey<V>]-?: `${K}.${NameIn<V[K]>}` }[FormKey<V>];
+
+/**
+ * `SubmittedErrors` that can also name a nested field, such as `"members.0.email"`.
+ * An index is the row's place in the submitted input. TypeScript refuses a name
+ * that `V` doesn't have, except inside `unknown` and recursive values.
+ */
 export type SubmittedRowErrors<V, E = PathError> = SubmittedErrors<V, E> & {
-  readonly [Name in `${FormKey<V>}.${string}`]?: Many<E> | undefined;
+  readonly [Name in NestedName<V>]?: Many<E> | undefined;
 };
 
 /** Errors that weren't put on the form. `name` is always the one that was given. */

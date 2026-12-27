@@ -3,7 +3,7 @@ import type { FormError } from "../../errors.js";
 import { field } from "../../fields/field.js";
 import { mountDefinition } from "../../fixtures/mount.js";
 import type { Settlement } from "../../submission/engine.js";
-import type { ErrorPlacement } from "../../submission/place.js";
+import type { ErrorPlacement, RejectReport, SuccessOf } from "../../submission/place.js";
 import { define as publicDefine } from "../define.js";
 import type { InputOf, OutputOf, PropsOf, ResultOf } from "../definition.js";
 import { configOption, type ConfigOption } from "../extension.js";
@@ -103,8 +103,8 @@ describe("withSubmission", () => {
       defaultValues: { title: "", tags: ["a"] },
       onSubmit: (_values, { reject }) => {
         const placed = reject({ title: { message: "Taken" }, tags: [{ message: "Too many" }] });
-        expectTypeOf(placed).toEqualTypeOf<ErrorPlacement<{ title: string; tags: string[] }> | undefined>();
-        for (const entry of placed?.unapplied ?? []) {
+        expectTypeOf(placed).toEqualTypeOf<RejectReport<ErrorPlacement<{ title: string; tags: string[] }>>>();
+        for (const entry of placed.unapplied) {
           expectTypeOf(entry.errors).toEqualTypeOf<readonly FormError[]>();
           if (entry.reason === "changed") expectTypeOf(entry.name).toEqualTypeOf<"title" | "tags">();
         }
@@ -146,7 +146,7 @@ describe("withReject", () => {
       defaultValues: { email: "" },
       onSubmit: (_values, { intent, reject }) => {
         expectTypeOf(intent).toEqualTypeOf<undefined>();
-        expectTypeOf(reject({ email: { message: "Unknown" } })).toEqualTypeOf<ErrorPlacement<{ email: string }> | undefined>();
+        expectTypeOf(reject({ email: { message: "Unknown" } })).toEqualTypeOf<RejectReport<ErrorPlacement<{ email: string }>>>();
         return 1;
       },
     });
@@ -157,6 +157,73 @@ describe("withReject", () => {
     void form.submit({ action: "draft" });
     // @ts-expect-error So it has no defaults for them.
     pipe(publicDefine, withReject)({ defaultValues: { email: "" }, submitDefaults: { action: "draft" } });
+  });
+});
+
+interface User {
+  name: string;
+}
+const signIn = async (email: string): Promise<User | undefined> => (email ? { name: email } : undefined);
+
+describe("the result of a handler that rejects", () => {
+  const defineLogin = pipe(publicDefine, withReject);
+  const defaultValues = { email: "" };
+  const taken = { email: { message: "Taken" } };
+
+  it("leaves out a returned rejection", () => {
+    const login = defineLogin({
+      defaultValues,
+      onSubmit: async ({ email }, { reject }) => {
+        const user = await signIn(email);
+        if (!user) return reject(taken);
+        return user.name;
+      },
+    });
+    expectTypeOf<ResultOf<typeof login>>().toEqualTypeOf<string>();
+    const { form } = mountDefinition(login);
+    expectTypeOf(form.submit()).toEqualTypeOf<Promise<Settlement<undefined, string>>>();
+    expectTypeOf(form.status.get()).toEqualTypeOf<SubmitStatus<string>>();
+    const sync = defineLogin({ defaultValues, onSubmit: ({ email }, { reject }) => (email ? email.length : reject(taken)) });
+    expectTypeOf<ResultOf<typeof sync>>().toEqualTypeOf<number>();
+  });
+
+  it("keeps an undefined that the handler returns itself", () => {
+    const optional = defineLogin({
+      defaultValues,
+      onSubmit: async ({ email }, { reject }) => {
+        if (!email) return reject(taken);
+        return (await signIn(email))?.name;
+      },
+    });
+    expectTypeOf<ResultOf<typeof optional>>().toEqualTypeOf<string | undefined>();
+    const early = defineLogin({
+      defaultValues,
+      onSubmit: ({ email }, { reject }) => {
+        if (!email) return reject(taken);
+        if (email === "skip") return undefined;
+        return email;
+      },
+    });
+    expectTypeOf<ResultOf<typeof early>>().toEqualTypeOf<string | undefined>();
+    const nothing = defineLogin({
+      defaultValues,
+      onSubmit: async (_values, { reject }) => { reject(taken); },
+    });
+    expectTypeOf<ResultOf<typeof nothing>>().toEqualTypeOf<void>();
+  });
+
+  it("can't succeed when it always rejects", () => {
+    const closed = defineLogin({ defaultValues, onSubmit: (_values, { reject }) => reject(taken) });
+    expectTypeOf<ResultOf<typeof closed>>().toEqualTypeOf<never>();
+  });
+
+  it("leaves every other type alone", () => {
+    expectTypeOf<SuccessOf<any>>().toBeAny();
+    expectTypeOf<SuccessOf<unknown>>().toBeUnknown();
+    expectTypeOf<SuccessOf<Record<string, number>>>().toEqualTypeOf<Record<string, number>>();
+    expectTypeOf<SuccessOf<{ "~rejected": true }>>().toEqualTypeOf<{ "~rejected": true }>();
+    expectTypeOf<SuccessOf<ErrorPlacement<Values>>>().toEqualTypeOf<ErrorPlacement<Values>>();
+    expectTypeOf<SuccessOf<Promise<User | null>>>().toEqualTypeOf<User | null>();
   });
 });
 

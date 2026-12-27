@@ -4,12 +4,13 @@ import { field } from "../../fields/field.js";
 import { mountDefinition } from "../../fixtures/mount.js";
 import type { Settlement } from "../../submission/engine.js";
 import { define } from "../define.js";
+import type { OptionError } from "../extension.js";
 import { withFeatures, withHistory } from "../feature-steps.js";
 import { pipe } from "../pipe.js";
 import { withFields } from "../with-fields.js";
 import { withRowErrors } from "../with-row-errors.js";
 import { withRows } from "../with-rows.js";
-import { withIntent, withSubmission, type IntentContext } from "../with-submission.js";
+import { withIntent, withReject, withSubmission, type IntentContext } from "../with-submission.js";
 import { withValidation } from "../with-validation.js";
 
 interface SaveArguments {
@@ -85,5 +86,13 @@ describe("withIntent", () => {
     withRowErrors(pipe(define, withFields, withRows, withSubmission<SaveArguments>()));
     // @ts-expect-error One submission step.
     withSubmission<SaveArguments>()(pipe(define, withIntent<SaveArguments>()));
+    // @ts-expect-error withSubmission is both.
+    void (() => pipe(define, withIntent<SaveArguments>(), withReject));
+    // @ts-expect-error In either order.
+    void (() => pipe(define, withReject, withIntent<SaveArguments>()));
+    const both = pipe(define, withIntent<SaveArguments>());
+    expectTypeOf<Parameters<typeof withReject<typeof both>>[0]>().toExtend<
+      OptionError<"Add one submission step, after every other step of the define function. For both intent and reject, use withSubmission.">
+    >();
   });
 });

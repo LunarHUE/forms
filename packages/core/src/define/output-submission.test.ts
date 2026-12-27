@@ -246,7 +246,7 @@ describe("withRowErrors", () => {
     else dispose();
     slow.release();
     expect(await attempt).toEqual({ status: "cancelled", intent: { action: "publish", notify: false } });
-    expect(await slow.report).toBeUndefined();
+    expect(await slow.report).toEqual({ applied: [], unapplied: [] });
     expect(form.get().errors).toEqual({});
     expect(form.status.get()).toEqual({ status: "idle" });
   });

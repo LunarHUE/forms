@@ -2,7 +2,7 @@ import { describe, expectTypeOf, it } from "vitest";
 import { field } from "../../fields/field.js";
 import { mountDefinition } from "../../fixtures/mount.js";
 import type { Settlement } from "../../submission/engine.js";
-import type { ErrorPlacement } from "../../submission/place.js";
+import type { ErrorPlacement, RejectReport } from "../../submission/place.js";
 import type { PlatformAbortSignal } from "../../value.js";
 import type { InputOf, OutputOf, PropsOf, ResultOf } from "../definition.js";
 import { configOption } from "../extension.js";
@@ -71,7 +71,7 @@ describe("a mutation form", () => {
         expectTypeOf(ctx.intent).toEqualTypeOf<SaveArguments>();
         expectTypeOf(ctx.props).toEqualTypeOf<ProjectProps>();
         expectTypeOf(ctx.signal).toEqualTypeOf<PlatformAbortSignal>();
-        expectTypeOf(ctx.reject({ slug: { message: "Taken" } })).toEqualTypeOf<ErrorPlacement<Values> | undefined>();
+        expectTypeOf(ctx.reject({ slug: { message: "Taken" } })).toEqualTypeOf<RejectReport<ErrorPlacement<Values>>>();
         // @ts-expect-error The form has no such field.
         ctx.reject({ slgu: { message: "Taken" } });
         return rename(values.name);

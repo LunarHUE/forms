@@ -266,7 +266,7 @@ describe("in a mounted form", () => {
 
     // The value the first save was about is back, so only the cancellation can refuse its errors.
     title.setValue("one");
-    expect(save(0).context.reject({ title: { message: "Taken" } })).toBeUndefined();
+    expect(save(0).context.reject({ title: { message: "Taken" } })).toEqual({ applied: [], unapplied: [] });
     save(0).resolve("late");
     expect(await first).toEqual({ status: "cancelled", intent: { action: "draft" } });
     await nextTurn();

@@ -20,6 +20,23 @@ export interface ErrorPlacement<V, E = FormError> {
   readonly unapplied: readonly UnappliedErrors<V, E>[];
 }
 
+declare const rejected: unique symbol;
+
+/**
+ * What `reject` returns to `onSubmit`. The mark tells it from a success, so
+ * `return reject(errors)` adds nothing to the form's result type.
+ */
+export type RejectReport<Placement> = Placement & {
+  /** Only a type. It is never set at runtime. */
+  readonly [rejected]?: true;
+};
+
+// `any` and records have every key, and aren't a report.
+type WithoutReport<R> = R extends unknown ? (symbol extends keyof R ? R : typeof rejected extends keyof R ? never : R) : never;
+
+/** What a submission can succeed with when `onSubmit` returns `Result`. An undefined that `onSubmit` returns itself stays. */
+export type SuccessOf<Result> = WithoutReport<Awaited<Result>>;
+
 /**
  * Puts a refused submission's errors on the fields that still hold what was
  * submitted, in one commit. They replace those fields' user errors, and the

@@ -159,9 +159,27 @@ describe("reject", () => {
   });
 
   it("rejects without errors", async () => {
-    const { form } = setup((_values, { reject }) => reject()).mount();
+    const reports: unknown[] = [];
+    const { form } = setup((_values, { reject }) => { reports.push(reject()); }).mount();
     expect((await form.submit()).status).toBe("rejected");
     expect(form.get().errors).toEqual({});
+    expect(reports).toEqual([{ applied: [], unapplied: [] }]);
+  });
+
+  it("settles as rejected when the handler returns the report, and keeps an undefined success", async () => {
+    const { form } = mountDefinition(pipe(define, withReject)({
+      defaultValues: { email: "" },
+      onSubmit: ({ email }, { reject }) => {
+        if (!email) return reject({ email: taken });
+        return email === "skip" ? undefined : email;
+      },
+    }));
+    expect(await form.submit()).toEqual({ status: "rejected", intent: undefined });
+    expect(form.get().errors).toEqual({ email: [taken] });
+    form.field("email").setValue("skip");
+    expect(await form.submit()).toEqual({ status: "succeeded", intent: undefined, result: undefined });
+    form.field("email").setValue("ada");
+    expect(await form.submit()).toEqual({ status: "succeeded", intent: undefined, result: "ada" });
   });
 
   it.each(["reset", "dispose"] as const)("writes nothing after a %s", async (how) => {
@@ -178,7 +196,7 @@ describe("reject", () => {
     release.resolve(undefined);
 
     expect(await attempt).toEqual({ status: "cancelled", intent: { action: "publish", notify: false } });
-    expect(await late.promise).toBeUndefined();
+    expect(await late.promise).toEqual({ applied: [], unapplied: [] });
     expect(form.get().errors).toEqual({});
     expect(form.status.get()).toEqual({ status: "idle" });
   });
@@ -196,10 +214,10 @@ describe("reject", () => {
     const second = form.submit();
     await Promise.resolve();
     expect(contexts).toHaveLength(2);
-    expect(contexts[0]?.reject({ title: taken })).toBeUndefined();
+    expect(contexts[0]?.reject({ title: taken })).toEqual({ applied: [], unapplied: [] });
     pending.resolve("saved");
     expect(await second).toEqual({ status: "succeeded", intent: { action: "draft", notify: false }, result: "saved" });
-    expect(contexts[1]?.reject({ title: taken })).toBeUndefined();
+    expect(contexts[1]?.reject({ title: taken })).toEqual({ applied: [], unapplied: [] });
     expect(form.get().errors).toEqual({});
   });
 
