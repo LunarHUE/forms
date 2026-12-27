@@ -1,3 +1,4 @@
+import type { Rollback } from "../internal/transaction.js";
 import { sameEntries } from "../internal/equality.js";
 
 /** What a list's own key function returns for an item. Keys compare as in a `Map`, so `1` and `"1"` differ. */
@@ -144,7 +145,7 @@ export interface RowTracker<T> extends Omit<Rows<T>, "create" | "insert" | "set"
   /** The list of an array that was tracked, in any state of the form. */
   listOf(this: void, items: unknown): RowList<T> | undefined;
   /** Takes an array that is about to be written, and first the current one. Throws when two items have the same key. */
-  track(this: void, items: readonly T[]): void;
+  track(this: void, items: readonly T[], undo?: Rollback): void;
   /** Gives `list.items` the rows of `list`, when they weren't matched by `track`. */
   keep(this: void, list: RowList<T>): void;
   /** As in `Rows`, on the current list. Each writes the list it makes. */
@@ -167,7 +168,7 @@ export function createRowTracker<T>(
   keyOf: ((item: T) => RowKey) | undefined,
   current: () => unknown,
   write: (items: readonly T[]) => void,
-  inside?: (list: RowList<T>, before: RowList<T>) => void,
+  inside?: (list: RowList<T>, before: RowList<T>, undo?: Rollback) => void,
 ): RowTracker<T> {
   const rows = createRows<T>(keyOf);
   const none: RowList<T> = { items: [], rows: [] };
@@ -193,16 +194,17 @@ export function createRowTracker<T>(
     get,
     first: () => first,
     listOf,
-    track(items) {
+    track(items, undo) {
       if (lists.has(items)) return;
       const before = get();
       // An edit comes with its own rows, so they aren't matched by key.
       const list = written.items === items ? written : rows.replace(before, items);
       // Before `inside`, whose rows start with it.
       if (first === none) last = first = list;
-      inside?.(list, before);
+      inside?.(list, before, undo);
       // Last, so that an array refused for the rows inside it is refused again.
       lists.set(items, list);
+      undo?.push(() => { lists.delete(items); });
     },
     keep: (list) => void lists.set(list.items, list),
     replace: rows.replace,

@@ -3,7 +3,7 @@ import type { WriteOptions } from "../handle.js";
 import { equalValues, own, sameAt, sameEntries } from "../internal/equality.js";
 import { type Cell, cellsOf, type ErrorWriter, type FormStateSnapshot, listAt, sameState } from "../internal/form-state.js";
 import { memo } from "../internal/memo.js";
-import type { TransactionState } from "../internal/transaction.js";
+import type { Rollback, TransactionState } from "../internal/transaction.js";
 import { errorList } from "../internal/write.js";
 import type { DeepReadonly } from "../value.js";
 import type { EachField } from "./each.js";
@@ -131,7 +131,7 @@ export interface FormAround extends Pick<TransactionState<Snapshot>, "get" | "ru
 export interface TrackedRows extends KeyedRows<Item> {
   readonly rows: (this: void, row: Row, key: string) => TrackedRows | undefined;
   /** As in `ItemRows`, for the array. */
-  readonly "~track": (this: void, items: readonly Item[]) => void;
+  readonly "~track": (this: void, items: readonly Item[], undo?: Rollback) => void;
 }
 
 /** The rows of each array in one item, which is a form's values or a row's. */
@@ -142,7 +142,7 @@ interface ItemRows {
    * Takes an item that is about to be written, and first the current one, and
    * matches the rows in it at any depth. Throws when two in one array have the same key.
    */
-  readonly track: (this: void, item: Item) => void;
+  readonly track: (this: void, item: Item, undo?: Rollback) => void;
 }
 
 /** The handle of a row's field, as the form's own code sees it. */
@@ -243,10 +243,10 @@ export function createItemRows(
   }
   return {
     rows: (key) => made.get(key),
-    track(item) {
+    track(item, undo) {
       // An `each` field's value is an array.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      for (const [key, rows] of made) rows["~track"](item[key] as readonly Item[]);
+      for (const [key, rows] of made) rows["~track"](item[key] as readonly Item[], undo);
     },
   };
 }
@@ -273,12 +273,12 @@ function createKeyedRows(
     each.keyOf as never,
     () => parent("values")?.[key],
     array.setValue,
-    (list, before) => {
+    (list, before, undo) => {
       if (!holdsRows) return;
       for (const [index, row] of list.rows.entries()) {
         const item = list.items[index];
         // The arrays in an item that was there before are tracked.
-        if (item && item !== itemOf(before, row)) partsOf(row).track(item);
+        if (item && item !== itemOf(before, row)) partsOf(row).track(item, undo);
       }
     },
   );
