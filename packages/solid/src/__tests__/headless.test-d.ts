@@ -244,3 +244,9 @@ function Intents() {
 test("components keep a definition's types and props", () => {
   for (const component of [Contact, Saved, Plain, Team, Signup, Featured, FeaturedFields, Intents]) expectTypeOf(component).toBeFunction();
 });
+
+test("reads either a required or an optional string field", () => {
+  const form = createForm(define({ defaultValues: { title: "", note: undefined as string | undefined } }));
+  const handle = Math.random() ? form.field("title") : form.field("note");
+  expectTypeOf(createFieldState(handle)().value).toEqualTypeOf<string | undefined>();
+});

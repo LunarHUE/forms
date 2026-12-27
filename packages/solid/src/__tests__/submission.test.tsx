@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import * as calls from "#solid";
 import {
   createFieldState,
   createForm,
@@ -121,4 +122,10 @@ it("rejects fields of a form whose submit takes nothing", async () => {
   await press(host, "save");
   expect([status(host), errors(host)]).toEqual(["rejected", "Taken"]);
   expect(save.mock.calls).toEqual([["Notes", undefined]]);
+});
+
+it("does not allocate a mount effect just for submission arguments", () => {
+  const mounted = vi.spyOn(calls, "onMounted");
+  mount(() => <Post />);
+  expect(mounted).not.toHaveBeenCalled();
 });

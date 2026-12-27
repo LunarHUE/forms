@@ -19,6 +19,7 @@ function adaptHeadless(form: HeadlessForm<unknown, unknown>): object {
 
 /** A definition with its types erased. */
 interface Mountable {
+  readonly "~features"?: { readonly setups: readonly unknown[] };
   readonly "~mount": (...props: readonly unknown[]) => DefinitionInstance;
 }
 
@@ -27,7 +28,7 @@ function mountDefinition(definition: Mountable, ...props: unknown[]): object {
   const instance = definition["~mount"](...props);
   onCleanup(instance.dispose);
   // Only then, since a form without features has nothing to start, and in Solid 2 the effect takes a hydration id.
-  if ("~features" in definition) {
+  if (definition["~features"]?.setups.length) {
     onMounted(() => {
       try {
         instance.connect();
