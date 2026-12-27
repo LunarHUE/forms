@@ -76,6 +76,78 @@
       "path": "dist/esm/index.js",
       "import": "{ define, field, validate, withFields, withSchema, withValidation }",
       "limit": "7.5 kB"
+    },
+    {
+      "name": "define + withHistory",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withHistory }",
+      "limit": "5.25 kB"
+    },
+    {
+      "name": "define + withRebase + keyed rows",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withRebase, withRows, withFields, each, field }",
+      "limit": "7.25 kB"
+    },
+    {
+      "name": "define + withStore",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withStore }",
+      "limit": "5.25 kB"
+    },
+    {
+      "name": "define + withStoreRebase",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withStoreRebase }",
+      "limit": "6.5 kB"
+    },
+    {
+      "name": "define + withPersist",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withPersist }",
+      "limit": "5.25 kB"
+    },
+    {
+      "name": "define + withSubmission",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withSubmission }",
+      "limit": "4 kB"
+    },
+    {
+      "name": "define + withReject",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withReject }",
+      "limit": "4 kB"
+    },
+    {
+      "name": "define + withSubmission + withRowErrors + keyed rows",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withSubmission, withRowErrors, withRows, withFields, each, field }",
+      "limit": "7.25 kB"
+    },
+    {
+      "name": "define + withAutosave + submission",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withAutosave, withSubmission }",
+      "limit": "6.75 kB"
+    },
+    {
+      "name": "define + withBaselineOnSubmit",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withBaselineOnSubmit }",
+      "limit": "4.5 kB"
+    },
+    {
+      "name": "define + withValidation + async fields",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withValidation, withFields, field, validateAsync }",
+      "limit": "6.5 kB"
+    },
+    {
+      "name": "define + withFeature",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withFeature }",
+      "limit": "4.25 kB"
     }
   ]
 }
