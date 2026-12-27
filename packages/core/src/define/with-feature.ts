@@ -68,7 +68,6 @@ export type CheckFeature<Name extends string, D extends MountableDefinition> = C
 function mountWith({ mount, setups }: FeatureSteps, props: unknown): DefinitionInstance {
   const features = setups.map((setUp) => setUp(props));
   const start = features.find(({ values }) => values)?.values;
-  let fields: object | undefined;
   let update: Parameters<InstallFeature>[2] | undefined;
   const prepare: PrepareMount = (options) => ({
     ...options,
@@ -77,8 +76,6 @@ function mountWith({ mount, setups }: FeatureSteps, props: unknown): DefinitionI
     ...(start && { definition: { resolve: () => ({ ...options.definition.resolve(), defaultValues: start as never }) } }),
     connect: connectSteps,
     finish(form, write) {
-      const resolved = options.definition.resolve();
-      if ("fields" in resolved && resolved.fields && typeof resolved.fields === "object") fields = resolved.fields;
       // The state holds these members whatever its keys are.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
       update = write as NonNullable<typeof update>;
@@ -101,7 +98,7 @@ function mountWith({ mount, setups }: FeatureSteps, props: unknown): DefinitionI
   try {
     let plan: LoosePlan = featurePlanOf<FeatureForm>(form);
     // `finish` ran while the form was made.
-    for (const { install } of features) if (update) plan = install(plan, form, update, fields);
+    for (const { install } of features) if (update) plan = install(plan, form, update, instance["~fields"]);
     installPlan(plan, form, cleanups.add);
   } catch (error) {
     try {
