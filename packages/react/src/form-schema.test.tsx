@@ -1,8 +1,21 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useEffect } from "react";
 import { expect, it, vi } from "vitest";
-import { define, field, pipe, type StandardSchemaV1, type StateHandle, useFieldState, useForm, withFields } from "./index.js";
-import { fieldTiming, validate, withSchema, withTimedValidation, withValidation } from "./plugins.js";
+import {
+  define,
+  field,
+  fieldTiming,
+  pipe,
+  type StandardSchemaV1,
+  type StateHandle,
+  useFieldState,
+  useForm,
+  validate,
+  withFields,
+  withSchema,
+  withTimedValidation,
+  withValidation,
+} from "./index.js";
 
 // `useForm` with one schema for the whole form, without `withRows`.
 

@@ -26,7 +26,7 @@ import type { ArrayRows } from "../../../core/src/fields/array-rows.js";
 import type { Fieldset, FieldsetInput } from "../../../core/src/fields/fieldset.js";
 import type { RowList } from "../../../core/src/fields/rows.js";
 import type { FieldState, StateHandle } from "../../../core/src/internal/field-handle.js";
-import { keepFocus } from "../items.js";
+import { keepFocus } from "../keep-focus.js";
 
 // The least a Solid adapter needs on the 0.3 headless form. It lives with the
 // tests and imports core's source by path, since core doesn't export its part yet.
@@ -64,7 +64,7 @@ export function createRowsSource<T, E>(handle: StateHandle<T[], E>, rows: Pick<A
 /**
  * The rows of `state`, for `<For each={rows()}>`. Without moveBefore, as on
  * Solid 1 or in an older browser, `For` blurs a focused element whose row it
- * moves. This focuses it again, as `Items` does.
+ * moves. This focuses it again, as `createRows` does.
  */
 export function createRowList(state: Accessor<Pick<RowsState<unknown, unknown>, "rows">>): Accessor<RowList<unknown>["rows"]> {
   return () => {

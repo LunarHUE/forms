@@ -7,7 +7,7 @@ import { get, getAs, mount, settle, typeText } from "./dom.js";
 import { createSignal } from "#solid";
 import { createEffect } from "./solid.js";
 
-// `createForm` with the standalone `define`, all through the package's entry.
+// `createForm` with `define`, all through the package's entry.
 
 beforeEach(() => {
   saves.length = 0;

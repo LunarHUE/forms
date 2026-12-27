@@ -1,7 +1,6 @@
 import { expectTypeOf, it } from "vitest";
 import {
   configOption,
-  createForms,
   define,
   each,
   field,
@@ -240,8 +239,6 @@ it("types a field's state by its handle, with custom options and fields too", ()
     expectTypeOf(useFieldState(form.field("address"))).toEqualTypeOf<FieldState<{ city: string }>>();
     // @ts-expect-error it takes a handle, not the form
     useFieldState(form);
-    // @ts-expect-error a field of createForms is read with useField
-    useFieldState(useForm(createForms().define({ defaultValues: { name: "" } })).root.at("name"));
   };
   expectTypeOf(useMounted).toBeFunction();
 });
@@ -258,8 +255,6 @@ it("takes a text input's ref from the handle of a string field", () => {
     useTextRef(form.field("age"));
     // @ts-expect-error typed text can be neither "s" nor "m"
     useTextRef(form.field("size"));
-    // @ts-expect-error a field of createForms has inputProps
-    useTextRef(useForm(createForms().define({ defaultValues: { name: "" } })).root.at("name"));
   };
   expectTypeOf(useMounted).toBeFunction();
 });

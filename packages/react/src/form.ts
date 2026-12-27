@@ -1,0 +1,98 @@
+import type { DefinedForm, DefinitionInstance, HeadlessForm, ResolveArgs } from "@lunarhue/forms-core";
+import { useEffect, useLayoutEffect, useState } from "react";
+import { problem } from "./problem.js";
+
+/** What `useForm` keeps for the form it made. */
+interface MadeForm {
+  readonly definition: object;
+  readonly instance: DefinitionInstance;
+}
+
+/** The part of a definition with features that `useForm` reads its types from. Its `~mount` has the type of the whole form. */
+interface FeaturedMount<Props, Form extends object> {
+  readonly "~types"?: { readonly props: Props };
+  readonly "~features": object;
+  readonly "~mount": (...props: readonly unknown[]) => { readonly form: Form };
+}
+
+/** React before 19 warns about a layout effect on the server, where neither kind runs. */
+const useBrowserLayoutEffect = typeof document === "undefined" ? useEffect : useLayoutEffect;
+
+/**
+ * Makes the form on the first render and returns the same object on every
+ * render after. A `useState` initialiser makes it, so it survives re-renders
+ * and is dropped with the component. StrictMode may run the initialiser twice
+ * and keep one result. The props are read on the first render only. When a
+ * later render passes a different definition, as a hot reload does, `useForm`
+ * makes a new form from it with the current props and returns that one from
+ * then on. The old form's values are dropped.
+ */
+export const useForm: {
+  /**
+   * Takes a definition with features, such as `withStore` or `withHistory` add. The form has
+   * what the next signatures give it and each feature under its name. Its features stop when the
+   * component unmounts, and while an `Activity` hides it.
+   */
+  <Props, Form extends object>(
+    definition: FeaturedMount<Props, Form>,
+    ...props: ResolveArgs<NoInfer<Props>>
+  ): Form;
+  /**
+   * Takes a definition whose fields are also checked on edits and blurs, as the next signature does. The form
+   * also has `validate`, and its handles have `handleBlur` and `pending`. Pass the
+   * `subscribe` and `get` of `pending` to `useSyncExternalStore`.
+   */
+  <V extends object, Props, Result, Members extends { readonly field: unknown }, O = V>(
+    // As below. `Members` has the form's own `field`, whose handles know more than those of `HeadlessForm`.
+    definition: DefinedForm<V, O, Props, unknown> & Pick<DefinedForm<V, O, Props, Result>, "resolve"> & {
+      readonly "~mount": (...props: readonly unknown[]) => { readonly form: Members };
+    },
+    ...props: ResolveArgs<NoInfer<Props>>
+  ): Omit<HeadlessForm<V, Awaited<Result>>, "field"> & Members;
+  /**
+   * Takes a definition made with `withRows`, as the next signature does. The form also has `rows`,
+   * which `useRows` takes the result of.
+   */
+  <V extends object, Props, Result, Rows, O = V>(
+    // `Result` comes only from `resolve`, since `~types` has the awaited result, which an async `onSubmit`
+    // doesn't return. `unknown` keeps the check of the other types in `~types`.
+    definition: DefinedForm<V, O, Props, unknown> & Pick<DefinedForm<V, O, Props, Result>, "resolve"> & {
+      readonly "~mount": (...props: readonly unknown[]) => { readonly form: { readonly rows: Rows } };
+    },
+    ...props: ResolveArgs<NoInfer<Props>>
+  ): HeadlessForm<V, Awaited<Result>> & { readonly rows: Rows };
+  /**
+   * Takes a definition from `define` and the props its config
+   * callback asks for, read on the first render only. The form's members don't
+   * subscribe the component. Read a field with `useFieldState`. Pass the
+   * `subscribe` and `get` of `form` or `form.status` to `useSyncExternalStore`.
+   *
+   * An unmount cancels the pending submission and refuses later ones. So does
+   * an `Activity` that hides the component, until it is shown again. The
+   * form's values stay.
+   */
+  <V extends object, Props, Result, O = V>(
+    // As above.
+    definition: DefinedForm<V, O, Props, unknown> & Pick<DefinedForm<V, O, Props, Result>, "resolve">,
+    ...props: ResolveArgs<NoInfer<Props>>
+  ): HeadlessForm<V, Awaited<Result>>;
+} = (definition: object, ...args: readonly unknown[]) => {
+  const make = (): MadeForm => {
+    const { "~mount": mount }: Pick<DefinedForm<never, never, never, never>, "~mount"> = definition;
+    if (mount === undefined) throw new Error(problem("form:definition"));
+    return { definition, instance: mount(...args) };
+  };
+  const [made, setMade] = useState(make);
+  // A hot reload runs the module again and passes a new definition while React keeps the old form.
+  // Swap in a form from the new definition. React renders again at once, before any child sees the old one.
+  if (made.definition !== definition) setMade(make());
+  const { instance } = made;
+  // React also runs the cleanup below when an `Activity` hides the component and when StrictMode mounts it
+  // twice, so it must not dispose the form. A layout effect connects before the children's effects may submit.
+  useBrowserLayoutEffect(() => instance.connect(), [instance]);
+  // Not the layout effect's cleanup, which also runs when a Suspense fallback replaces the component.
+  useEffect(() => instance.disconnect, [instance]);
+  // The runtime form is the one the definition's types describe.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  return instance.form as never;
+};

@@ -1,7 +1,23 @@
 import { expectTypeOf, it } from "vitest";
 import type { DefinedForm, FormRows, HeadlessForm, KeyedRows, Row, RowFieldHandle, StandardSchemaV1 } from "./index.js";
-import { define, each, field, pipe, useFieldPending, useFieldState, useForm, useRows, useTextRef, withFields, withRows } from "./index.js";
-import { fieldTiming, schemaField, type TimedHandle, withTimedValidation, withValidation } from "./plugins.js";
+import {
+  define,
+  each,
+  field,
+  fieldTiming,
+  pipe,
+  schemaField,
+  type TimedHandle,
+  useFieldPending,
+  useFieldState,
+  useForm,
+  useRows,
+  useTextRef,
+  withFields,
+  withRows,
+  withTimedValidation,
+  withValidation,
+} from "./index.js";
 
 // Definitions with timed checks.
 

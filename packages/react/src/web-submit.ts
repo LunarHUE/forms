@@ -1,4 +1,4 @@
-import { type SubmitTarget, type WebSubmit, type WebSubmitOptions, webSubmit } from "@lunarhue/forms-core/plugins";
+import { type SubmitTarget, type WebSubmit, type WebSubmitOptions, webSubmit } from "@lunarhue/forms-core";
 import { useEffect, useLayoutEffect, useState } from "react";
 
 /** `webSubmit` for whichever form and fallback `update` got last. */
@@ -26,16 +26,15 @@ const useBrowserLayoutEffect = typeof document === "undefined" ? useEffect : use
  * ```tsx
  * const { formProps, submitProps } = useWebSubmit(form);
  * return (
- *   <form {...form.formProps} {...formProps}>
- *     <button {...submitProps("draft")}>Save</button>
- *     <button {...submitProps("publish")}>Publish</button>
+ *   <form {...formProps}>
+ *     <button {...submitProps()}>Save</button>
  *   </form>
  * );
  * ```
  *
- * A form from the standalone `define` has no `formProps` of its own, so there
- * spread only these. Its `submit` takes no arguments, and neither does
- * `submitProps`.
+ * The `submit` of a form from `define` takes no arguments, so neither does
+ * `submitProps`. Any object whose `submit` takes one argument works too, and
+ * then each button gives its own, as `submitProps("draft")`.
  *
  * Enter uses the form's default button. After `requestSubmit()` without a
  * button, and for a button without `submitProps`, the form submits with

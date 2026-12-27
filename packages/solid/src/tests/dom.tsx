@@ -1,7 +1,9 @@
 import { flush, render } from "./solid.js";
-import type { FormStore } from "@lunarhue/forms-core";
-import type { SolidElement } from "../element.js";
+import type { createComponent } from "solid-js";
 import { afterEach, beforeEach, vi } from "vitest";
+
+/** What a component returns, in both majors. */
+type SolidElement = ReturnType<typeof createComponent>;
 
 /** Each mounted tree, disposed after the test. */
 const mounted: (() => void)[] = [];
@@ -62,36 +64,4 @@ export function typeText(element: HTMLInputElement | HTMLTextAreaElement, value:
   // Number and email inputs have no selection.
   if (element.selectionStart !== null) element.setSelectionRange(caret, caret);
   element.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
-/** Clicks a checkbox or radio button: the browser flips `checked`, then `change` fires. */
-export function click(element: HTMLInputElement): void {
-  element.click();
-}
-
-/** Picks an option of a select and fires `change`. */
-export function choose(element: HTMLSelectElement, value: string): void {
-  element.value = value;
-  element.dispatchEvent(new Event("change", { bubbles: true }));
-}
-
-/** Counts the store's live subscriptions by wrapping `subscribe` and `subscribeForm`. */
-export function countSubscriptions(store: Pick<FormStore<unknown, unknown>, "subscribe" | "subscribeForm">): { readonly fields: number; readonly form: number } {
-  const live = { fields: 0, form: 0 };
-  const wrap = (kind: "fields" | "form", subscribe: () => () => void) => {
-    live[kind]++;
-    const unsubscribe = subscribe();
-    let done = false;
-    return () => {
-      if (!done) live[kind]--;
-      done = true;
-      unsubscribe();
-    };
-  };
-  const { subscribe, subscribeForm } = store;
-  Object.assign(store, {
-    subscribe: (path: Parameters<typeof subscribe>[0], listener: () => void) => wrap("fields", () => subscribe(path, listener)),
-    subscribeForm: (listener: () => void) => wrap("form", () => subscribeForm(listener)),
-  });
-  return live;
 }

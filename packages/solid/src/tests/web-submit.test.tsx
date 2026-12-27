@@ -1,6 +1,6 @@
 import { createSignal, Show } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createForm, createForms, createWebSubmit, define } from "../index.js";
+import { createForm, createWebSubmit, define, type SubmitTarget } from "../index.js";
 import { getAs, mount, settle } from "./dom.js";
 
 // `createWebSubmit` with Solid's own spreads, refs and events, all through the
@@ -24,19 +24,17 @@ beforeEach(() => {
 });
 afterEach(() => { document.removeEventListener("submit", record); });
 
-const forms = createForms();
+// A form from `define` has a `submit` without arguments, so these are only what `createWebSubmit` needs.
 /** Its `submit` can go without arguments. */
-const post = forms.define(({ title }: { readonly title: string }) => ({
-  defaultValues: { title },
-  onSubmit: (value, { intent }: { readonly intent: SaveArguments | undefined }) => { saves.push([value.title, intent]); },
-}));
-/** Its `submit` needs them. */
-const strict = forms.define({
-  defaultValues: { title: "Strict" },
-  onSubmit: (value, { intent }: { readonly intent: SaveArguments }) => { saves.push([value.title, intent]); },
+const post = (title: string): SubmitTarget<[intent?: SaveArguments]> => ({
+  submit: async (intent) => { saves.push([title, intent]); },
 });
+/** Its `submit` needs them. */
+const strict: SubmitTarget<[intent: SaveArguments]> = {
+  submit: async (intent) => { saves.push(["Strict", intent]); },
+};
 
-const createPost = (title: string) => createWebSubmit(createForm(post, { title }));
+const createPost = (title: string) => createWebSubmit(post(title));
 
 const button = (host: ParentNode, id: string) => getAs(host, `#${id}`, HTMLButtonElement);
 
@@ -227,14 +225,13 @@ describe("the fallback in Solid", () => {
     const [ready, setReady] = createSignal(false);
     const [notify, setNotify] = createSignal(false);
     const { host } = mount(() => {
-      const form = createForm(strict);
-      const web = createWebSubmit(form, {
+      const web = createWebSubmit(strict, {
         get fallback() {
           return { action: "draft", notify: notify() } as const;
         },
       });
       return (
-        <form {...form.formProps} {...web.formProps}>
+        <form {...web.formProps}>
           <Show when={ready()} fallback={<button id="plain" type="submit" />}>
             <button id="publish" {...web.submitProps({ action: "publish" })} />
           </Show>

@@ -1,91 +1,113 @@
 import { fireEvent } from "@testing-library/dom";
 import { useEffect, useState } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
-import { Items, createForms, type FieldApi, type FormOf, inputProps, type LeafHandle, useField, useForm, checkboxProps, numberProps } from "../src/index.js";
-import { arrays } from "../src/plugins.js";
-import { type Commits, countListeners, type Listeners, useCommits } from "../src/test/helpers.js";
+import {
+  define,
+  each,
+  field,
+  fieldTiming,
+  type HeadlessForm,
+  type KeyedRows,
+  pipe,
+  type Row,
+  type StateHandle,
+  useFieldPending,
+  useFieldState,
+  useForm,
+  useRows,
+  useTextRef,
+  validateAsync,
+  withFields,
+  withRows,
+  withTimedValidation,
+} from "../src/index.js";
+import { type Commits, settle, useCommits } from "../src/test/helpers.js";
 import { act, render } from "./render.js";
 
 const commits: Commits = new Map();
 beforeEach(() => commits.clear());
 
-function TextField(props: { readonly field: FieldApi<string>; readonly label: string }) {
-  useCommits(commits, props.label);
-  return (
-    <label>
-      {props.label}
-      <input {...inputProps(props.field)} />
-    </label>
-  );
+interface Tag {
+  id: string;
+  title: string;
 }
-
 interface Values {
   name: string;
   email: string;
-  age: number | undefined;
   agree: boolean;
-  tags: { title: string }[];
+  tags: Tag[];
 }
-const defaultValues: Values = { name: "", email: "", age: 30, agree: false, tags: [{ title: "a" }, { title: "b" }] };
-const forms = createForms({ plugins: [arrays()], fields: { TextField } });
-const profile = forms.define({ defaultValues });
-type ProfileForm = FormOf<typeof profile>;
+const profile = pipe(define, withFields, withRows)({
+  fields: {
+    name: field(""),
+    email: field(""),
+    agree: field(false),
+    tags: each({ id: field(""), title: field("") }, { keyOf: ({ id }) => id }),
+  },
+  defaultValues: { tags: [{ id: "a", title: "a" }, { id: "b", title: "b" }] },
+});
 
-const holder: { form?: ProfileForm; live?: Listeners } = {};
-const current = (): ProfileForm => {
+interface TextProps {
+  readonly handle: StateHandle<string>;
+  readonly label: string;
+}
+
+function Text({ handle, label }: TextProps) {
+  useCommits(commits, label);
+  const { value } = useFieldState(handle);
+  return <input ref={useTextRef(handle)} aria-label={label} value={value} onChange={(event) => handle.setValue(event.target.value)} />;
+}
+
+function Agree({ handle }: { readonly handle: StateHandle<boolean> }) {
+  const { value } = useFieldState(handle);
+  return <input type="checkbox" aria-label="Agree" checked={value} onChange={(event) => handle.setValue(event.target.checked)} />;
+}
+
+function TagInput({ tags, row, index }: { readonly tags: KeyedRows<Tag>; readonly row: Row; readonly index: number }) {
+  const title = tags.field(row, "title");
+  const { value } = useFieldState(title);
+  return <input aria-label={`Tag ${index}`} value={value} onChange={(event) => title.setValue(event.target.value)} />;
+}
+
+function Tags({ tags }: { readonly tags: KeyedRows<Tag> }) {
+  useCommits(commits, "tags");
+  return (
+    <>
+      {useRows(tags).map((row, index) => (
+        <TagInput key={row.id} tags={tags} row={row} index={index} />
+      ))}
+    </>
+  );
+}
+
+const holder: { form?: HeadlessForm<Values, undefined> & { rows(key: "tags"): KeyedRows<Tag> } } = {};
+const current = () => {
   if (holder.form === undefined) throw new Error("no form rendered");
   return holder.form;
 };
 
-function Age(props: { readonly field: LeafHandle<number | undefined> }) {
-  useCommits(commits, "Age");
-  return <input aria-label="Age" {...numberProps(useField(props.field))} />;
-}
-
-function Agree(props: { readonly field: LeafHandle<boolean> }) {
-  useCommits(commits, "Agree");
-  return <input aria-label="Agree" {...checkboxProps(useField(props.field))} />;
-}
-
-function NameFilled(props: { readonly field: LeafHandle<string> }) {
-  useCommits(commits, "filled");
-  const filled = useField(props.field, (snapshot) => snapshot.value !== "");
-  return <p data-testid="filled">{filled ? "filled" : "empty"}</p>;
-}
-
 function Profile() {
   const form = useForm(profile);
-  const [live] = useState(() => countListeners(form.store));
   useEffect(() => {
     holder.form = form;
-    holder.live = live;
   });
   return (
     <>
-      <form.TextField name="name" label="Name" />
-      <form.TextField name="email" label="Email" />
-      <NameFilled field={form.root.at("name")} />
-      <Age field={form.root.at("age")} />
-      <Agree field={form.root.at("agree")} />
-      <Items handle={form.root.at("tags")}>{(tag, index) => <form.TextField handle={tag.at("title")} label={`Tag ${index}`} />}</Items>
+      <Text handle={form.field("name")} label="Name" />
+      <Text handle={form.field("email")} label="Email" />
+      <Agree handle={form.field("agree")} />
+      <Tags tags={form.rows("tags")} />
     </>
   );
 }
 
 const input = (container: HTMLElement, label: string): HTMLInputElement => {
-  const found = container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`) ?? labelled(container, label);
+  const found = container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
   if (found === null) throw new Error(`no input labelled ${label}`);
   return found;
 };
 
-const labelled = (container: HTMLElement, label: string): HTMLInputElement | null => {
-  for (const element of container.querySelectorAll("label")) {
-    if (element.textContent === label) return element.querySelector("input");
-  }
-  return null;
-};
-
-describe("re-renders", () => {
+describe("fields", () => {
   it("re-renders a field on its own change and not on another field's", async () => {
     const { container } = await render(<Profile />);
     commits.clear();
@@ -94,118 +116,115 @@ describe("re-renders", () => {
     expect(Object.fromEntries(commits)).toEqual({ Email: 1 });
   });
 
-  it("re-renders a selector only when the selected value changes", async () => {
+  it("binds text and checkbox inputs", async () => {
     const { container } = await render(<Profile />);
-    commits.clear();
-    await act(() => fireEvent.change(input(container, "Name"), { target: { value: "A" } }));
-    expect(container.querySelector("[data-testid=filled]")?.textContent).toBe("filled");
-    expect(commits.get("filled")).toBe(1);
-    commits.clear();
-    await act(() => fireEvent.change(input(container, "Name"), { target: { value: "Ad" } }));
-    await act(() => current().root.at("email").setValue("x"));
-    expect(commits.has("filled")).toBe(false);
-  });
-});
-
-describe("inputs", () => {
-  it("binds text, number and checkbox inputs", async () => {
-    const { container } = await render(<Profile />);
-    const root = current().root;
-
+    const form = current();
     await act(() => fireEvent.change(input(container, "Name"), { target: { value: "Ada" } }));
-    expect(root.at("name").peek().value).toBe("Ada");
-    await act(() => root.at("name").setValue("Grace"));
+    expect(form.field("name").get().value).toBe("Ada");
+    await act(() => form.field("name").setValue("Grace"));
     expect(input(container, "Name").value).toBe("Grace");
-
-    expect(input(container, "Age").value).toBe("30");
-    await act(() => fireEvent.change(input(container, "Age"), { target: { value: "41" } }));
-    expect(root.at("age").peek().value).toBe(41);
-    await act(() => fireEvent.change(input(container, "Age"), { target: { value: "" } }));
-    expect(root.at("age").peek().value).toBeUndefined();
-    expect(input(container, "Age").value).toBe("");
-
-    expect(input(container, "Agree").checked).toBe(false);
     await act(() => fireEvent.click(input(container, "Agree")));
-    expect(root.at("agree").peek().value).toBe(true);
-    expect(input(container, "Agree").checked).toBe(true);
-    await act(() => root.at("agree").setValue(false));
+    expect(form.field("agree").get().value).toBe(true);
+    await act(() => form.field("agree").setValue(false));
     expect(input(container, "Agree").checked).toBe(false);
   });
 });
 
-describe("array items", () => {
-  it("pushes and removes items, and keeps each item's element by key", async () => {
+describe("rows", () => {
+  it("adds and removes rows, and keeps each row's element by key", async () => {
     const { container } = await render(<Profile />);
-    const tags = current().root.at("tags");
+    const tags = current().rows("tags");
     const second = input(container, "Tag 1");
+    commits.clear();
     await act(() => fireEvent.change(second, { target: { value: "b2" } }));
+    expect(commits.has("tags")).toBe(false);
 
-    await act(() => tags.remove(0));
+    const [first] = tags.get().rows;
+    if (first === undefined) throw new Error("no rows");
+    await act(() => tags.remove(first));
     expect(input(container, "Tag 0")).toBe(second);
     expect(second.value).toBe("b2");
-    expect(container.querySelectorAll("input").length).toBe(5);
 
-    await act(() => tags.push({ title: "c" }));
+    await act(() => tags.insert(1, { id: "c", title: "c" }));
     expect(input(container, "Tag 0")).toBe(second);
     expect(input(container, "Tag 1").value).toBe("c");
-    expect(tags.peek().value).toEqual([{ title: "b2" }, { title: "c" }]);
+    expect(current().get().values.tags).toEqual([{ id: "b", title: "b2" }, { id: "c", title: "c" }]);
   });
 });
 
-// A bound component and a `Field`, each with an inline validate prop, under a switch that unmounts both.
-const contact = forms.define({ defaultValues: { email: "", phone: "" } });
-const contactHolder: { form?: FormOf<typeof contact> } = {};
-const emailIs = (value: string) => (value.endsWith("@x.io") ? undefined : { message: "work email" });
-
-function Contact() {
-  const form = useForm(contact);
-  const [shown, setShown] = useState(true);
-  useEffect(() => {
-    contactHolder.form = form;
-  });
-  return (
-    <>
-      <button type="button" onClick={() => setShown(!shown)}>
-        toggle
-      </button>
-      {shown && (
+describe("timed checks", () => {
+  it("shows a pending check, then its error", async () => {
+    const answers: ((message: string) => void)[] = [];
+    const contact = pipe(define, withFields, withTimedValidation(fieldTiming()))({
+      fields: {
+        name: field(
+          "",
+          validateAsync(() => new Promise<{ message: string }>((resolve) => { answers.push((message) => resolve({ message })); })),
+        ),
+      },
+    });
+    function Contact() {
+      const name = useForm(contact).field("name");
+      const { value, errors } = useFieldState(name);
+      const pending = useFieldPending(name);
+      return (
         <>
-          <form.TextField name="email" label="Email" validate={(value) => emailIs(value)} />
-          <form.Field name="phone" validate={(value) => (value === "" ? { message: "phone" } : undefined)}>
-            {(field) => <p data-testid="phone">{field.errors.map((error) => error.message).join(",")}</p>}
-          </form.Field>
+          <input aria-label="Name" value={value} onChange={(event) => name.setValue(event.target.value)} onBlur={name.handleBlur} />
+          <p>{pending ? "checking" : errors.map(({ message }) => message).join()}</p>
         </>
-      )}
-    </>
-  );
+      );
+    }
+    const answer = (message: string) =>
+      act(async () => {
+        answers[answers.length - 1]?.(message);
+        await settle();
+      });
+    const { container } = await render(<Contact />);
+    const shown = () => container.querySelector("p")?.textContent;
+    const name = input(container, "Name");
+    await act(() => name.focus());
+    await act(() => name.blur());
+    expect(shown()).toBe("checking");
+    await answer("Missing");
+    expect(shown()).toBe("Missing");
+    await act(() => fireEvent.change(name, { target: { value: "Ada" } }));
+    expect(shown()).toBe("checking");
+    await answer("Taken");
+    expect(shown()).toBe("Taken");
+  });
+});
+
+/** `handle` with a count of its live listeners. */
+function counted(handle: StateHandle<string>) {
+  const live = { count: 0 };
+  const subscribe: typeof handle.subscribe = (listener) => {
+    live.count++;
+    const stop = handle.subscribe(listener);
+    return () => {
+      live.count--;
+      stop();
+    };
+  };
+  return { live, handle: { ...handle, subscribe } };
 }
 
-describe("the validate prop", () => {
-  it("adds its errors while mounted and removes them on unmount", async () => {
-    const { container } = await render(<Contact />);
-    const root = contactHolder.form?.root;
-    if (root === undefined) throw new Error("no form rendered");
-    await act(() => root.validate());
-    expect(root.at("email").peek().errors.map((error) => error.message)).toEqual(["work email"]);
-    expect(container.querySelector("[data-testid=phone]")?.textContent).toBe("phone");
-    await act(() => fireEvent.change(input(container, "Email"), { target: { value: "ada@x.io" } }));
-    expect(root.at("email").peek().errors).toEqual([]);
-    await act(() => root.at("email").setValue("ada@y.io"));
-    expect(root.at("email").peek().errors.map((error) => error.message)).toEqual(["work email"]);
-    const toggle = container.querySelector("button");
-    await act(() => toggle?.click());
-    expect(root.at("email").peek().errors).toEqual([]);
-    expect(root.at("phone").peek().errors).toEqual([]);
+const note = define({ defaultValues: { text: "" } });
+const liveNote: { count?: { readonly count: number } } = {};
+
+function Note() {
+  const form = useForm(note);
+  const [{ live, handle }] = useState(() => counted(form.field("text")));
+  useEffect(() => {
+    liveNote.count = live;
   });
-});
+  return <Text handle={handle} label="Text" />;
+}
 
 describe("unmount", () => {
   it("removes every subscription", async () => {
-    const { unmount } = await render(<Profile />);
-    const live = holder.live;
-    expect(live?.fields).toBeGreaterThan(0);
-    expect(live?.form).toBe(0);
+    const { unmount } = await render(<Note />);
+    expect(liveNote.count?.count).toBe(1);
     await unmount();
-    expect(live).toEqual({ fields: 0, form: 0 });
+    expect(liveNote.count?.count).toBe(0);
   });
 });

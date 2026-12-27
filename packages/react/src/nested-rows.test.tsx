@@ -21,7 +21,7 @@ import {
 } from "./index.js";
 import { type Commits, useCommits } from "./test/helpers.js";
 
-// Keyed rows inside keyed rows of a standalone form, all through the package's entry.
+// Keyed rows inside keyed rows of a form, all through the package's entry.
 
 interface Tag {
   id: string;

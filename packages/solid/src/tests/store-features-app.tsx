@@ -1,5 +1,4 @@
-import { createFieldState, createForm, define } from "../index.js";
-import { type StoreBinding, withFeatures, withHistory, withPersist, withStore } from "../plugins.js";
+import { createFieldState, createForm, define, type StoreBinding, withFeatures, withHistory, withPersist, withStore } from "../index.js";
 import { version } from "./solid.js";
 
 // A form with the feature steps, for its jsdom, server rendering and hydration tests.

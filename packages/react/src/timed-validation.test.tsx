@@ -7,25 +7,23 @@ import {
   define,
   each,
   field,
+  type FieldsetOutput,
+  fieldTiming,
   pipe,
   type RowFieldHandle,
+  schemaField,
   type StandardSchemaV1,
+  type TimedHandle,
   useFieldPending,
   useFieldState,
   useForm,
   useRows,
-  withFields,
-  withRows,
-} from "./index.js";
-import {
-  type FieldsetOutput,
-  fieldTiming,
-  schemaField,
-  type TimedHandle,
   validateAsync,
   validateWith,
+  withFields,
+  withRows,
   withTimedValidation,
-} from "./plugins.js";
+} from "./index.js";
 import { type Commits, settle, useCommits } from "./test/helpers.js";
 
 // `useForm` with timed checks.

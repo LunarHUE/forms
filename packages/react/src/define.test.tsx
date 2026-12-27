@@ -16,7 +16,7 @@ import {
 } from "./index.js";
 import { type Commits, settle, useCommits } from "./test/helpers.js";
 
-// `useForm` with the standalone `define`, all through the package's entry.
+// `useForm` with `define`, all through the package's entry.
 
 interface Values {
   readonly name: string;

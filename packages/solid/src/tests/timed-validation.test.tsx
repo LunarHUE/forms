@@ -13,8 +13,6 @@ import {
   type StandardSchemaV1,
   withFields,
   withRows,
-} from "../index.js";
-import {
   type FieldsetOutput,
   fieldTiming,
   schemaField,
@@ -22,7 +20,7 @@ import {
   validateAsync,
   validateWith,
   withTimedValidation,
-} from "../plugins.js";
+} from "../index.js";
 import { get, mount, settle, typeText } from "./dom.js";
 import { createEffect } from "./solid.js";
 

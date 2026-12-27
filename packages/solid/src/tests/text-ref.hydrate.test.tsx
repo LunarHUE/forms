@@ -3,7 +3,7 @@ import { App, appHtml, type ContactForm } from "./define-app.js";
 import { get, getAs, settle, typeText } from "./dom.js";
 import { flush, hydrate, hydrateLater } from "./solid.js";
 
-// `createTextRef` on the server's markup of a standalone form. dom.js fails a
+// `createTextRef` on the server's markup of a form. dom.js fails a
 // test in which Solid reports a hydration mismatch.
 
 let cleanUp: (() => void)[] = [];

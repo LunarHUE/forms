@@ -2,7 +2,7 @@ import type { FieldState, RowFieldHandle, RowFieldState, StateHandle } from "@lu
 import { snapshotReader } from "./reader.js";
 
 /**
- * Returns an accessor of one field of a form from the standalone `define`. It
+ * Returns an accessor of one field of a form from `define`. It
  * updates when that field's value, flags or errors change, and not for other
  * fields. Call it in a component body or another owner, whose disposal ends
  * the subscription. With no owner it reads the current state untracked.

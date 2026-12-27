@@ -1,5 +1,5 @@
 import { expectTypeOf, test } from "vitest";
-import { createForms, define, useForm, useWebSubmit, type WebSubmit, type WebSubmitProps } from "./index.js";
+import { define, type SubmitTarget, useForm, useWebSubmit, type WebSubmit, type WebSubmitProps } from "./index.js";
 
 interface SaveArguments {
   readonly action: "draft" | "publish";
@@ -8,17 +8,14 @@ interface SaveArguments {
 
 type SubmitButton = HTMLButtonElement | HTMLInputElement;
 
-const forms = createForms();
-const defaultValues = { title: "" };
-const optional = forms.define({ defaultValues, onSubmit: (_value, _context: { readonly intent: SaveArguments | undefined }) => {} });
-const strict = forms.define({ defaultValues, onSubmit: (_value, _context: { readonly intent: SaveArguments }) => {} });
-const note = define({ defaultValues, onSubmit: () => "saved" });
+declare const optional: SubmitTarget<[intent?: SaveArguments]>;
+declare const strict: SubmitTarget<[intent: SaveArguments]>;
+const note = define({ defaultValues: { title: "" }, onSubmit: () => "saved" });
 
 function Post(props: { readonly action: "draft" | "publish"; readonly typed: boolean }) {
-  const form = useForm(optional);
-  const web = useWebSubmit(form);
+  const web = useWebSubmit(optional);
   return (
-    <form {...form.formProps} {...web.formProps}>
+    <form {...web.formProps}>
       <button {...web.submitProps()}>Save</button>
       <button {...web.submitProps({ action: props.action, notify: false })}>Either</button>
       <button {...(props.typed ? web.submitProps({ action: "draft", notify: true }) : {})}>Sometimes</button>
@@ -37,7 +34,7 @@ function Note() {
 }
 
 function Rejected(props: { readonly action: string }) {
-  const web = useWebSubmit(useForm(strict), { fallback: { action: "draft", notify: false } });
+  const web = useWebSubmit(strict, { fallback: { action: "draft", notify: false } });
   return (
     <form {...web.formProps}>
       {/* @ts-expect-error The action is one of two literals. */}
@@ -54,21 +51,21 @@ function Rejected(props: { readonly action: string }) {
   );
 }
 
-/** The arguments are the form's intent. The fallback is needed only when `submit` needs one. */
+/** The arguments are what `submit` takes. The fallback is needed only when `submit` needs one. */
 function Intents() {
-  const web = useWebSubmit(useForm(strict), { fallback: { action: "draft", notify: false } });
+  const web = useWebSubmit(strict, { fallback: { action: "draft", notify: false } });
   expectTypeOf(web).toEqualTypeOf<WebSubmit<[intent: SaveArguments], SubmitButton>>();
   expectTypeOf(web.submitProps).returns.toEqualTypeOf<WebSubmitProps<SubmitButton>>();
-  expectTypeOf(useWebSubmit(useForm(optional)).submitProps).parameters.toEqualTypeOf<[intent?: SaveArguments | undefined]>();
+  expectTypeOf(useWebSubmit(optional).submitProps).parameters.toEqualTypeOf<[intent?: SaveArguments]>();
 
   // @ts-expect-error Enter may come without a button.
-  useWebSubmit(useForm(strict));
+  useWebSubmit(strict);
   // @ts-expect-error `notify` is missing.
-  useWebSubmit(useForm(strict), { fallback: { action: "draft" } });
+  useWebSubmit(strict, { fallback: { action: "draft" } });
   return null;
 }
 
-/** A form from the standalone `define` takes no arguments. */
+/** A form from `define` takes no arguments. */
 function Standalone() {
   const web = useWebSubmit(useForm(note));
   expectTypeOf(web.submitProps).parameters.toEqualTypeOf<[]>();

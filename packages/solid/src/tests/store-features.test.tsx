@@ -1,6 +1,5 @@
 import { expect, it } from "vitest";
-import { createFieldState, createForm, define } from "../index.js";
-import { withFeatures, withPersist, withStore } from "../plugins.js";
+import { createFieldState, createForm, define, withFeatures, withPersist, withStore } from "../index.js";
 import { getAs, mount, settle } from "./dom.js";
 import { createEffect, Errored } from "./solid.js";
 import { createProfile, createStorage, createStore, type EditorProps } from "./store-features-app.js";

@@ -20,7 +20,7 @@ import {
 } from "./index.js";
 import { type Commits, useCommits } from "./test/helpers.js";
 
-// Keyed rows of a standalone form, all through the package's entry.
+// Keyed rows of a form, all through the package's entry.
 
 const lines = each({ sku: field(""), name: field("") }, { keyOf: ({ sku }) => sku });
 interface Line {

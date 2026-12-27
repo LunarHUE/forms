@@ -6,7 +6,7 @@ for (const count of [200, 1000]) {
     test(`${count} rows, ${bridge} bridge`, async ({ bench }) => {
       const form = rowsForm(count, bridge);
       let flip = false;
-      await bench(`keystroke, schema run and effects (${count} rows, ${bridge} bridge)`, async () => {
+      await bench(`keystroke, check run and effects (${count} rows, ${bridge} bridge)`, async () => {
         flip = !flip;
         await keystroke(form, flip ? "" : "x");
       }).run();

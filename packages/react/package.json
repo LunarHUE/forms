@@ -2,7 +2,7 @@
   "name": "@lunarhue/forms-react",
   "license": "MIT",
   "version": "0.2.0",
-  "description": "Type-safe forms for React, with features as plugins.",
+  "description": "Type-safe forms for React, built from small steps you import.",
   "keywords": ["form", "forms", "react", "react-hooks", "typescript", "validation"],
   "homepage": "https://github.com/LunarHUE/forms#readme",
   "bugs": "https://github.com/LunarHUE/forms/issues",
@@ -16,10 +16,7 @@
   "files": [
     "dist",
     "react-runtime.cjs",
-    "plugins",
-    "text",
-    "legacy",
-    "mini"
+    "legacy"
   ],
   "main": "./dist/cjs/index.js",
   "module": "./dist/esm/index.js",
@@ -36,28 +33,6 @@
         "default": "./dist/cjs/index.js"
       }
     },
-    "./plugins": {
-      "@lunarhue/source": "./src/plugins.ts",
-      "import": {
-        "types": "./dist/esm/plugins.d.ts",
-        "default": "./dist/esm/plugins.js"
-      },
-      "require": {
-        "types": "./dist/cjs/plugins.d.ts",
-        "default": "./dist/cjs/plugins.js"
-      }
-    },
-    "./text": {
-      "@lunarhue/source": "./src/text.ts",
-      "import": {
-        "types": "./dist/esm/text.d.ts",
-        "default": "./dist/esm/text.js"
-      },
-      "require": {
-        "types": "./dist/cjs/text.d.ts",
-        "default": "./dist/cjs/text.js"
-      }
-    },
     "./legacy": {
       "@lunarhue/source": "./src/legacy.ts",
       "import": {
@@ -67,17 +42,6 @@
       "require": {
         "types": "./dist/cjs/legacy.d.ts",
         "default": "./dist/cjs/legacy.js"
-      }
-    },
-    "./mini": {
-      "@lunarhue/source": "./src/mini.ts",
-      "import": {
-        "types": "./dist/esm/mini.d.ts",
-        "default": "./dist/esm/mini.js"
-      },
-      "require": {
-        "types": "./dist/cjs/mini.d.ts",
-        "default": "./dist/cjs/mini.js"
       }
     },
     "./package.json": "./package.json"
@@ -106,7 +70,6 @@
     "@babel/core": "catalog:",
     "@testing-library/dom": "catalog:",
     "@testing-library/react": "catalog:",
-    "@testing-library/user-event": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "babel-plugin-react-compiler": "catalog:",
@@ -125,143 +88,67 @@
   },
   "size-limit": [
     {
-      "name": "react, standalone define",
+      "name": "react, define",
       "import": {
         "dist/esm/index.js": "{ define, useForm }"
       },
       "limit": "4 kB"
     },
     {
-      "name": "react, standalone define + another engine",
+      "name": "react, define + another engine",
       "import": {
         "dist/esm/index.js": "{ withEngine, useForm }"
       },
       "limit": "3.5 kB"
     },
     {
-      "name": "react, standalone define + field state",
+      "name": "react, define + field state",
       "import": {
         "dist/esm/index.js": "{ define, useForm, useFieldState }"
       },
       "limit": "4 kB"
     },
     {
-      "name": "react, standalone define + field state + text ref",
+      "name": "react, define + field state + text ref",
       "import": {
         "dist/esm/index.js": "{ define, useForm, useFieldState, useTextRef }"
       },
       "limit": "4 kB"
     },
     {
-      "name": "react, standalone define + keyed rows",
+      "name": "react, define + keyed rows",
       "import": {
         "dist/esm/index.js": "{ define, each, field, withFields, withRows, useForm, useFieldState, useTextRef, useRows }"
       },
       "limit": "5.5 kB"
     },
     {
-      "name": "react, standalone define + keyed rows + submit validation",
+      "name": "react, define + keyed rows + submit validation",
       "import": {
-        "dist/esm/index.js": "{ define, each, field, withFields, withRows, useForm, useFieldState, useTextRef, useRows }",
-        "dist/esm/plugins.js": "{ validate, withValidation }"
+        "dist/esm/index.js": "{ define, each, field, withFields, withRows, useForm, useFieldState, useTextRef, useRows, validate, withValidation }"
       },
       "limit": "8 kB"
     },
     {
-      "name": "react, standalone define + keyed rows + timed validation",
+      "name": "react, define + keyed rows + timed validation",
       "import": {
-        "dist/esm/index.js": "{ define, each, field, withFields, withRows, useForm, useFieldState, useTextRef, useRows, useFieldPending }",
-        "dist/esm/plugins.js": "{ fieldTiming, validate, withTimedValidation }"
+        "dist/esm/index.js": "{ define, each, field, withFields, withRows, useForm, useFieldState, useTextRef, useRows, useFieldPending, fieldTiming, validate, withTimedValidation }"
       },
       "limit": "9.5 kB"
     },
     {
-      "name": "react, standalone define + fields + submit validation",
+      "name": "react, define + fields + submit validation",
       "import": {
-        "dist/esm/index.js": "{ define, field, withFields, useForm, useFieldState, useTextRef }",
-        "dist/esm/plugins.js": "{ validate, withValidation }"
+        "dist/esm/index.js": "{ define, field, withFields, useForm, useFieldState, useTextRef, validate, withValidation }"
       },
       "limit": "6.5 kB"
     },
     {
-      "name": "react, standalone define + fields + submit validation + withSchema",
+      "name": "react, define + fields + submit validation + withSchema",
       "import": {
-        "dist/esm/index.js": "{ define, field, withFields, useForm, useFieldState, useTextRef }",
-        "dist/esm/plugins.js": "{ validate, withSchema, withValidation }"
+        "dist/esm/index.js": "{ define, field, withFields, useForm, useFieldState, useTextRef, validate, withSchema, withValidation }"
       },
       "limit": "8 kB"
-    },
-    {
-      "name": "0.2 and 0.3 together",
-      "path": "dist/esm/index.js",
-      "import": "*",
-      "limit": "17.5 kB"
-    },
-    {
-      "name": "react, fields bound by hand",
-      "import": {
-        "dist/esm/index.js": "{ createForms, useForm }"
-      },
-      "limit": "12 kB"
-    },
-    {
-      "name": "react + inputProps",
-      "import": {
-        "dist/esm/index.js": "{ createForms, useForm, inputProps }"
-      },
-      "limit": "12.5 kB"
-    },
-    {
-      "name": "react + every props function",
-      "import": {
-        "dist/esm/index.js": "{ createForms, useForm, inputProps, textareaProps, selectProps, numberProps, rangeProps, checkboxProps, checkboxGroupProps, radioProps, numberPieces }"
-      },
-      "limit": "13 kB"
-    },
-    {
-      "name": "dist/esm/index.js",
-      "path": "../../scripts/fixtures/legacy/react.js",
-      "import": "*",
-      "limit": "15 kB"
-    },
-    {
-      "name": "react + valibot()",
-      "import": {
-        "../../scripts/fixtures/legacy/react.js": "*",
-        "../schema/dist/esm/valibot.js": "{ valibot }"
-      },
-      "limit": "15.5 kB"
-    },
-    {
-      "name": "react + dirty()",
-      "import": {
-        "../../scripts/fixtures/legacy/react.js": "*",
-        "dist/esm/plugins.js": "{ dirty }"
-      },
-      "limit": "15.5 kB"
-    },
-    {
-      "name": "react, everything on",
-      "import": {
-        "../../scripts/fixtures/legacy/react.js": "*",
-        "../schema/dist/esm/valibot.js": "{ valibot }",
-        "dist/esm/plugins.js": "{ history, persist, rules, rebase, bind, dirty, baselineOnSubmit }",
-        "dist/esm/text.js": "{ masked }"
-      }
-    },
-    {
-      "name": "react/mini + inputProps",
-      "import": {
-        "dist/esm/mini.js": "{ createForms, useForm, inputProps }"
-      },
-      "limit": "3 kB"
-    },
-    {
-      "name": "react/mini + inputProps + perField()",
-      "import": {
-        "dist/esm/mini.js": "{ createForms, useForm, inputProps, perField }"
-      },
-      "limit": "3.5 kB"
     }
   ]
 }

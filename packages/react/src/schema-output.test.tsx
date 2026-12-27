@@ -10,6 +10,7 @@ import {
   pipe,
   type RowFieldHandle,
   type RowFieldState,
+  schemaField,
   type StandardSchemaV1,
   type StateHandle,
   useFieldState,
@@ -17,8 +18,8 @@ import {
   useRows,
   withFields,
   withRows,
+  withValidation,
 } from "./index.js";
-import { schemaField, withValidation } from "./plugins.js";
 
 // `useForm` with schemas that change the type of a value.
 

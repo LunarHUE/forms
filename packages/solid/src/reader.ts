@@ -1,4 +1,3 @@
-import type { FieldSnapshot, FormSnapshot, FormStore, Path } from "@lunarhue/forms-core";
 import { createSignal, isHydrating, isServer } from "#solid";
 import { getOwner, onCleanup } from "solid-js";
 
@@ -36,46 +35,4 @@ export function snapshotReader<S>(
   // Not `onSettled`: it takes a hydration id, which the server never allocated.
   if (hydrating && initial !== read()) queueMicrotask(sync);
   return snapshot;
-}
-
-/** What a field reader needs from a handle. */
-export interface ReadableHandle {
-  readonly path: Path;
-  readonly store: Pick<FormStore<unknown, unknown>, "subscribe" | "getSnapshot" | "getServerSnapshot">;
-}
-
-/** A reader of one field's snapshot. See `snapshotReader`. */
-export function fieldReader(handle: ReadableHandle): () => FieldSnapshot<unknown, unknown> {
-  const { store, path } = handle;
-  return snapshotReader(
-    () => store.getSnapshot(path),
-    () => store.getServerSnapshot(path),
-    (listener) => store.subscribe(path, listener),
-  );
-}
-
-/** What a form reader needs from a store. */
-export type FormSource<I, R> = Pick<FormStore<unknown, unknown, I, R>, "subscribeForm" | "getFormSnapshot" | "getServerFormSnapshot">;
-
-/** A reader of the form snapshot. See `snapshotReader`. */
-export function formReader<I, R>(store: FormSource<I, R>): () => FormSnapshot<I, R> {
-  return snapshotReader(
-    () => store.getFormSnapshot(),
-    () => store.getServerFormSnapshot(),
-    (listener) => store.subscribeForm(listener),
-  );
-}
-
-/**
- * Adds an enumerable getter to `target` for each key, reading that member of
- * `read()`. It adds one for `meta` too, since a plugin can add `meta` to a
- * snapshot after the getters are made.
- */
-export function defineGetters(target: object, keys: readonly string[], read: () => object): void {
-  for (const key of new Set([...keys, "meta"])) {
-    Object.defineProperty(target, key, {
-      enumerable: true,
-      get: (): unknown => Reflect.get(read(), key),
-    });
-  }
 }

@@ -3,8 +3,23 @@ import { Activity, useSyncExternalStore } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { expect, it, vi } from "vitest";
-import { define, each, field, pipe, useFieldState, useForm, useRows, withFields, withRows } from "./index.js";
-import { type StoreBinding, withFeatures, withHistory, withPersist, withRebase, withStore } from "./plugins.js";
+import {
+  define,
+  each,
+  field,
+  pipe,
+  type StoreBinding,
+  useFieldState,
+  useForm,
+  useRows,
+  withFeatures,
+  withFields,
+  withHistory,
+  withPersist,
+  withRebase,
+  withRows,
+  withStore,
+} from "./index.js";
 
 // `useForm` with the feature steps. All of it runs under StrictMode, which connects each form twice.
 

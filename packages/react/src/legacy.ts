@@ -1,14 +1,10 @@
 import * as React from "react";
 import { useEffect, useLayoutEffect, useReducer, useState } from "react";
-import { problem } from "./problem.js";
 
 // What `#lunarhue/react` resolves to under the `@lunarhue/react-legacy`
 // condition, and the package's `./legacy` export: React's own hooks where it
 // has them, and small fallbacks for React 16.8 and 17. Each choice is made
 // once, here at load, so a component calls the same hooks on every render.
-
-// The package has no node types, so this declares the one global the warning reads.
-declare const process: { readonly env: { readonly NODE_ENV?: string } };
 
 /** The hooks React 18 added, which React 16.8 and 17 lack. */
 type Added = Partial<Pick<typeof React, "useId" | "useSyncExternalStore">>;
@@ -96,8 +92,6 @@ const useStoreOnServer: UseSyncExternalStore = (_subscribe, getSnapshot, getServ
 export const useSyncExternalStore: UseSyncExternalStore =
   optional("useSyncExternalStore") ?? (onServer ? useStoreOnServer : useStoreOnClient);
 
-const nativeId = optional("useId");
-
 let lastId = 0;
 const newId = (): string => `:f${(lastId += 1).toString(36)}:`;
 
@@ -105,19 +99,4 @@ const newId = (): string => `:f${(lastId += 1).toString(36)}:`;
 const useCountedId = (): string => useState(newId)[0];
 
 /** React's `useId`, or a counted id on React 16.8 and 17, which doesn't match between server and client. */
-export const useId: () => string = nativeId ?? useCountedId;
-
-let warned = false;
-
-/**
- * Called when a form takes its id from `useId`. On React 16.8 and 17 during
- * server rendering, warns once in development that the id won't match the
- * client's.
- */
-export function generatedIdUsed(): void {
-  if (typeof process !== "undefined" && process.env.NODE_ENV !== "production") {
-    if (nativeId !== undefined || !onServer || warned) return;
-    warned = true;
-    console.warn(problem("id:server"));
-  }
-}
+export const useId: () => string = optional("useId") ?? useCountedId;

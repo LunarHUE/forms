@@ -1,6 +1,19 @@
 import { expect, it, vi } from "vitest";
-import { createFieldState, createForm, define, field, pipe, type StandardSchemaV1, type StateHandle, withFields } from "../index.js";
-import { fieldTiming, validate, withSchema, withTimedValidation, withValidation } from "../plugins.js";
+import {
+  createFieldState,
+  createForm,
+  define,
+  field,
+  pipe,
+  type StandardSchemaV1,
+  type StateHandle,
+  withFields,
+  fieldTiming,
+  validate,
+  withSchema,
+  withTimedValidation,
+  withValidation,
+} from "../index.js";
 import { get, getAs, mount, settle, typeText } from "./dom.js";
 
 // `createForm` with one schema for the whole form, without `withRows`.

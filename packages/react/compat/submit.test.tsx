@@ -1,109 +1,117 @@
 import { fireEvent } from "@testing-library/dom";
-import { describe, expect, it } from "vitest";
-import { createForms, useForm, useFormContext, useFormState, fieldValidators, inputProps, useField } from "../src/index.js";
+import { useEffect, useState } from "react";
+import { expect, it } from "vitest";
+import {
+  define,
+  field,
+  type HeadlessForm,
+  pipe,
+  type StateHandle,
+  useFieldState,
+  useForm,
+  useWebSubmit,
+  validate,
+  withFields,
+  withValidation,
+} from "../src/index.js";
 import { settle } from "../src/test/helpers.js";
 import { act, render } from "./render.js";
 
-const required = (value: string) => (value === "" ? { message: "required" } : undefined);
+const required = validate((value: string) => (value === "" ? { message: "required" } : undefined));
 const saved: unknown[] = [];
-const account = createForms().define({
-  defaultValues: { name: "", email: "" },
-  validate: { fields: fieldValidators({ name: required, email: required }) },
-  onSubmit: (value) => {
-    saved.push(value);
+const account = pipe(define, withFields, withValidation)({
+  fields: { name: field("", required), email: field("", required) },
+  onSubmit: (values) => {
+    saved.push(values);
     return "ok";
   },
 });
 
-function Text(props: { readonly name: "name" | "email" }) {
-  const form = useFormContext(account);
-  return <input aria-label={props.name} {...inputProps(useField(form.root.at(props.name)))} />;
-}
-
-function Status() {
-  const form = useFormContext();
-  const status = useFormState(form, (snapshot) => snapshot.submission.status);
-  const count = useFormState(form, (snapshot) => snapshot.submitCount);
-  return <p data-testid="status">{`${status} ${count}`}</p>;
+function Text({ handle }: { readonly handle: StateHandle<string> }) {
+  const { value, errors } = useFieldState(handle);
+  return <input aria-label={handle.key} aria-invalid={errors.length > 0} value={value} onChange={(event) => handle.setValue(event.target.value)} />;
 }
 
 function Account() {
-  const form = useForm(account, { id: "account" });
+  const form = useForm(account);
+  const { formProps, submitProps } = useWebSubmit(form);
   return (
-    <form.Form>
-      {(props) => (
-        <form {...props}>
-          <Text name="name" />
-          <Text name="email" />
-          <Status />
-          <button type="submit">Save</button>
-        </form>
-      )}
-    </form.Form>
-  );
-}
-
-// The same form with its status read inline by form.State and no form.Form.
-function InlineAccount() {
-  const form = useForm(account, { id: "inline" });
-  return (
-    <form {...form.formProps}>
-      <input aria-label="name" {...inputProps(useField(form.root.at("name")))} />
-      <input aria-label="email" {...inputProps(useField(form.root.at("email")))} />
-      <form.State select={(snapshot) => `${snapshot.submission.status} ${snapshot.submitCount}`}>
-        {(status, owner) => <p data-testid="status">{`${status} ${owner.id}`}</p>}
-      </form.State>
+    <form {...formProps}>
+      <Text handle={form.field("name")} />
+      <Text handle={form.field("email")} />
+      <button {...submitProps()}>Save</button>
     </form>
   );
 }
 
-const field = (container: HTMLElement, name: string): HTMLInputElement => {
+const input = (container: HTMLElement, name: string): HTMLInputElement => {
   const found = container.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`);
   if (found === null) throw new Error(`no input ${name}`);
   return found;
 };
 
-const submit = async (container: HTMLElement) => {
-  await act(async () => {
-    fireEvent.submit(container.querySelector("form") ?? container);
+const save = (container: HTMLElement) =>
+  act(async () => {
+    fireEvent.click(container.querySelector("button") ?? container);
     await settle();
   });
-};
 
-describe("submit", () => {
-  it("focuses the first invalid field when invalid and calls onSubmit when valid", async () => {
-    saved.length = 0;
-    const { container } = await render(<Account />);
-    const status = () => container.querySelector("[data-testid=status]")?.textContent;
-    expect(status()).toBe("idle 0");
+it("shows the errors of an invalid submit and calls onSubmit when valid", async () => {
+  saved.length = 0;
+  const { container } = await render(<Account />);
+  await act(() => fireEvent.change(input(container, "email"), { target: { value: "ada@example.com" } }));
+  await save(container);
+  expect(input(container, "name").getAttribute("aria-invalid")).toBe("true");
+  expect(input(container, "email").getAttribute("aria-invalid")).toBe("false");
+  expect(saved).toEqual([]);
 
-    await act(() => fireEvent.change(field(container, "email"), { target: { value: "ada@example.com" } }));
-    await submit(container);
-    expect(status()).toBe("invalid 1");
-    expect(document.activeElement).toBe(field(container, "name"));
-    expect(field(container, "name").getAttribute("aria-invalid")).toBe("true");
-    expect(saved).toEqual([]);
+  await act(() => fireEvent.change(input(container, "name"), { target: { value: "Ada" } }));
+  await save(container);
+  expect(saved).toEqual([{ name: "Ada", email: "ada@example.com" }]);
+  expect(input(container, "name").getAttribute("aria-invalid")).toBe("false");
+});
 
-    await act(() => fireEvent.change(field(container, "name"), { target: { value: "Ada" } }));
-    await submit(container);
-    expect(status()).toBe("succeeded 2");
-    expect(saved).toEqual([{ name: "Ada", email: "ada@example.com" }]);
-    expect(field(container, "name").hasAttribute("aria-invalid")).toBe(false);
+it("submits with the arguments of the button that was used", async () => {
+  const calls: string[] = [];
+  function Post() {
+    const [form] = useState(() => ({ submit: async (action: string) => { calls.push(action); } }));
+    const { formProps, submitProps } = useWebSubmit(form, { fallback: "enter" });
+    return (
+      <form {...formProps}>
+        <button {...submitProps("draft")}>Save</button>
+      </form>
+    );
+  }
+  const { container } = await render(<Post />);
+  await save(container);
+  await act(() => fireEvent.submit(container.querySelector("form") ?? container));
+  expect(calls).toEqual(["draft", "enter"]);
+});
+
+it("cancels the pending submission on unmount and refuses later ones", async () => {
+  const signals: { readonly aborted: boolean }[] = [];
+  const slow = define({
+    defaultValues: { name: "" },
+    onSubmit: (_values, { signal }) => {
+      signals.push(signal);
+      return new Promise<void>(() => {});
+    },
   });
-
-  it("reads the form state inline with form.State", async () => {
-    saved.length = 0;
-    const { container } = await render(<InlineAccount />);
-    const status = () => container.querySelector("[data-testid=status]")?.textContent;
-    expect(status()).toBe("idle 0 inline");
-
-    await submit(container);
-    expect(status()).toBe("invalid 1 inline");
-
-    await act(() => fireEvent.change(field(container, "name"), { target: { value: "Ada" } }));
-    await act(() => fireEvent.change(field(container, "email"), { target: { value: "ada@example.com" } }));
-    await submit(container);
-    expect(status()).toBe("succeeded 2 inline");
-    expect(saved).toEqual([{ name: "Ada", email: "ada@example.com" }]);
-  });
+  const holder: { form?: HeadlessForm<{ name: string }, void> } = {};
+  function Slow() {
+    const form = useForm(slow);
+    useEffect(() => {
+      holder.form = form;
+    });
+    return null;
+  }
+  const { unmount } = await render(<Slow />);
+  const pending = holder.form?.submit();
+  await act(settle);
+  expect(signals.map(({ aborted }) => aborted)).toEqual([false]);
+  await unmount();
+  expect(signals.map(({ aborted }) => aborted)).toEqual([true]);
+  expect(await pending).toMatchObject({ status: "cancelled" });
+  expect(await holder.form?.submit()).toMatchObject({ status: "cancelled" });
+  expect(signals).toHaveLength(1);
 });

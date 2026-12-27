@@ -16,8 +16,9 @@ import {
   type StateHandle,
   withFields,
   withRows,
+  schemaField,
+  withValidation,
 } from "../index.js";
-import { schemaField, withValidation } from "../plugins.js";
 import { get, mount, settle, typeText } from "./dom.js";
 
 // `createForm` with schemas that change the type of a value.

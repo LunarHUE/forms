@@ -4,7 +4,6 @@ import {
   configOption,
   createFieldState,
   createForm,
-  createForms,
   createRows,
   createTextRef,
   define,
@@ -241,8 +240,6 @@ it("types a field's state by its handle, with custom options and fields too", ()
     expectTypeOf(createFieldState(form.field("address"))).toEqualTypeOf<Accessor<FieldState<{ city: string }>>>();
     // @ts-expect-error it takes a handle, not the form
     createFieldState(form);
-    // @ts-expect-error a field of createForms is read with createField
-    createFieldState(createForm(createForms().define({ defaultValues: { name: "" } })).root.at("name"));
   };
   expectTypeOf(mounted).toBeFunction();
 });
@@ -259,8 +256,6 @@ it("takes a text input's ref from the handle of a string field", () => {
     createTextRef(form.field("age"));
     // @ts-expect-error typed text can be neither "s" nor "m"
     createTextRef(form.field("size"));
-    // @ts-expect-error a field of createForms has inputProps
-    createTextRef(createForm(createForms().define({ defaultValues: { name: "" } })).root.at("name"));
   };
   expectTypeOf(mounted).toBeFunction();
 });

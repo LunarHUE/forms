@@ -1,27 +1,33 @@
 import { expectTypeOf, it } from "vitest";
 import {
   configOption,
+  type ConfigOption,
   define,
   each,
   field,
-  pipe,
-  useFieldState,
-  useForm,
-  useTextRef,
-  withFields,
-  withRows,
-  type ConfigOption,
   type FieldState,
+  fieldTiming,
   type HeadlessForm,
   type InputOf,
   type KeyedRows,
   type OutputOf,
+  pipe,
   type ResultOf,
   type Row,
   type RowFieldState,
+  schemaField,
   type StandardSchemaV1,
+  type TimedHandle,
+  useFieldState,
+  useForm,
+  useTextRef,
+  validateAsync,
+  withFields,
+  withRows,
+  withSchema,
+  withTimedValidation,
+  withValidation,
 } from "./index.js";
-import { fieldTiming, schemaField, type TimedHandle, validateAsync, withSchema, withTimedValidation, withValidation } from "./plugins.js";
 
 // Definitions whose schemas change the type of a value.
 

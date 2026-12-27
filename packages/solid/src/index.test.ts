@@ -1,19 +1,13 @@
 import { expect, it } from "vitest";
 import * as core from "@lunarhue/forms-core";
-import * as corePlugins from "@lunarhue/forms-core/plugins";
 import { mountForm } from "../../core/src/define/headless.js";
 import { createSubmissionEngine } from "../../core/src/submission/engine.js";
 import * as solid from "./index.js";
 import { configOption, define, field, withFields, type ConfigOption } from "./index.js";
-import * as plugins from "./plugins.js";
 
 interface Label extends ConfigOption {
   readonly label: (values: this["~form"]["input"]) => string;
 }
-
-it("re-exports core", () => {
-  expect(solid.splitPath).toBe(core.splitPath);
-});
 
 it("re-exports core's define and its custom definitions, which mount", async () => {
   expect([define, configOption, withFields, field]).toEqual([core.define, core.configOption, core.withFields, core.field]);
@@ -29,7 +23,8 @@ it("re-exports core's define and its custom definitions, which mount", async () 
   expect(await form.submit()).toMatchObject({ status: "succeeded", result: "Ada, Oslo" });
 });
 
-it("re-exports core's plugins entry, with the validation steps", () => {
-  expect({ ...plugins }).toEqual({ ...corePlugins });
-  expect(plugins.withValidation).toBe(corePlugins.withValidation);
+it("re-exports all of core, with the features, validation and web submit", () => {
+  expect(solid).toMatchObject({ ...core });
+  const { validate, webSubmit, withFeatures, withHistory, withSchema, withTimedValidation, withValidation } = solid;
+  for (const step of [validate, webSubmit, withFeatures, withHistory, withSchema, withTimedValidation, withValidation]) expect(step).toBeTypeOf("function");
 });

@@ -1,6 +1,23 @@
 import { expectTypeOf, it } from "vitest";
-import { define, each, field, type SolidHeadlessForm, type KeyedRows, pipe, createForm, withFields, withRows } from "./index.js";
-import { fieldTiming, type History, type StoreBinding, type TimedHandle, withFeatures, withHistory, withStore, withTimedValidation } from "./plugins.js";
+import {
+  define,
+  each,
+  field,
+  type SolidHeadlessForm,
+  type KeyedRows,
+  pipe,
+  createForm,
+  withFields,
+  withRows,
+  fieldTiming,
+  type History,
+  type StoreBinding,
+  type TimedHandle,
+  withFeatures,
+  withHistory,
+  withStore,
+  withTimedValidation,
+} from "./index.js";
 
 interface Values {
   title: string;

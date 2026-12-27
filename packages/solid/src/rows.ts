@@ -1,6 +1,6 @@
 import type { KeyedRows, Row } from "@lunarhue/forms-core";
 import { isServer } from "#solid";
-import { keepFocus } from "./items.js";
+import { keepFocus } from "./keep-focus.js";
 import { snapshotReader } from "./reader.js";
 
 /**
