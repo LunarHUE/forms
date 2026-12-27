@@ -95,6 +95,12 @@ export const useStored = () => ${hook}(storedOrder, { store: saved });
 export const useStoredHistory = () => useStored().history;
 export const useStoredRebase = () => useStored().rebase;
 export const rebasedOrder = ownStoreStep(saving);
+export const withClearSku = withFeature("clearSku", (form: Pick<HeadlessForm<{ sku: string }, unknown>, "field" | "get">) => () => form.field("sku").setValue(""));
+export const withValues = <D extends MountableDefinition>(definition: D & CheckFeature<"values", D>) =>
+  withFeature<D, "values", () => InputOf<D>>(definition, "values", (form) => () => form.get().values);
+export const customOrder = withFeatures(saving, storeStep, withHistory(), withPersist("draft"), withRebase(), withClearSku, withValues);
+export const useCustom = () => ${hook}(customOrder, { store: saved });
+export const useCustomSku = () => useCustom().values().sku;
 export const undoableOrder = withFeatures(timedOrder, withHistory(10));
 export const useUndoable = () => ${hook}(undoableOrder, { total: "1" });
 export const useUndoableLines = () => useUndoable().rows("lines");
@@ -169,7 +175,11 @@ import {
   withStoreRebase,
   withTimedValidation,
   withValidation,
+  type CheckFeature,
   type ConfigOption,
+  type HeadlessForm,
+  type InputOf,
+  type MountableDefinition,
   type StandardSchemaV1,
   type StoreBinding,
   type SubmissionEngine,

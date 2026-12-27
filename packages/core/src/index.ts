@@ -49,6 +49,7 @@ export { validateRows } from "./validation/validate-rows.js";
 
 // Features: the steps that go on a definition.
 export { withFeature } from "./define/custom-feature.js";
+export type { CustomFeatureStep } from "./define/custom-feature.js";
 export { withFeatures, withHistory, withPersist, withRebase, withStore, withStoreRebase } from "./define/feature-steps.js";
 
 // The types those take and return. A declaration tsc writes for a consumer's
