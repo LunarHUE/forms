@@ -59,9 +59,9 @@ export function trackRejected(): RejectedErrors {
             throw error;
           }
         }),
-      setErrors(key, errors) {
+      setErrors(key, errors, relocating) {
         // First, since the write may wake a listener, which can write or submit too.
-        if (owners.has(key)) change().delete(key);
+        if (!relocating && owners.has(key)) change().delete(key);
         form.setErrors(key, errors);
       },
     }),

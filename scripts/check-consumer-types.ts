@@ -134,6 +134,13 @@ import {
   validateWith,
   webSubmit,
   withEngine,
+  createSubmissionEngine,
+  latestWins,
+  withSubmission,
+  withRowErrors,
+  withAutosave,
+  withBaselineOnSubmit,
+  withFeature,
   withFeatures,
   withFields,
   withHistory,
@@ -216,6 +223,35 @@ export const useProfileButton = () => useProfileSubmit().submitProps();
 export declare const publisher: { readonly submit: (intent: "draft" | "publish") => Promise<void> };
 export const usePublish = () => ${webSubmit}(publisher, { fallback: "draft" });
 export const publish = webSubmit(publisher, { fallback: "draft" });
+export interface SaveIntent { action: "draft" | "publish" }
+export const defineTeam = pipe(define, withFields, withRows, withValidation, withSubmission<SaveIntent>(), withRowErrors);
+export const teamSubmission = defineTeam({
+  fields: { members: each({ name: field("") }) },
+  onSubmit: (_, { reject, intent }) => intent.action === "publish" && reject({ "members.0.name": { message: "Taken" } })?.applied,
+});
+export const useTeamSubmission = () => ${hook}(teamSubmission).submit({ action: "publish" });
+export const useTeamErrorPath = () => ${hook}(teamSubmission).field("members").get().errors[0]?.path;
+export const defineAccount = pipe(define, withFields, withValidation, withSchema({ defaultOf: (_schema: typeof account) => ({ value: { name: "" } }) }), withSubmission<SaveIntent>());
+export const editAccount = defineAccount({ schema: account, defaultValues: { seats: "1" } });
+// @ts-expect-error A submission step must preserve the missing default for seats.
+defineAccount({ schema: account });
+export const definePost = pipe(withEngine(latestWins(createSubmissionEngine)), withFields, withValidation, withSubmission<SaveIntent>());
+export const post = definePost({
+  fields: { title: field("") },
+  onSubmit: (values, { intent }) => intent.action === "publish" && values.title.length > 0,
+});
+export const editor = withFeature(post, "clearTitle", (form) => () => form.field("title").setValue(""));
+export const savedEditor = withFeatures(editor, withAutosave({ args: { action: "draft" } }), withBaselineOnSubmit());
+export const useAutosave = () => ${hook}(savedEditor).autosave;
+export const useAutosaveState = () => useAutosave().status.get();
+export const rejectTitle = definePost({
+  fields: { title: field("") },
+  onSubmit: (_values, { reject }) => reject({ title: { message: "Taken" } }),
+});
+export const useEditor = () => ${hook}(editor);
+export const useEditorButtons = () => ${webSubmit}(useEditor(), { fallback: { action: "draft" } });
+export const useClearTitle = () => useEditor().clearTitle;
+export const useSavePost = () => useEditor().submit({ action: "publish" });
 ${validated(hook, fieldHook, pendingHook)}${featured(hook)}`;
 
 // `./v1` has the main entry's types, so a definition or form of one entry fits the other.

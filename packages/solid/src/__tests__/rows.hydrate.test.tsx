@@ -136,3 +136,29 @@ it("shows a move and an edit made while the page hydrated", async () => {
   });
   expect(shown()).toEqual(["pad: Pads", "pen: Pencils", "ink: Ink"]);
 });
+
+it("leaves the focus alone when the code that moved a row then blurs it or focuses another", async () => {
+  const { rows, row } = await hydrateApp();
+  const pen = select("pen");
+  rows.move(row("pen"), 2);
+  // Solid 1 has moved it by now, and Solid 2 does on this flush.
+  flush();
+  expect(document.activeElement).toBe(pen);
+  pen.blur();
+  await settle();
+  await settle();
+  expect(document.activeElement).toBe(document.body);
+
+  pen.focus();
+  rows.move(row("pen"), 0);
+  pen.blur();
+  await settle();
+  await settle();
+  expect(document.activeElement).toBe(document.body);
+
+  pen.focus();
+  rows.move(row("pen"), 1);
+  input("ink").focus();
+  await settle();
+  expect(document.activeElement).toBe(input("ink"));
+});

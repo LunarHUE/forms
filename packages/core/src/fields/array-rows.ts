@@ -1,6 +1,6 @@
 import { equalValues, own } from "../internal/equality.js";
 import type { FormKey, FormState } from "../internal/form-state.js";
-import { createRows, type Row, type RowKey, type RowList, type Rows } from "./rows.js";
+import { createRowTracker, type Row, type RowKey, type RowList, type RowTracker } from "./rows.js";
 
 /** The top-level fields of `V` that always hold an array of any length. Optional arrays and tuples don't count. */
 export type ArrayKey<V> = {
@@ -21,18 +21,12 @@ export interface ArrayRowsOptions<T> {
   readonly onStale?: ((row: Row) => void) | undefined;
 }
 
-/** What features need of an array's rows, so that theirs are the same objects. */
-export interface RowTracking<T> {
+/** What `createBaselineRows` and the adapters' tests need of an array's rows. */
+export interface RowTracking<T> extends Pick<RowTracker<T>, "keep" | "replace"> {
   /** The rows of `values` in any snapshot of the form, also one about to be written. Empty once disposed. */
   listOf(this: void, snapshot: { readonly values: object }): RowList<T>;
-  /** As in `Rows`. The new rows have ids that no other row of the array has. */
-  replace: Rows<T>["replace"];
-  /**
-   * Commits the list that `change` makes, with the rows it gives the items.
-   * Its rows must come from the list it gets or be new. Returning that list
-   * writes nothing. Does nothing once disposed.
-   */
-  write(this: void, change: (list: RowList<T>) => RowList<T>): void;
+  /** The rows of any array that the form had, or that got its rows from `keep`. */
+  known(this: void, items: readonly T[]): RowList<T> | undefined;
   /** The option, when there is one. */
   keyOf?(this: void, item: T): RowKey;
 }
@@ -61,23 +55,16 @@ export interface ArrayRows<T> {
 }
 
 /**
- * Keeps the rows of the array at `key` in step with the form, whoever writes
- * to it. Each `setValue` or `reset` on the form itself matches rows as
- * `replace` does, and is refused before it changes anything if two items have
- * the same key. That goes for each write inside `run`, not only for the last.
+ * The rows of `withRows` for the internal `mountFields`, which reports stale
+ * rows and can let go of them. Only `fieldRows` and tests use it.
+ *
+ * Each `setValue` or `reset` on the form itself matches rows as `replace`
+ * does, and is refused before it changes anything if two items have the same
+ * key. That goes for each write inside `run`, not only for the last. An array
+ * that comes back has the rows it had, removed ones too.
  *
  * Call it once per array and form, and before anything that starts checks
  * subscribes to the form, so that `onStale` comes before the new checks.
- * Start checks after the commit, not inside `run`. An unchanged row keeps its
- * check through a reset, so call `cancelAll` first to drop those too.
- *
- * ```ts
- * const checks = createAsyncChecks<Row>();
- * const members = createArrayRows(form, "members", { keyOf: ({ id }) => id, onStale: checks.cancel });
- * members.move(row, 0);
- * ```
- *
- * A function apart from the form state, so a form without rows doesn't ship it.
  */
 export function createArrayRows<V extends object, E, K extends ArrayKey<V>>(
   form: FormState<V, E>,
@@ -91,44 +78,25 @@ export function createArrayRows<V extends object, E, K extends ArrayKey<V>>(
   type Snapshot = Parameters<RowTracking<T>["listOf"]>[0];
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const itemsOf = ({ values }: Snapshot) => own(values, key) as readonly T[];
+  const none: RowList<T> = { items: [], rows: [] };
 
-  const rows = createRows<T>(keyOf);
-  // The list of each snapshot. A rollback puts back an earlier snapshot, and so its list.
-  let lists = new WeakMap<Snapshot, RowList<T>>();
-  const listOf = (snapshot: Snapshot): RowList<T> => {
-    let list = lists.get(snapshot);
-    // Only a snapshot from before this was called has none.
-    if (!list) lists.set(snapshot, (list = rows.create(itemsOf(snapshot))));
-    return list;
+  let disposed = false;
+  const { listOf, track, keep, replace, write } = createRowTracker<T>(
+    keyOf,
+    () => itemsOf(state.get()),
+    (items) => { state.setValue(key, items); },
+  );
+  const read = (snapshot: Snapshot): RowList<T> => {
+    if (disposed) return none;
+    const items = itemsOf(snapshot);
+    // Only a snapshot from before this was called has an array that isn't tracked.
+    track(items);
+    return listOf(items) ?? none;
   };
 
   // The list of the last commit.
-  let settled = listOf(state.get());
-  // The list a write through this makes, until the hook below takes it.
-  let written: RowList<T> | undefined;
-  let disposed = false;
+  let settled = read(state.get());
   const stale = new Set<Row>();
-
-  const release = state.beforeWrite((next, current) => {
-    const items = itemsOf(next);
-    // A transaction that ends on the array it started with changed no rows.
-    const known = [settled, written].find((list) => list?.items === items);
-    written = undefined;
-    lists.set(next, known ?? rows.replace(listOf(current), items));
-  });
-
-  const read = (snapshot: Snapshot): RowList<T> => (disposed ? settled : listOf(snapshot));
-  const get = () => read(state.get());
-
-  const write = (change: (list: RowList<T>) => RowList<T>) => {
-    if (disposed) return;
-    const list = get();
-    const next = change(list);
-    if (next === list) return;
-    written = next;
-    state.setValue(key, next.items);
-  };
-
   const report = () => {
     // One set for all commits. If a callback writes to the form, the nested
     // commit reports the rest before other listeners can start new checks.
@@ -138,9 +106,10 @@ export function createArrayRows<V extends object, E, K extends ArrayKey<V>>(
     }
   };
 
+  const release = state.beforeWrite((next) => { track(itemsOf(next)); });
   const stop = state.subscribe((snapshot) => {
     const before = settled;
-    settled = listOf(snapshot);
+    settled = read(snapshot);
     if (settled === before) return;
     const items = new Map(settled.rows.map((row, index) => [row, settled.items[index]]));
     for (const [index, row] of before.rows.entries()) {
@@ -149,22 +118,25 @@ export function createArrayRows<V extends object, E, K extends ArrayKey<V>>(
     report();
   });
 
+  const unlessDisposed =
+    <A extends readonly unknown[]>(change: (...args: A) => void) =>
+    (...args: A) => { if (!disposed) change(...args); };
+
   return {
-    get,
-    "~tracking": { listOf: read, replace: rows.replace, write, ...(keyOf && { keyOf }) },
-    replace: (items) => { write((list) => rows.replace(list, items)); },
-    insert: (index, item) => { write((list) => rows.insert(list, index, item)); },
-    set: (row, item) => { write((list) => rows.set(list, row, item)); },
-    remove: (row) => { write((list) => rows.remove(list, row)); },
-    move: (row, to) => { write((list) => rows.move(list, row, to)); },
+    get: () => read(state.get()),
+    "~tracking": { listOf: read, known: (items) => (disposed ? undefined : listOf(items)), keep, replace, ...(keyOf && { keyOf }) },
+    replace: unlessDisposed(write.replace),
+    insert: unlessDisposed(write.insert),
+    set: unlessDisposed(write.set),
+    remove: unlessDisposed(write.remove),
+    move: unlessDisposed(write.move),
     dispose() {
       if (disposed) return;
       disposed = true;
       release();
       stop();
       for (const row of settled.rows) stale.add(row);
-      settled = { items: [], rows: [] };
-      lists = new WeakMap();
+      settled = none;
       report();
     },
   };

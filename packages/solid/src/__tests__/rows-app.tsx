@@ -72,7 +72,8 @@ export function RowsApp(props: RowsAppProps) {
 
 /** The hydration keys of the list and of each row, by Solid version. */
 const keys = {
-  "2": { list: "_hk=0", row: (index: number) => `_hk=1${index}0` },
+  // `createRows` takes the first two.
+  "2": { list: "_hk=2", row: (index: number) => `_hk=3${index}0` },
   "1.9": { list: 'data-hk="00"', row: (index: number) => `data-hk="01${index}0"` },
   "1.8": { list: 'data-hk="0-0"', row: (index: number) => `data-hk="0-1-${index}-0"` },
 }[version];

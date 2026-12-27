@@ -1,24 +1,26 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Activity, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineForm } from "../../../core/src/define/definition.js";
-import { fieldRows, type RowsForm } from "../../../core/src/define/field-rows.js";
-import { fieldTiming, type Timed, type TimedHandle } from "../../../core/src/define/field-timing.js";
-import type { MountedForm } from "../../../core/src/define/headless.js";
-import { pipe } from "../../../core/src/define/pipe.js";
-import { withFields } from "../../../core/src/define/with-fields.js";
-import { type FieldsetError, withOutput } from "../../../core/src/define/with-output.js";
-import { each } from "../../../core/src/fields/each.js";
-import { field, validate } from "../../../core/src/fields/field.js";
-import type { FieldsetInput } from "../../../core/src/fields/fieldset.js";
-import { createSubmissionEngine } from "../../../core/src/submission/engine.js";
-import { debounceAsync } from "../../../core/src/validation/debounce-async.js";
-import type { FieldsetFailure } from "../../../core/src/validation/fieldset.js";
-import { validateAsync } from "../../../core/src/validation/validate-async.js";
-import { useFieldPending } from "../index.js";
-import { useFieldsForm, useFieldState } from "./headless.js";
+import {
+  debounceAsync,
+  define,
+  each,
+  field,
+  type FieldsetFailure,
+  fieldTiming,
+  pipe,
+  type TimedHandle,
+  useFieldPending,
+  useFieldState,
+  useForm,
+  validate,
+  validateAsync,
+  withFields,
+  withRows,
+  withTimedValidation,
+} from "../index.js";
 
-// The timed checks of `mountFields`, stopped and started by React's effects.
+// The timed checks of `useForm`, stopped and started by React's effects.
 // Testing Library renders everything here under StrictMode.
 
 /** One call of a check. It ignores its signal and settles by hand, like a request that can't be stopped. */
@@ -45,12 +47,12 @@ const fields = {
   name: field("", validate((value: string) => (value ? undefined : { message: "Required" })), ask),
   code: field("", ask, debounceAsync(300)),
 };
-type Fields = typeof fields;
-type SignupForm = Timed<Fields, MountedForm<FieldsetInput<Fields>, string, FieldsetError>>["form"];
 
-const definition = pipe(defineForm, withFields, withOutput)({ fields, onSubmit });
-const onInput = fieldTiming({ on: "input", onFailure });
-const onBlur = fieldTiming({ onFailure });
+const timeOnInput = withTimedValidation(fieldTiming({ on: "input", onFailure }));
+const onInput = pipe(define, withFields, timeOnInput)({ fields, onSubmit });
+const onBlur = pipe(define, withFields, withTimedValidation(fieldTiming({ onFailure })))({ fields, onSubmit });
+const useSignup = (definition: typeof onInput) => useForm(definition);
+type SignupForm = ReturnType<typeof useSignup>;
 let form: SignupForm;
 
 beforeEach(() => {
@@ -84,15 +86,14 @@ function TextField({ handle }: { readonly handle: TimedHandle<string> }) {
 }
 
 interface SignupProps {
-  readonly timing?: typeof onInput;
+  readonly definition?: typeof onInput;
   /** Checks the name in an effect, as a form that must resume its checks does. */
   readonly auto?: boolean;
 }
 
 function Signup(props: SignupProps) {
-  const timing = props.timing ?? onInput;
   const auto = props.auto ?? false;
-  const mounted = useFieldsForm({ definition, engine: createSubmissionEngine, timing });
+  const mounted = useSignup(props.definition ?? onInput);
   useEffect(() => expose(mounted), [mounted]);
   useEffect(() => {
     if (auto) void mounted.validate(["name"]);
@@ -106,11 +107,12 @@ function Signup(props: SignupProps) {
 }
 
 const teamFields = { members: each({ id: field(0), email: field("", ask, debounceAsync(300)) }, { keyOf: ({ id }) => id }) };
-type TeamForm = Timed<typeof teamFields, RowsForm<typeof teamFields, undefined>>["form"];
-const team = pipe(defineForm, withFields, withOutput)({
+const team = pipe(define, withFields, withRows, timeOnInput)({
   fields: teamFields,
   defaultValues: { members: [{ id: 1, email: "a" }, { id: 2, email: "b" }] },
 });
+const useTeam = () => useForm(team);
+type TeamForm = ReturnType<typeof useTeam>;
 let teamForm: TeamForm;
 
 function exposeTeam(mounted: TeamForm) {
@@ -119,7 +121,7 @@ function exposeTeam(mounted: TeamForm) {
 
 /** Its checks cover the whole array, so an edit of one row asks about every row. */
 function Team() {
-  const mounted = useFieldsForm({ definition: team, engine: createSubmissionEngine, rows: fieldRows(), timing: onInput });
+  const mounted = useTeam();
   useEffect(() => exposeTeam(mounted), [mounted]);
   return null;
 }
@@ -363,13 +365,13 @@ describe("an Activity", () => {
   });
 
   it("remembers which fields had their first check", async () => {
-    const { rerender } = render(page("visible", { timing: onBlur }));
+    const { rerender } = render(page("visible", { definition: onBlur }));
     type("name", "a");
     fireEvent.blur(input("name"));
     expect(asked()).toEqual(["a"]);
-    rerender(page("hidden", { timing: onBlur }));
+    rerender(page("hidden", { definition: onBlur }));
     act(() => form.field("code").handleBlur());
-    rerender(page("visible", { timing: onBlur }));
+    rerender(page("visible", { definition: onBlur }));
 
     type("name", "ab");
     expect(asked()).toEqual(["a", "ab"]);

@@ -7,11 +7,8 @@ import type { RowsForm } from "../../../core/src/define/field-rows.js";
 import { pipe } from "../../../core/src/define/pipe.js";
 import { withFields } from "../../../core/src/define/with-fields.js";
 import { withOutput } from "../../../core/src/define/with-output.js";
-import { each } from "../../../core/src/fields/each.js";
-import { field } from "../../../core/src/fields/field.js";
-import type { Row } from "../../../core/src/fields/rows.js";
-import { createSubmissionEngine } from "../../../core/src/submission/engine.js";
 import type { AsyncChecks } from "../../../core/src/validation/async.js";
+import { createSubmissionEngine, each, field, type Row } from "../index.js";
 import { useCheckedRows, useRows } from "./headless.js";
 import { settle } from "./helpers.js";
 

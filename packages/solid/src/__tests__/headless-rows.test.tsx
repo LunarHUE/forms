@@ -1,19 +1,24 @@
 import { For } from "solid-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { defineForm } from "../../../core/src/define/definition.js";
-import { fieldRows } from "../../../core/src/define/field-rows.js";
-import { pipe } from "../../../core/src/define/pipe.js";
-import { withFields } from "../../../core/src/define/with-fields.js";
-import { withOutput } from "../../../core/src/define/with-output.js";
-import { each } from "../../../core/src/fields/each.js";
-import { field, validate } from "../../../core/src/fields/field.js";
-import type { Row } from "../../../core/src/fields/rows.js";
-import { createSubmissionEngine } from "../../../core/src/submission/engine.js";
+import {
+  createFieldState,
+  createForm,
+  createRows,
+  define,
+  each,
+  field,
+  type FieldsetError,
+  pipe,
+  type Row,
+  validate,
+  withFields,
+  withRows,
+  withValidation,
+} from "../index.js";
 import { getAs, mount, settle, typeText } from "./dom.js";
-import { createFieldsForm, createRowsSource, type SolidRowsForm } from "./headless-form.js";
 import { createEffect } from "./solid.js";
 
-// The rows of `mountFields`, through the adapter in headless-form.ts.
+// The rows of `createForm`, checked on a submit.
 
 const members = each(
   { id: field(0), email: field("", validate((value: string) => (value ? undefined : { message: "Required" }))) },
@@ -23,8 +28,9 @@ const fields = { title: field(""), members };
 const start = { title: "Team", members: [{ id: 1, email: "a" }, { id: 2, email: "" }, { id: 3, email: "c" }] };
 
 const onSubmit = vi.fn<(values: typeof start) => Promise<string>>();
-const team = pipe(defineForm, withFields, withOutput)({ fields, defaultValues: start, onSubmit });
-type TeamForm = SolidRowsForm<typeof fields, string>;
+const team = pipe(define, withFields, withRows, withValidation)({ fields, defaultValues: start, onSubmit });
+const createTeam = () => createForm(team);
+type TeamForm = ReturnType<typeof createTeam>;
 
 beforeEach(() => {
   onSubmit.mockReset().mockResolvedValue("saved");
@@ -36,12 +42,11 @@ interface MemberRowProps {
   readonly onLive: (change: 1 | -1) => void;
 }
 
-/** Subscribes on its own and finds its item by its row, so it wakes on every commit of the array. */
 function MemberRow(props: MemberRowProps) {
   // Each row belongs to one form for good, so reading the props once is enough.
   const { form, row, onLive } = props;
   const rows = form.rows("members");
-  const handle = form.field("members");
+  const handle = rows.field(row, "email");
   const subscribe: typeof handle.subscribe = (listener) => {
     const stop = handle.subscribe(listener);
     onLive(1);
@@ -50,33 +55,27 @@ function MemberRow(props: MemberRowProps) {
       stop();
     };
   };
-  const state = createRowsSource({ ...handle, subscribe }, rows);
-  const index = () => state().rows.indexOf(row);
-  const item = () => state().value[index()];
-  const errors = () => state().errors.flatMap(({ message, path }) => (path?.[1] === index() ? [message] : []));
+  const email = createFieldState({ ...handle, subscribe });
+  const id = createFieldState(rows.field(row, "id"));
   return (
     <li>
-      <input
-        value={item()?.email ?? ""}
-        onInput={(event) => rows.set(row, { id: item()?.id ?? 0, email: event.currentTarget.value })}
-      />
-      <span>{`${item()?.id ?? "gone"}: ${errors().join(", ")}`.trim()}</span>
+      <input value={email().value} onInput={(event) => handle.setValue(event.currentTarget.value)} />
+      <span>{`${id().value}: ${email().errors.map(({ message }) => message).join(", ")}`.trim()}</span>
     </li>
   );
 }
 
 function mountTeam() {
-  const onStale = vi.fn<(row: Row) => void>();
   let live = 0;
   let made: TeamForm | undefined;
   const { host, dispose } = mount(() => {
-    const form = createFieldsForm({ definition: team, engine: createSubmissionEngine, rows: fieldRows({ onStale }) });
+    const form = createTeam();
     made = form;
-    const state = createRowsSource(form.field("members"), form.rows("members"));
+    const list = createRows(form.rows("members"));
     return (
       <section>
         <ul>
-          <For each={state().rows}>{(row) => <MemberRow form={form} row={row} onLive={(change) => (live += change)} />}</For>
+          <For each={list()}>{(row) => <MemberRow form={form} row={row} onLive={(change) => (live += change)} />}</For>
         </ul>
         <output>{form.status().status}</output>
       </section>
@@ -88,7 +87,6 @@ function mountTeam() {
   return {
     form,
     rows,
-    onStale,
     dispose,
     live: () => live,
     /** The row of the member with this id. */
@@ -114,7 +112,7 @@ const untouched = ["1:", "2:", "3:"];
 
 describe("rows", () => {
   it("keeps each row's element and subscription through a move, and drops those of a removed row", async () => {
-    const { rows, row, inputs, shown, live, onStale } = mountTeam();
+    const { rows, row, inputs, shown, live } = mountTeam();
     expect([shown(), live()]).toEqual([untouched, 3]);
     const [a, b, c] = inputs();
 
@@ -123,7 +121,6 @@ describe("rows", () => {
     expect(shown()).toEqual(["3:", "1:", "2:"]);
     expect(inputs().map((input) => [a, b, c].indexOf(input))).toEqual([2, 0, 1]);
     expect(live()).toBe(3);
-    expect(onStale).not.toHaveBeenCalled();
 
     const removed = row(1);
     rows.remove(removed);
@@ -131,7 +128,9 @@ describe("rows", () => {
     expect(shown()).toEqual(["3:", "2:"]);
     expect(inputs().map((input) => [a, b, c].indexOf(input))).toEqual([2, 1]);
     expect(live()).toBe(2);
-    expect(onStale.mock.calls).toEqual([[removed]]);
+    rows.set(removed, { id: 1, email: "late" });
+    await settle();
+    expect(shown()).toEqual(["3:", "2:"]);
 
     if (b) typeText(b, "b");
     await settle();
@@ -143,13 +142,15 @@ describe("rows", () => {
     const seen: string[] = [];
     let form: TeamForm | undefined;
     mount(() => {
-      const made = createFieldsForm({ definition: team, engine: createSubmissionEngine, rows: fieldRows() });
+      const made = createTeam();
       form = made;
-      const state = createRowsSource(made.field("members"), made.rows("members"));
+      const state = createFieldState(made.field("members"));
+      const rows = made.rows("members");
+      const order = createRows(rows);
       createEffect(
         () => {
-          const { value, rows, errors } = state();
-          return `${value.map(({ id }) => id).join("")} ${rows.map(({ id }) => id).join("")} ${errors.map(({ path }) => path?.join(".")).join()}`;
+          const { value, errors }: { readonly value: readonly { readonly id: number }[]; readonly errors: readonly FieldsetError[] } = state();
+          return `${value.map(({ id }) => id).join("")} ${order().map(({ id }) => id).join("")} ${errors.map(({ path }) => path?.join(".")).join()}`;
         },
         (text) => void seen.push(text),
       );
@@ -248,26 +249,20 @@ it("keeps two forms of one definition apart, also when one unmounts", async () =
   await second.submit();
   first.dispose();
   expect(second.live()).toBe(3);
-  expect(second.onStale).not.toHaveBeenCalled();
   second.rows.move(second.row(3), 0);
   await settle();
   expect(second.shown()).toEqual(["3:", "1:", "2: Required"]);
 });
 
-it("lets go of the rows and the pending submission on unmount", async () => {
-  const { form, rows, row, live, onStale, dispose } = mountTeam();
+it("lets go of the subscriptions and the pending submission on unmount", async () => {
+  const { form, rows, row, live, dispose } = mountTeam();
   rows.remove(row(2));
   await settle();
-  onStale.mockClear();
   onSubmit.mockReturnValue(new Promise(() => {}));
   const pending = form.submit();
   await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
-  const { rows: left } = rows.get();
   dispose();
   expect(live()).toBe(0);
-  expect(onStale.mock.calls).toEqual(left.map((gone) => [gone]));
-  expect(rows.get().rows).toEqual([]);
-  rows.insert(0, { id: 4, email: "d" });
   expect(form.get().values.members.map(({ id }) => id)).toEqual([1, 3]);
   expect(await pending).toMatchObject({ status: "cancelled" });
   expect(await form.submit()).toMatchObject({ status: "cancelled" });

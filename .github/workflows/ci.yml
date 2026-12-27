@@ -54,6 +54,10 @@ jobs:
       - if: steps.setup.outputs.docs-only != 'true'
         run: bun run build
       - if: steps.setup.outputs.docs-only != 'true'
+        run: bun run size
+      - if: steps.setup.outputs.docs-only != 'true'
+        run: bun scripts/check-feature-retention.mjs
+      - if: steps.setup.outputs.docs-only != 'true'
         run: bun run check:package
       - if: steps.setup.outputs.docs-only != 'true'
         run: bun run check:consumer-types

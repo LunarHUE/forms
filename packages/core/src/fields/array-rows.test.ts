@@ -241,13 +241,13 @@ describe("writes to the form itself", () => {
     expect(shown()).toBe("k0:1 k3:4");
   });
 
-  it("makes new rows for an array that comes back later, whoever wrote it first", () => {
+  it("gives an array that comes back later the rows it had, whoever wrote it first", () => {
     const { form, members, shown, team } = mount();
     members.move(rowAt(members, 0), 2);
     const moved = team();
     form.setValue("members", [d]);
     form.setValue("members", moved);
-    expect(shown()).toBe("k4:2 k5:3 k6:1");
+    expect(shown()).toBe("k1:2 k2:3 k0:1");
     let draft: readonly Member[] = [];
     expect(() => form.run(() => {
       members.insert(0, d);
@@ -256,7 +256,7 @@ describe("writes to the form itself", () => {
       undo();
     })).toThrow("undo");
     form.setValue("members", draft);
-    expect(shown()).toBe("k8:4 k4:2 k5:3 k6:1");
+    expect(shown()).toBe("k4:4 k1:2 k2:3 k0:1");
   });
 
   it("keeps every row when a run ends on the array it started with", () => {
@@ -305,18 +305,18 @@ describe("writes to the form itself", () => {
     expect(stale).toEqual(["k0", "k2"]);
   });
 
-  it("keeps the rows that a reset leaves, and never brings a removed one back", () => {
+  it("brings the rows back with the array that a reset puts back, removed ones too", () => {
     const { form, members, shown } = mount();
     const removed = rowAt(members, 0);
     members.remove(removed);
     members.move(rowAt(members, 1), 0);
     form.reset();
-    expect(shown()).toBe("k3:1 k1:2 k2:3");
-    expect(rowAt(members, 0)).not.toBe(removed);
+    expect(shown()).toBe("k0:1 k1:2 k2:3");
+    expect(rowAt(members, 0)).toBe(removed);
     form.reset({ values: { title: "New", members: [c, d] } });
-    expect(shown()).toBe("k2:3 k4:4");
+    expect(shown()).toBe("k2:3 k3:4");
     form.reset({ to: "initial" });
-    expect(shown()).toBe("k5:1 k6:2 k2:3");
+    expect(shown()).toBe("k0:1 k1:2 k2:3");
   });
 
   it("gives an item that a write dropped a new row, also within one run", () => {

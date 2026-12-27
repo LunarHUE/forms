@@ -8,7 +8,7 @@ import { errorList } from "../internal/write.js";
 import type { DeepReadonly } from "../value.js";
 import type { EachField } from "./each.js";
 import type { Fieldset, FieldsetInput } from "./fieldset.js";
-import { createRows, type Row, type RowList } from "./rows.js";
+import { createRowTracker, indexOfRow, type Row, type RowList } from "./rows.js";
 
 /** What `RowFieldHandle` reads. It keeps its identity until its contents change. */
 export interface RowFieldState<T> {
@@ -29,9 +29,9 @@ export interface RowFieldHandle<T> {
   /** Internal: the state the form started with, which the adapters hydrate with. The current one for a row added later. */
   readonly "~initial": (this: void) => RowFieldState<T>;
   /**
-   * Calls `listener` after each commit that changed the array, its baseline, its errors
-   * or this field's `touched`, so also when this state is the same. `get` then returns the
-   * same object. Returns the function that unsubscribes.
+   * Calls `listener` after each commit that changed this field's state. An edit of
+   * another field or row, or a move, isn't one. Neither is the row's removal, after
+   * which the state stays. Returns the function that unsubscribes.
    */
   subscribe(this: void, listener: () => void): () => void;
   /** Replaces the value as a user edit of the array. Does nothing when the row is gone. */
@@ -88,8 +88,10 @@ export type NestedRows<F extends Fieldset> = <K extends EachKey<F>>(this: void, 
 
 type Item = Readonly<Record<string, unknown>>;
 
-/** An item in the form's values or in its baseline. Undefined when that one doesn't have it. */
-type ItemIn = (this: void, member: "values" | "baseline") => Item | undefined;
+type Snapshot = FormStateSnapshot<Item, unknown>;
+
+/** An item in the values or the baseline of `state`, by default the form's current one. Undefined when that one doesn't have it. */
+type ItemIn = (this: void, member: "values" | "baseline", state?: Snapshot) => Item | undefined;
 
 /** Property names and row indexes from the root of the form. */
 type ErrorPath = readonly (string | number)[];
@@ -101,7 +103,7 @@ interface ArrayHandle extends Pick<RowFieldHandle<unknown>, "setValue" | "subscr
   readonly "~path": (this: void) => ErrorPath;
 }
 
-/** An error that `setErrors` of a row's field made. */
+/** An error attached to a row field, with its current path from the form root. */
 interface PlacedError extends FormError {
   readonly path: ErrorPath;
 }
@@ -112,7 +114,7 @@ export type Place = (this: void) => { readonly item: Item; readonly value: unkno
 /** A form's field, which takes what the internal handle does. */
 interface FormField extends Omit<ArrayHandle, "~path"> {
   readonly key: string;
-  readonly setErrors: (this: void, errors: readonly FormError[]) => void;
+  readonly setErrors: (this: void, errors: readonly FormError[], relocating?: boolean) => void;
   readonly get: (this: void) => { readonly touched: boolean };
   readonly setTouched: (this: void, touched: boolean, cells: readonly Cell[]) => void;
 }
@@ -121,7 +123,7 @@ interface FormField extends Omit<ArrayHandle, "~path"> {
 export type RootHandle = FormField & ArrayHandle;
 
 /** The form around the rows, with the internal parts that its public type leaves out. */
-export interface FormAround extends Pick<TransactionState<FormStateSnapshot<Item, unknown>>, "get" | "run" | "subscribe" | "beforeWrite"> {
+export interface FormAround extends Pick<TransactionState<Snapshot>, "get" | "run" | "subscribe" | "beforeWrite"> {
   readonly field: (this: void, key: string) => FormField;
 }
 
@@ -153,18 +155,24 @@ export interface CellHandle extends RowFieldHandle<unknown>, Pick<ArrayHandle, "
 /** The row field of each error that is on one. It never changes, so it is still right after a rollback. */
 export const places = new WeakMap<object, Place>();
 
-const placed = (error: FormError, place: Place): FormError => {
-  const copy = { ...error, path: place()?.path };
+const placed = (error: FormError, place: Place, path = place()?.path): FormError => {
+  const copy = { ...error, path };
   places.set(copy, place);
   return copy;
 };
 
 // The record holds only lists of errors.
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-const errorsAt = (form: FormAround, key: string) => listAt(form.get().errors, key) as readonly PlacedError[];
+const errorsAt = (state: Snapshot, key: string) => listAt(state.errors, key) as readonly PlacedError[];
 
 /** Those that `setErrors` put there. The validation moves its own issues, which come first. */
-const userErrorsAt = (form: FormAround, key: string) => errorsAt(form, key).slice(listAt(form.get().issues, key).length);
+const userErrorsAt = (form: FormAround, key: string) => errorsAt(form.get(), key).slice(listAt(form.get().issues, key).length);
+
+/** A group inside a row has one handle, but rejection can name a field within it. */
+function leaf(value: unknown, tail: ErrorPath): unknown {
+  for (const key of tail) value = typeof value === "object" && value !== null ? own(value, key) : undefined;
+  return value;
+}
 
 /**
  * Wraps the form's `each` field so that a write to it keeps the errors on fields of
@@ -186,9 +194,13 @@ export const keepErrors = (field: FormField, form: FormAround): RootHandle => ({
         held.flatMap(([error, was]) => {
           const place = places.get(error);
           const now = place?.();
-          if (edited ? !now || !Object.is(now.value, was?.value) : place && !now) return [];
-          return !place || !now || sameEntries(now.path, error.path) ? error : placed(error, place);
+          if (!place) return edited ? [] : error;
+          if (!now || !was) return [];
+          const tail = error.path.slice(was.path.length);
+          if (edited && !Object.is(leaf(now.value, tail), leaf(was.value, tail))) return [];
+          return sameEntries(now.path, was.path) ? error : placed(error, place, [...now.path, ...tail]);
         }),
+        true,
       );
     });
   },
@@ -226,15 +238,12 @@ export function createItemRows(
   };
 }
 
-const none: RowList<never> = { items: [], rows: [] };
-
-const itemOf = (list: RowList<Item> | undefined, row: Row): Item | undefined => list?.items[list.rows.indexOf(row)];
+const itemOf = (list: RowList<Item> | undefined, row: Row): Item | undefined => list?.items[indexOfRow(list.rows, row)];
 
 /**
  * Keeps the rows of the array at `key` of its `parent` in step with whoever writes to
- * it, as long as `track` gets each value first. Unlike `createArrayRows` it
- * reports no stale rows and has no `dispose`. The form holds the top-level
- * rows and each row those inside it, and they go away together.
+ * it, as long as `track` gets each value first. It has no `dispose`. The form
+ * holds the top-level rows and each row those inside it, and they go away together.
  */
 function createKeyedRows(
   each: EachField,
@@ -244,33 +253,29 @@ function createKeyedRows(
   form: FormAround,
   root: RootHandle,
 ): TrackedRows {
-  // The field's rows are what its `keyOf` takes.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const rows = createRows<Item>(each.keyOf as never);
-  // By array, so a rollback or a reset that puts back an array puts back its rows.
-  const lists = new WeakMap<object, RowList<Item>>();
-  /** The first list tracked. */
-  let first: RowList<Item> = none;
-  /** The last list read, which stays once the row that the array is in is gone. */
-  let last = first;
-  // `track` has seen every array in either one.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const listIn = (member: "values" | "baseline") => lists.get(parent(member)?.[key] as object);
-  const get = () => (last = listIn("values") ?? last);
-  /** The list that `edit` is writing. */
-  let written = first;
-
-  /** Writes the list that `change` makes. */
-  const edit = <A extends readonly unknown[]>(change: (list: RowList<Item>, ...args: A) => RowList<Item>) => (...args: A): void => {
-    written = change(get(), ...args);
-    array.setValue(written.items);
-  };
-  const set = edit(rows.set);
+  const holdsRows = Object.values(each.row).some((node) => own(node, "~each"));
+  const tracker = createRowTracker<Item>(
+    // The field's rows are what its `keyOf` takes.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    each.keyOf as never,
+    () => parent("values")?.[key],
+    array.setValue,
+    (list, before) => {
+      if (!holdsRows) return;
+      for (const [index, row] of list.rows.entries()) {
+        const item = list.items[index];
+        // The arrays in an item that was there before are tracked.
+        if (item && item !== itemOf(before, row)) partsOf(row).track(item);
+      }
+    },
+  );
+  const { get, first, write } = tracker;
+  const listIn = (member: "values" | "baseline", state?: Snapshot) => tracker.listOf(parent(member, state)?.[key]);
 
   /** The handles of one row's fields and the rows inside it. */
   const partsOf = memo(new WeakMap<Row, ItemRows & { readonly field: (name: string) => CellHandle }>(), (row) => {
-    const item: ItemIn = (member) => itemOf(listIn(member), row);
-    const started = itemOf(first, row);
+    const item: ItemIn = (member, state) => itemOf(listIn(member, state), row);
+    const started = itemOf(first(), row);
 
     const field = memo(new Map<string, CellHandle>(), (name) => {
       // One for each field, since the function is the field's identity.
@@ -279,8 +284,20 @@ function createKeyedRows(
         const now = item("values");
         return now && { item: now, value: now[name], path: path() };
       };
-      const path = () => [...array["~path"](), get().rows.indexOf(row), name];
+      const path = () => [...array["~path"](), indexOfRow(get().rows, row), name];
       const isTouched = (state = form.get()) => cellsOf(state).includes(cell);
+      const errorsIn = (state: Snapshot) => errorsAt(state, root.key).filter((error) => places.get(error) === cell);
+      /** Whether this field differs between two states. It runs for every listener on every commit, so it makes no state. */
+      const differs = (now: Snapshot, previous: Snapshot): boolean => {
+        if (isTouched(now) !== isTouched(previous)) return true;
+        if (sameFieldIn(now, previous, root.key, ["values", "baseline"])) return false;
+        const [is, was] = [item("values", now), item("values", previous)];
+        if (!is) return false;
+        if (!was || !Object.is(is[name], was[name])) return true;
+        const [base, old] = [item("baseline", now)?.[name], item("baseline", previous)?.[name]];
+        if (!Object.is(base, old) && equalValues(is[name], base) !== equalValues(is[name], old)) return true;
+        return !sameEntries(errorsIn(now), errorsIn(previous));
+      };
       const initial: RowFieldState<unknown> = { value: started?.[name], dirty: false, touched: false, errors: [] };
       // The last state read. A row can be gone before a late component hydrates with it, so its first one counts.
       let state = initial;
@@ -292,7 +309,7 @@ function createKeyedRows(
             value,
             dirty: !equalValues(value, item("baseline")?.[name]),
             touched: isTouched(),
-            errors: errorsAt(form, root.key).filter((error) => places.get(error) === cell),
+            errors: errorsIn(form.get()),
           };
           if (!sameState(next, state)) state = next;
         }
@@ -306,15 +323,11 @@ function createKeyedRows(
         "~initial": () => (started ? initial : read()),
         subscribe: (listener) =>
           form.subscribe((now, previous) => {
-            if (
-              !sameFieldIn(now, previous, root.key, ["values", "baseline"]) ||
-              isTouched(now) !== isTouched(previous)
-            )
-              listener();
+            if (differs(now, previous)) listener();
           }),
         setValue(value) {
           const now = cell();
-          if (now && !Object.is(now.value, value)) set(row, { ...now.item, [name]: value });
+          if (now && !Object.is(now.value, value)) write.set(row, { ...now.item, [name]: value });
         },
         setTouched(on = true) {
           const cells = cellsOf(form.get());
@@ -331,27 +344,41 @@ function createKeyedRows(
 
   return {
     get,
-    "~initial": () => first,
-    "~track"(items) {
-      if (lists.has(items)) return;
-      // The form still has the previous array. An edit comes with its own rows, so they aren't matched by key.
-      const list = written.items === items ? written : rows.replace(get(), items);
-      // Before the rows inside, whose handles start with it.
-      if (first === none) last = first = list;
-      for (const [index, row] of list.rows.entries()) {
-        // The list has a row for each item.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        partsOf(row).track(items[index] as Item);
-      }
-      // Last, so that an array refused for the rows inside it is refused again.
-      lists.set(items, list);
-    },
+    "~initial": first,
+    "~track": tracker.track,
     subscribe: array.subscribe,
     field: (row, name) => partsOf(row).field(name),
     rows: (row, name) => partsOf(row).rows(name),
-    insert: edit(rows.insert),
-    set,
-    remove: edit(rows.remove),
-    move: edit(rows.move),
+    insert: write.insert,
+    set: write.set,
+    remove: write.remove,
+    move: write.move,
   };
+}
+
+/**
+ * Finds the deepest row or row field that `path` leads to. `rows` are those of
+ * the array that `path` is in up to segment `at`, and `array` tells where that is,
+ * or undefined once a row around it is gone.
+ */
+export function findPlace(rows: TrackedRows, array: () => Pick<NonNullable<ReturnType<Place>>, "path"> | undefined, path: readonly PropertyKey[], at: number): Place | undefined {
+  const row = rows.get().rows[Number(path[at])];
+  if (!row) return undefined;
+  if (path.length === at + 1) {
+    return () => {
+      const around = array();
+      // `rows` still has its last list then.
+      if (!around) return undefined;
+      const { items, rows: list } = rows.get();
+      const index = list.indexOf(row);
+      const item = items[index];
+      return item && { item, value: item, path: [...around.path, index] };
+    };
+  }
+  const name = String(path[at + 1]);
+  // The handles of a row's fields have what `CellHandle` adds, which their public type leaves out.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const field = rows.field(row, name as never) as unknown as CellHandle;
+  const inner = rows.rows(row, name);
+  return (inner && findPlace(inner, field["~cell"], path, at + 2)) ?? field["~cell"];
 }

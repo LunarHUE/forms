@@ -1,14 +1,17 @@
 // The Solid calls the adapter makes that differ between Solid 1 and Solid 2,
 // for Solid 1. See `solid2.ts`, which exports the same names with the same types.
 import {
+  createEffect,
   createSignal as signal,
   onCleanup,
   runWithOwner,
   sharedConfig,
+  untrack,
   type Owner,
   type Signal,
 } from "solid-js";
 
+export { createMemo } from "solid-js";
 export { isServer } from "solid-js/web";
 
 /** What both majors take in a signal's options. Solid 1 has no owned-write check, so it ignores `ownedWrite`. */
@@ -24,6 +27,14 @@ export const isHydrating = (): boolean => sharedConfig.context != null;
 
 /** Runs `fn` after the first render, before the effects made after this call. Never on the server. */
 export { onMount as onMounted } from "solid-js";
+
+/** Runs `fn` after each change of `source` is in the DOM, in the update that made it. Never on the server. */
+export const onRendered = (source: () => unknown, fn: () => void): void => {
+  createEffect(() => {
+    source();
+    untrack(fn);
+  });
+};
 
 /** Returns a check that is true once `owner` is disposed. Solid 1 keeps no such flag, so a cleanup sets one. */
 export function disposal(owner: Owner): () => boolean {

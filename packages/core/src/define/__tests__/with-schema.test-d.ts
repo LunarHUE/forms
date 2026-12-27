@@ -58,6 +58,10 @@ declare const list: StandardSchemaV1<{ a: string }, string[]>;
 declare const either: StandardSchemaV1<{ a: string } | { b: string }>;
 declare const keyed: StandardSchemaV1<{ a: string; at: { b: string } }>;
 
+const optional = (_schema: StandardSchemaV1): { value: { a: string; at?: { b: string } } } | undefined => undefined;
+const mixed = (_schema: StandardSchemaV1): { value: string | string[] | { a: string; at: { b: string } } } => ({ value: "" });
+const unknowing = (_schema: StandardSchemaV1): { value: unknown } | undefined => undefined;
+
 describe("schemas as fields", () => {
   const schemas = { name: text, age: count, role };
 
@@ -147,6 +151,23 @@ describe("a schema for the form", () => {
     defineForm({ schema: user, extraFields: { seats: count }, defaultValues });
   });
 
+  it("reports a refused override alone, and not the default values too", () => {
+    // Each `fields` is on a line of its own, so another error would show.
+    const refused = defineForm({
+      schema: user,
+      // @ts-expect-error the form's schema validates it already
+      fields: { name: text },
+      defaultValues,
+    });
+    expectTypeOf<InputOf<typeof refused>>().toEqualTypeOf<Input>();
+    defineForm({
+      schema: user,
+      // @ts-expect-error the name is text
+      fields: { name: field(1) },
+      defaultValues,
+    });
+  });
+
   it("refuses fields that don't fit", () => {
     // @ts-expect-error the form's schema validates it already
     defineForm({ schema: user, fields: { name: text }, defaultValues });
@@ -173,8 +194,31 @@ describe("a schema for the form", () => {
     defineForm({ schema: text, defaultValues: {} });
   });
 
-  it("asks for no defaults of a schema that defaultOf takes", () => {
-    const defineAny = pipe(define, withFields, withValidation, withSchema({ defaultOf: (_schema: StandardSchemaV1) => undefined }));
+  it("asks for the keys that the type of defaultOf doesn't have", () => {
+    const defineSome = pipe(define, withFields, withValidation, withSchema({ defaultOf: (_schema: StandardSchemaV1) => ({ value: { a: "" } }) }));
+    // @ts-expect-error at has none
+    defineSome({ schema: keyed });
+    // @ts-expect-error nor here
+    defineSome({ schema: keyed, defaultValues: { a: "" } });
+    const some = defineSome({ schema: keyed, defaultValues: { at: { b: "" } } });
+    expectTypeOf<InputOf<typeof some>>().toEqualTypeOf<{ a: string; at: { b: string } }>();
+    defineSome({ schema: keyed, fields: { at: { b: field("") } } });
+    // @ts-expect-error at may be missing
+    pipe(define, withFields, withValidation, withSchema({ defaultOf: optional }))({ schema: keyed });
+    const defineNone = pipe(define, withFields, withValidation, withSchema({ defaultOf: (_schema: StandardSchemaV1) => undefined }));
+    // @ts-expect-error it never gives one
+    defineNone({ schema: keyed, defaultValues: { a: "" } });
+    defineNone({ schema: keyed, defaultValues: { a: "", at: { b: "" } } });
+    // The other values are for schemas of fields.
+    pipe(define, withFields, withValidation, withSchema({ defaultOf: mixed }))({ schema: keyed });
+    const defineText = pipe(define, withFields, withValidation, withSchema({ defaultOf: (_schema: StandardSchemaV1) => ({ value: "" }) }));
+    // @ts-expect-error text has no keys
+    defineText({ schema: keyed });
+    defineText({ fields: { name: text } });
+  });
+
+  it("asks for no defaults of a schema that defaultOf takes, when its type doesn't tell the keys", () => {
+    const defineAny = pipe(define, withFields, withValidation, withSchema({ defaultOf: unknowing }));
     defineAny({ schema: keyed });
     const form = defineAny({ schema: keyed, fields: { a: field(required), at: { b: field(required) } }, extraFields: { c: field("") } });
     expectTypeOf<InputOf<typeof form>>().toEqualTypeOf<{ a: string; at: { b: string }; c: string }>();
@@ -189,6 +233,19 @@ describe("the steps before it", () => {
     pipe(define, withFields, withSchema());
     // @ts-expect-error withFields is missing
     pipe(define, withValidation, withSchema());
+    // @ts-expect-error only one schema step
+    pipe(define, withFields, withValidation, withSchema(), withSchema());
+    // @ts-expect-error there is only one validation
+    pipe(define, withFields, withValidation, withTimedValidation(fieldTiming()));
+    type StepError<Make extends (define: never) => unknown> = Extract<Parameters<Make>[0], { readonly optionError: string }>["optionError"];
+    const schemaStep = withSchema();
+    const plain = pipe(define, withFields);
+    const checked = pipe(define, withFields, withValidation);
+    const whole = schemaStep(checked);
+    expectTypeOf<StepError<typeof schemaStep<typeof plain>>>().toEqualTypeOf<"Add withValidation or withTimedValidation before this step.">();
+    expectTypeOf<StepError<typeof schemaStep<typeof whole>>>().toEqualTypeOf<"Use withSchema once, after validation and before submission.">();
+    expectTypeOf<StepError<typeof withValidation<typeof checked>>>().toEqualTypeOf<"The form already has validation. Use one of withValidation and withTimedValidation.">();
+    expectTypeOf<StepError<typeof withValidation<typeof define>>>().toEqualTypeOf<"Add withFields before this step.">();
     expectTypeOf(pipe(define, withFields, withValidation, withSchema())).toBeFunction();
   });
 

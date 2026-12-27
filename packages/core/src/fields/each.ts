@@ -38,9 +38,8 @@ export interface EachOptions<T extends Fieldset> {
  * const member = { id: field(""), email: field("", validate(required)), role: field(validate(knownRole)) };
  * const members = each(member, { keyOf: (row) => row.id });
  *
- * const define = pipe(defineForm, withFields);
- * const team = define({ fields: { name: field(""), members: field(members, validate(notEmpty)) } });
- * const row = fieldsetDefaults(members.row, { id: newId(), role: "user" });
+ * const defineTeam = pipe(define, withFields, withRows, withValidation);
+ * const team = defineTeam({ fields: { name: field(""), members: field(members, validate(notEmpty)) } });
  * ```
  */
 export function each<T extends Fieldset>(rowFields: T, options: EachOptions<NoInfer<T>> = {}): EachField<T> {

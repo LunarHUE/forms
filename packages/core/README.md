@@ -45,11 +45,14 @@ Mount the definition with your adapter's `useForm` or `createForm`.
 | `withFields`, `field`, `withRows`, `each` | Declare fields and lists with keyed rows |
 | `withValidation`, `withTimedValidation`, `withSchema` | Check on submit, check while the user types, and use a Standard Schema for the whole form |
 | `validate`, `validateWith`, `validateAsync`, `validateRows`, `validateWhen`, `submitWhen`, `schemaField`, `debounceAsync` | Put checks and conditions on a field |
-| `withFeatures`, `withHistory`, `withPersist`, `withRebase`, `withStore`, `withStoreRebase` | Add undo, saved drafts, fresh server data and a store you own |
+| `withFeature`, `withFeatures`, `withHistory`, `withPersist`, `withRebase`, `withStore`, `withStoreRebase` | Add custom per-form APIs, undo, saved drafts, fresh server data and a store you own |
+| `withSubmission`, `withReject` | Add typed submit arguments and server errors, or server errors alone |
+| `withRowErrors` | After either submission step, reject nested names such as `members.0.email` using submitted indexes. Use `keyOf` to follow reordered rows. |
+| `withAutosave`, `withBaselineOnSubmit` | Save edits after a delay and mark the submitted values clean on success |
 | `webSubmit` | Connects a form to a `<form>` element and its submit buttons |
 
 ## More
 
-The [main README](https://github.com/LunarHUE/forms#readme) has a full example.
+See the [React](https://github.com/LunarHUE/forms/tree/main/packages/react) and [Solid](https://github.com/LunarHUE/forms/tree/main/packages/solid) packages for mounting examples.
 
 MIT licensed.

@@ -2,12 +2,12 @@ import type { FormError } from "../errors.js";
 import type { EachField } from "../fields/each.js";
 import type { Field, FieldCondition, FieldError } from "../fields/field.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
-import { parseField, type SchemaField } from "../fields/schema.js";
+import { isSchema, issuePath, parseField, type SchemaField } from "../fields/schema.js";
 import { own } from "../internal/equality.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
-import type { DeepReadonly, PlatformAbortSignal } from "../value.js";
+import type { PlatformAbortSignal } from "../value.js";
 import { checkField, type CheckFailure, type FieldReads } from "./check.js";
-import type { DependencyName } from "./dependencies.js";
+import type { DependencyName, Unreadable } from "./dependencies.js";
 import type { AsyncField, CheckWaits, StartedChecks } from "./validate-async.js";
 
 /** Where something went wrong, from the root of the fieldset. A schema may report symbols, which `Path` leaves out. */
@@ -93,11 +93,6 @@ export type ScopedOutput<T, Keys extends readonly string[]> = Keys extends unkno
     >
   : never;
 
-/** The keys of `Reads` that `Values` lacks or has with a type the check can't take. Readonly doesn't count. */
-type Unreadable<Reads, Values> = {
-  [K in keyof Reads & string]: DeepReadonly<Values> extends DeepReadonly<Pick<Reads, K>> ? never : K;
-}[keyof Reads & string];
-
 /** `unknown` when the group that `F` is in has everything its checks read. */
 type CheckReads<F, Group> = unknown extends FieldReads<F>
   ? unknown
@@ -141,11 +136,8 @@ const isField = (node: Field<unknown> | Fieldset): node is Field<unknown> => own
 const isEachField = (field: Field<unknown>): field is EachField => own(field, "~each") === true;
 const isAsyncField = (field: Field<unknown>): field is Field<unknown> & AsyncField => own(field, "~async") !== undefined;
 
-/** Looks for the schema itself, since a step may add other metadata named `schema`. A schema can be a function. */
-const isSchemaField = (field: Field<unknown>): field is SchemaField => {
-  const schema = own(field, "schema");
-  return (isObject(schema) || typeof schema === "function") && "~standard" in schema;
-};
+/** Looks for the schema itself, since a step may add other metadata named `schema`. */
+const isSchemaField = (field: Field<unknown>): field is SchemaField => isSchema(own(field, "schema"));
 
 const holds = (conditions: readonly FieldCondition[] = [], value: unknown, siblings: object): boolean =>
   // Each condition takes the field's input and its siblings, which `FieldCondition` can't say.
@@ -251,8 +243,7 @@ export function validateFieldset<T extends Fieldset>(
       // The schema refused the value even if its list is empty.
       entry.refused = true;
       for (const issue of result.issues) {
-        const rest = (issue.path ?? []).map((segment) => (typeof segment === "object" ? segment.key : segment));
-        entry.issues.push({ source: "schema", path: [...path, ...rest], issue });
+        entry.issues.push({ source: "schema", path: [...path, ...issuePath(issue)], issue });
       }
     };
     const fail = (cause: unknown) => { entry.failures.push({ path, cause }); };

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { deferred } from "../fixtures/deferred.js";
 import { each } from "../../fields/each.js";
 import { field, validate } from "../../fields/field.js";
 import { createSubmissionEngine } from "../../submission/engine.js";
@@ -42,14 +43,6 @@ const fields = {
   owner: { email: field("o"), name: field("") },
   members: each({ id: field(0), email: field(""), note: field("") }, { keyOf: ({ id }) => id }),
 };
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
 
 const isAuto = ({ auto }: SaveArguments) => auto;
 const engines = {

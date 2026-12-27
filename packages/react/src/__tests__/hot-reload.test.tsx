@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { useEffect } from "react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { useEffect, useMemo } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { define, field, type HeadlessForm, pipe, useFieldState, useForm, validate, withFields, withValidation } from "../index.js";
 import { type Commits, settle, useCommits } from "./helpers.js";
 
@@ -101,4 +101,42 @@ it("stops re-rendering for writes to the old form", () => {
   act(() => old?.field("name").setValue("stale"));
   expect(Object.fromEntries(commits)).toEqual({});
   expect(input().value).toBe("");
+});
+
+function Inline({ render: count }: { readonly render: number }) {
+  // The Compiler would memoize the definition.
+  "use no memo";
+  const form = useForm(define({ defaultValues: { name: "first" } }));
+  const name = form.field("name");
+  const { value } = useFieldState(name);
+  useCommits(commits, "page");
+  return <input data-render={count} value={value} onChange={(event) => name.setValue(event.target.value)} />;
+}
+
+function Memoized({ name }: { readonly name: string }) {
+  const form = useForm(useMemo(() => define({ defaultValues: { name } }), [name]));
+  return <p>{useFieldState(form.field("name")).value}</p>;
+}
+
+describe("a definition made in a render", () => {
+  it("keeps the first form and its edits, and warns once", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    // Without StrictMode, whose extra render already finds out on the first one.
+    const { rerender } = render(<Inline render={1} />, { reactStrictMode: false });
+    fireEvent.change(input(), { target: { value: "Ada" } });
+    commits.clear();
+    rerender(<Inline render={2} />);
+    rerender(<Inline render={3} />);
+    expect([input().value, commits.get("page")]).toEqual(["Ada", 2]);
+    expect(error.mock.calls).toEqual([[expect.stringMatching(/useForm got a new definition on every render.*#react:form:unstable$/)]]);
+    error.mockRestore();
+  });
+
+  it("still makes a new form for a memoized one, each time it changes", () => {
+    const { container, rerender } = render(<Memoized name="Ada" />);
+    for (const name of ["Grace", "Joan", "Ada"]) {
+      rerender(<Memoized name={name} />);
+      expect(container.textContent).toBe(name);
+    }
+  });
 });

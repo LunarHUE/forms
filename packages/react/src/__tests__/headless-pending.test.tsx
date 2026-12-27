@@ -1,24 +1,26 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
-import { defineForm } from "../../../core/src/define/definition.js";
-import { fieldTiming, type TimedHandle } from "../../../core/src/define/field-timing.js";
-import { pipe } from "../../../core/src/define/pipe.js";
-import { withFields } from "../../../core/src/define/with-fields.js";
-import { withOutput } from "../../../core/src/define/with-output.js";
-import { field } from "../../../core/src/fields/field.js";
-import { createSubmissionEngine } from "../../../core/src/submission/engine.js";
-import { validateAsync } from "../../../core/src/validation/validate-async.js";
-import { useFieldPending } from "../index.js";
-import { useFieldsForm, useFieldState } from "./headless.js";
+import {
+  define,
+  field,
+  fieldTiming,
+  pipe,
+  type TimedHandle,
+  useFieldPending,
+  useFieldState,
+  useForm,
+  validateAsync,
+  withFields,
+  withTimedValidation,
+} from "../index.js";
 import { type Commits, settle, useCommits } from "./helpers.js";
 
-// The pending state of timed checks, through `useFieldPending` and the adapter in test/headless.tsx.
+// The pending state of timed checks, through `useFieldPending`.
 
 const answers: (() => void)[] = [];
 const ask = validateAsync((_value: string) =>
   new Promise<undefined>((resolve) => { answers.push(() => { resolve(undefined); }); }));
-const definition = pipe(defineForm, withFields, withOutput)({ fields: { name: field("", ask), email: field("", ask) } });
-const timing = fieldTiming({ on: "input" });
+const definition = pipe(define, withFields, withTimedValidation(fieldTiming({ on: "input" })))({ fields: { name: field("", ask), email: field("", ask) } });
 const commits: Commits = new Map();
 
 beforeEach(() => {
@@ -39,7 +41,7 @@ function Spinner({ handle }: { readonly handle: TimedHandle<string> }) {
 
 function Signup() {
   useCommits(commits, "form");
-  const form = useFieldsForm({ definition, engine: createSubmissionEngine, timing });
+  const form = useForm(definition);
   return (["name", "email"] as const).map((name) => (
     <div key={name}>
       <TextField handle={form.field(name)} />

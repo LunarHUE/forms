@@ -60,12 +60,14 @@ import {
   type StateHandle,
   useFieldState,
   useForm,
+  useSubmitStatus,
   useTextRef,
   useWebSubmit,
   validate,
   withFields,
   withValidation,
 } from "@lunarhue/forms-react";
+import { useId } from "react";
 
 const required = validate((value: string) => (value ? undefined : { message: "Required" }));
 
@@ -84,37 +86,48 @@ interface TextFieldProps {
 
 // Your own input. It renders again only when its own field changes.
 function TextField({ handle, label }: TextFieldProps) {
+  const id = useId();
   const { value, errors } = useFieldState(handle);
+  const invalid = errors.length > 0;
   return (
-    <label>
-      {label}
+    <div>
+      <label htmlFor={id}>{label}</label>
       <input
         ref={useTextRef(handle)}
+        id={id}
         value={value}
-        aria-invalid={errors.length > 0}
+        aria-invalid={invalid}
+        aria-describedby={invalid ? `${id}-error` : undefined}
         onChange={(event) => handle.setValue(event.target.value)}
       />
-      {errors.map(({ message }) => (
-        <span key={message}>{message}</span>
-      ))}
-    </label>
+      {invalid && <p id={`${id}-error`}>{errors.map(({ message }) => message).join(" ")}</p>}
+    </div>
   );
 }
 
 export default function SignUpForm() {
   const form = useForm(signUp);
   const { formProps, submitProps } = useWebSubmit(form);
+  const submission = useSubmitStatus(form);
   return (
     <form {...formProps}>
       <TextField handle={form.field("name")} label="Name" />
       <TextField handle={form.field("email")} label="Email" />
       <button {...submitProps()}>Sign up</button>
+      <p role="status">{submission.status === "succeeded" ? submission.result : ""}</p>
     </form>
   );
 }
 ```
 
 Write `form.field("emial")` and the build fails.
+
+Keep the errors outside the `<label>`. A screen reader reads everything in the
+label as the field's name, and `aria-describedby` reads the errors after it.
+`useId` needs React 18. On 16.8 and 17, pass each field an `id`.
+
+Call `define` outside the component. If every render makes its own definition,
+`useForm` keeps the first form and logs `form:unstable` in development.
 
 ## Hooks
 
@@ -124,8 +137,13 @@ Write `form.field("emial")` and the build fails.
 | `useFieldState(handle)` | Reads one field's value, flags and errors |
 | `useFieldPending(handle)` | Tells whether an asynchronous check of the field is waiting or running |
 | `useRows(rows)` | Reads the rows of an `each` field |
-| `useTextRef(handle)` | Keeps text typed before React hydrated the input |
+| `useSubmitStatus(form)` | Reads the current or last submission, such as `submitting` or `succeeded` |
+| `useTextRef(handle)` | Keeps text typed before React hydrated the `<input>` or `<textarea>` |
 | `useWebSubmit(form)` | Connects the form to a `<form>` element and its submit buttons |
+
+These hooks render on a server and hydrate. To read the whole form, call
+`useSyncExternalStore(form.subscribe, form.get, form.get)`. Without its third
+argument React throws on the server.
 
 ## Steps and features
 

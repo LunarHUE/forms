@@ -32,16 +32,21 @@ function useCommits(name: string): void {
 }
 
 /** Two order forms, built on one copy of the adapter. */
-function makeApp({ define, each, field, pipe, useFieldState, useForm, useRows, useTextRef, useWebSubmit, withFields, withRows }: Adapter) {
+function makeApp({ define, each, field, pipe, useFieldState, useForm, useRows, useSubmitStatus, useTextRef, useWebSubmit, withFields, withRows }: Adapter) {
   const order = pipe(define, withFields, withRows)((props: { customer: string }) => ({
-    fields: { customer: field(""), lines: each({ sku: field(""), item: field("") }, { keyOf: ({ sku }) => sku }) },
-    defaultValues: { customer: props.customer, lines: [{ sku: "a", item: "pen" }, { sku: "b", item: "ink" }] },
+    fields: { customer: field(""), note: field(""), lines: each({ sku: field(""), item: field("") }, { keyOf: ({ sku }) => sku }) },
+    defaultValues: { customer: props.customer, note: `For ${props.customer}`, lines: [{ sku: "a", item: "pen" }, { sku: "b", item: "ink" }] },
   }));
 
   function Text({ handle, label }: { readonly handle: StateHandle<string>; readonly label: string }) {
     useCommits(label);
     const { value, dirty } = useFieldState(handle);
     return <input ref={useTextRef(handle)} aria-label={label} data-dirty={dirty} value={value} onChange={(event) => handle.setValue(event.target.value)} />;
+  }
+
+  function Note({ handle, label }: { readonly handle: StateHandle<string>; readonly label: string }) {
+    const { value } = useFieldState(handle);
+    return <textarea ref={useTextRef(handle)} aria-label={label} value={value} onChange={(event) => handle.setValue(event.target.value)} />;
   }
 
   function OrderForm({ customer }: { readonly customer: string }) {
@@ -52,6 +57,8 @@ function makeApp({ define, each, field, pipe, useFieldState, useForm, useRows, u
     return (
       <form {...formProps}>
         <Text handle={form.field("customer")} label={customer} />
+        <Note handle={form.field("note")} label={`Note ${customer}`} />
+        <output>{`${useSubmitStatus(form).status}: ${useFieldState(form.field("note")).value}`}</output>
         <ul>
           {useRows(lines).map((row) => (
             <li key={row.id}>{lines.field(row, "item").get().value}</li>
@@ -84,15 +91,15 @@ async function serverThenClient(before: (container: HTMLElement) => void = () =>
   const container = document.body.appendChild(document.createElement("div"));
   container.innerHTML = renderToString(<ServerApp />);
   before(container);
-  const served = [...container.querySelectorAll("input, li, button")];
-  expect(served).toHaveLength(8);
+  const served = [...container.querySelectorAll("input, textarea, output, li, button")];
+  expect(served).toHaveLength(12);
 
   const ClientApp = makeApp(await loadAdapter(false));
   const recoverable = vi.fn<(error: unknown) => void>();
   commits.clear();
   await hydrate(container, <ClientApp />, recoverable);
   expect(recoverable).not.toHaveBeenCalled();
-  expect([...container.querySelectorAll("input, li, button")]).toEqual(served);
+  expect([...container.querySelectorAll("input, textarea, output, li, button")]).toEqual(served);
   return container;
 }
 
@@ -122,4 +129,23 @@ it("keeps text typed before it hydrates", async () => {
   expect(input(container, "Ada").value).toBe("Lin");
   expect(input(container, "Ada").getAttribute("data-dirty")).toBe("true");
   expect(input(container, "Grace").value).toBe("Grace");
+});
+
+const note = (container: HTMLElement, label: string) => {
+  const found = container.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`);
+  if (found === null) throw new Error(`no textarea ${label}`);
+  return found;
+};
+
+it("keeps text typed in a textarea before it hydrates, also an emptied one", async () => {
+  const container = await serverThenClient((served) => {
+    note(served, "Note Ada").value = "Call first";
+    note(served, "Note Grace").value = "";
+  });
+  const shown = () => [...container.querySelectorAll("output")].map(({ textContent }) => textContent);
+  expect(note(container, "Note Ada").value).toBe("Call first");
+  expect(note(container, "Note Grace").value).toBe("");
+  expect(shown()).toEqual(["idle: Call first", "idle: "]);
+  await act(() => fireEvent.change(note(container, "Note Ada"), { target: { value: "Call later" } }));
+  expect(shown()).toEqual(["idle: Call later", "idle: "]);
 });

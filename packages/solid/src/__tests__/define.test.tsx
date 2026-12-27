@@ -1,7 +1,18 @@
 import { beforeEach, expect, it } from "vitest";
 import { Show } from "solid-js";
-import { latestEngine } from "../../../core/src/define/fixtures/latest-engine.js";
-import { configOption, createFieldState, createForm, define, withEngine, type ConfigOption, type SolidHeadlessForm, type StateHandle } from "../index.js";
+import {
+  configOption,
+  createFieldState,
+  createForm,
+  createSubmissionEngine,
+  define,
+  latestWins,
+  withEngine,
+  type ConfigOption,
+  type SolidHeadlessForm,
+  type StateHandle,
+  type SubmissionEngine,
+} from "../index.js";
 import { App, saves, type ContactForm } from "./define-app.js";
 import { get, getAs, mount, settle, typeText } from "./dom.js";
 import { createSignal } from "#solid";
@@ -63,9 +74,21 @@ it("mounts a definition with a custom option", async () => {
   expect(await form?.submit()).toMatchObject({ status: "succeeded", result: 5 });
 });
 
+/** Core's own parts as an engine of the app's: a new submission cancels the pending one, and `started` counts the attempts. */
+const latestEngine = (started: () => void): SubmissionEngine => (hooks) => {
+  const engine = latestWins(createSubmissionEngine)(hooks);
+  return {
+    submit(intent) {
+      started();
+      return engine.submit(intent);
+    },
+    cancel: () => engine.cancel(),
+  };
+};
+
 it("submits through an engine given with withEngine", async () => {
   let attempts = 0;
-  const latest = withEngine(latestEngine(() => (attempts += 1)))({
+  const latest = withEngine(latestEngine(() => { attempts += 1; }))({
     defaultValues: { name: "Ada" },
     onSubmit: async (values) => values.name,
   });

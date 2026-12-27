@@ -116,7 +116,9 @@ tarballs in dependency order. It skips versions already on npm, so it is safe
 to run again after a failure. Never run `npm publish` inside a package
 folder. That ships `workspace:` versions nobody can install.
 
-Pushing the tags also deploys the docs for the release.
+Docs deployments are paused during the rewrite. Once the docs app is back in
+the workspace and builds against 0.3, set the repository variable
+`FORMS_DOCS_READY` to `true` to enable previews and release deployments.
 
 ## Size
 
@@ -124,7 +126,8 @@ During the 0.3 cutover, pull requests targeting `next/0.3.0` and the draft
 integration PR skip package previews and size reports. The docs app is
 outside the workspace until its examples use the standalone API.
 
-After building, run `bun scripts/check-feature-retention.mjs` to check
+CI enforces size limits and tree shaking. After building, run `bun run size`
+and `bun scripts/check-feature-retention.mjs` to check
 which features reach a consumer bundle. The headless and native fixtures
 are available through `bun scripts/size-headless.mjs` and
 `node scripts/size-native.mjs`.

@@ -105,40 +105,31 @@ describe.each(kinds)("rows %s", (_kind, declared) => {
     rows.remove(second);
     expect([ids(), where()]).toEqual([[9, 1, 3], [-1, 0, 2]]);
     undo();
-    expect([ids(), where()]).toEqual([[9, 1, 2, 3], [-1, 0, -1, 2]]);
+    expect([ids(), where()]).toEqual([[9, 1, 2, 3], [-1, 0, 1, 2]]);
     expect(at(0)).toBe(inserted);
-    const returned = at(2);
     undo();
-    expect([ids(), where()]).toEqual([[1, 2, 3], [0, -1, 2]]);
-    expect(at(1)).toBe(returned);
+    expect([ids(), where()]).toEqual([[1, 2, 3], [0, 1, 2]]);
     redo();
-    expect([ids(), where()]).toEqual([[9, 1, 2, 3], [-1, 0, -1, 2]]);
-    expect(at(2)).toBe(returned);
-    expect(at(0)).not.toBe(inserted);
+    expect([ids(), where()]).toEqual([[9, 1, 2, 3], [-1, 0, 1, 2]]);
+    expect(at(0)).toBe(inserted);
     redo();
     expect([ids(), where()]).toEqual([[9, 1, 3], [-1, 0, 2]]);
   });
 
-  it("that were removed never come back", () => {
+  it("that were removed do nothing until an undo brings them back", () => {
     const { form, rows, at, undo, redo } = setup({ declared });
-    const gone = new Set<Row>();
-    const ids = new Set(rows.get().rows.map(({ id }) => id));
+    const list = rows.get();
+    const removed = at(1);
     for (let round = 0; round < 3; round++) {
-      const removed = at(1);
       if (round === 0) rows.remove(removed);
       else redo();
-      gone.add(removed);
-      undo();
-      expect(gone.has(at(1))).toBe(false);
-      expect(ids.has(at(1).id)).toBe(false);
-      ids.add(at(1).id);
       const before = form.get();
-      for (const old of gone) {
-        rows.set(old, added);
-        rows.move(old, 0);
-        rows.remove(old);
-      }
+      rows.set(removed, added);
+      rows.move(removed, 0);
+      rows.remove(removed);
       expect(form.get()).toBe(before);
+      undo();
+      expect(rows.get()).toBe(list);
     }
   });
 
@@ -183,7 +174,7 @@ describe.each(kinds)("rows %s", (_kind, declared) => {
     expect(ids()).toEqual([1, 2, 3]);
     expect([at(0), at(2)]).toEqual([first, third]);
     expect(at(0)).toBe(first);
-    expect(at(1)).not.toBe(second);
+    expect(at(1)).toBe(second);
     expect(at(2)).toBe(third);
     redo();
     expect(ids()).toEqual([5, 9, 1]);
@@ -230,8 +221,8 @@ describe.each(kinds)("rows %s", (_kind, declared) => {
     });
     expect(ids()).toEqual([1, 2, 3]);
     expect(at(0)).toBe(first);
-    // Removed just before, so member 2 gets a new row.
-    expect(at(1)).not.toBe(second);
+    // Removed just before, but the array that comes back has it.
+    expect(at(1)).toBe(second);
     expect(rows.get().rows).not.toContain(inserted);
     expect(at(2)).toBe(third);
     // The run is one ordinary step.
@@ -239,7 +230,7 @@ describe.each(kinds)("rows %s", (_kind, declared) => {
     expect(ids()).toEqual([2, 3, 1]);
     expect(at(1)).toBe(third);
     expect(at(2)).toBe(first);
-    expect(at(0)).not.toBe(second);
+    expect(at(0)).toBe(second);
   });
 
   it("stay when the replay has nothing left to write", () => {

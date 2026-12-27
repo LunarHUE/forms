@@ -6,6 +6,7 @@ import {
   field,
   fieldTiming,
   pipe,
+  type StandardSchemaV1,
   type StoreBinding,
   validate,
   withEngine,
@@ -15,9 +16,11 @@ import {
   withPersist,
   withRebase,
   withRows,
+  withSchema,
   withStore,
   withStoreRebase,
   withTimedValidation,
+  withValidation,
 } from "../index.js";
 import { createSubmissionEngine } from "../submission/engine.js";
 
@@ -68,6 +71,20 @@ const grace: Profile = { name: "Grace", city: "New York" };
 const profile = define({ defaultValues: { name: "", city: "" }, onSubmit: async (values) => values.name });
 
 describe("withStore", () => {
+  it("keeps extra store properties through schema form edits", () => {
+    const schema: StandardSchemaV1<Profile> = {
+      "~standard": { version: 1, vendor: "test", validate: () => ({ value: grace }) },
+    };
+    const store = createStore(ada);
+    const definition = pipe(define, withFields, withValidation, withSchema())({ schema, defaultValues: ada });
+    const { form } = connect(withStore(store.binding)(definition)["~mount"]());
+    const record = { ...grace, id: "2" };
+    store.change(record);
+    expect(form.get().values).toEqual(record);
+    form.field("name").setValue("Lin");
+    expect(store.read()).toEqual({ ...record, name: "Lin" });
+  });
+
   const fromProps = withFeatures(
     define((_props: { store: StoreBinding<Profile> }) => ({ defaultValues: { name: "", city: "" }, onSubmit: async (values) => values.name })),
     withStore(({ store }: { store: StoreBinding<Profile> }) => store),
@@ -279,6 +296,37 @@ describe("withHistory", () => {
     expect(rows.get().rows).toEqual(start);
     form.history.redo();
     expect(rows.get().rows.indexOf(a)).toBe(2);
+  });
+});
+
+describe("withHistory on nested rows", () => {
+  it("brings back a removed row with the rows and handles inside it", () => {
+    const nested = pipe(define, withFields, withRows)({
+      fields: { teams: each({ id: field(""), people: each({ name: field("") }) }, { keyOf: ({ id }) => id }) },
+      defaultValues: { teams: [{ id: "a", people: [{ name: "Ada" }, { name: "Bob" }] }, { id: "b", people: [] }] },
+    });
+    const { form } = connect(withHistory()(nested)["~mount"]());
+    const teams = form.rows("teams");
+    const [team] = teams.get().rows;
+    if (!team) throw new Error("No rows.");
+    const people = teams.rows(team, "people");
+    const start = people.get();
+    const [first] = start.rows;
+    if (!first) throw new Error("No rows.");
+    const name = people.field(first, "name");
+    name.setErrors({ message: "Taken" });
+    people.move(first, 1);
+    teams.remove(team);
+    name.setValue("Late");
+    expect(form.get().values.teams).toEqual([{ id: "b", people: [] }]);
+    form.history.undo();
+    expect(teams.rows(team, "people")).toBe(people);
+    // Its errors went with it.
+    expect([name.get().value, name.get().errors, people.get().rows.indexOf(first)]).toEqual(["Ada", [], 1]);
+    form.history.undo();
+    expect(people.get()).toBe(start);
+    name.setValue("Ann");
+    expect(form.get().values.teams[0]?.people[0]).toEqual({ name: "Ann" });
   });
 });
 

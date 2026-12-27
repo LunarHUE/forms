@@ -74,7 +74,7 @@ export interface ExtendedDefinition<Options extends ConfigOption, Input, Output,
   ) => ResolvedDefinition<Input, Output, Props, Result> & OptionsFor<Options, Input, Output, Props, Result>;
 }
 
-/** `defineForm` with custom options. `Options` is the intersection of every option added so far. */
+/** `define` with custom options. `Options` is the intersection of every option added so far. */
 export interface ExtendedDefine<Options extends ConfigOption> {
   <Input, Props = undefined, Result = undefined>(
     config:
@@ -125,7 +125,7 @@ export interface NamedDefine {
   readonly optionNames: readonly string[];
 }
 
-/** `defineForm`, or what an earlier step made from it. */
+/** `define`, or what an earlier step made from it. */
 export type AnyDefine = typeof defineForm | NamedDefine;
 
 /** Every custom option a define function has so far. */
@@ -138,7 +138,7 @@ type WithOption<D extends AnyDefine, Added extends ConfigOption> = "~others" ext
   ? FieldsDefine<NonNullable<D["~others"]> & Added>
   : ExtendedDefine<OptionsOf<D> & Added>;
 
-/** A step that adds one option to `defineForm`, or to a define function that already has some. */
+/** A step that adds one option to `define`, or to a define function that already has some. */
 export type OptionStep<Added extends ConfigOption> = <D extends AnyDefine>(
   define: D & CheckFree<Added, OptionsOf<D>>,
 ) => WithOption<D, Added>;
@@ -146,7 +146,7 @@ export type OptionStep<Added extends ConfigOption> = <D extends AnyDefine>(
 const reserved: Readonly<Record<ReservedName, true>> = { defaultValues: true, onSubmit: true, props: true };
 
 /**
- * Makes the step that adds a custom option to `defineForm`. Each instance's
+ * Makes the step that adds a custom option to `define`. Each instance's
  * `resolve()` returns the option's value as the config gave it.
  *
  * ```ts
@@ -160,10 +160,10 @@ const reserved: Readonly<Record<ReservedName, true>> = { defaultValues: true, on
 export function configOption<Added extends ConfigOption = never>(name: OptionName<Added> & string): OptionStep<Added> {
   if (Object.keys(reserved).includes(name)) throw new Error(`Option "${name}" is reserved.`);
   const step = (define: AnyDefine): unknown => {
-    // Only `defineForm` has none.
+    // The base definition has none.
     const names = "optionNames" in define ? define.optionNames : [];
     if (names.includes(name)) throw new Error(`Option "${name}" is already defined.`);
-    // `defineForm` copies every config key to each instance, so only the types change.
+    // `define` copies every config key to each instance, so only the types change.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const base = define as typeof defineForm;
     const extended: typeof defineForm = (config) => base(config);

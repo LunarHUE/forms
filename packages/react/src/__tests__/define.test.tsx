@@ -3,13 +3,15 @@ import { Activity, StrictMode, Suspense, use, useEffect, useSyncExternalStore } 
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
-import { latestEngine } from "../../../core/src/define/fixtures/latest-engine.js";
 import {
   type ConfigOption,
   configOption,
+  createSubmissionEngine,
   define,
   type HeadlessForm,
+  latestWins,
   type StateHandle,
+  type SubmissionEngine,
   useFieldState,
   useForm,
   withEngine,
@@ -115,6 +117,18 @@ it("mounts a definition with a custom option", async () => {
   type("Grace");
   expect(await act(() => form?.submit())).toMatchObject({ status: "succeeded", result: 5 });
 });
+
+/** Core's own parts as an engine of the app's: a new submission cancels the pending one, and `started` counts the attempts. */
+const latestEngine = (started: () => void): SubmissionEngine => (hooks) => {
+  const engine = latestWins(createSubmissionEngine)(hooks);
+  return {
+    submit(intent) {
+      started();
+      return engine.submit(intent);
+    },
+    cancel: () => engine.cancel(),
+  };
+};
 
 it("submits through an engine given with withEngine", async () => {
   const started = vi.fn<() => void>();

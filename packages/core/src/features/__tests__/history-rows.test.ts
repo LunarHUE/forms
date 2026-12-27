@@ -143,7 +143,7 @@ describe("rows with keys", () => {
     ["a move down", [(on) => { on.move(0, 2); }], ["1=2 2=3c 0=1a 3=4d", "0=1a 1=2 2=3c 3=4d", "1=2 2=3c 0=1a 3=4d"]],
     ["a move up", [(on) => { on.move(3, 1); }], ["0=1a 3=4d 1=2 2=3c", "0=1a 1=2 2=3c 3=4d", "0=1a 3=4d 1=2 2=3c"]],
     ["an insert", [(on) => { on.insert(1, added); }], ["0=1a new=9n 1=2 2=3c 3=4d", "0=1a 1=2 2=3c 3=4d", "0=1a new=9n 1=2 2=3c 3=4d"]],
-    ["a removal", [(on) => { on.remove(1); }], ["0=1a 2=3c 3=4d", "0=1a new=2 2=3c 3=4d", "0=1a 2=3c 3=4d"]],
+    ["a removal", [(on) => { on.remove(1); }], ["0=1a 2=3c 3=4d", "0=1a 1=2 2=3c 3=4d", "0=1a 2=3c 3=4d"]],
     ["an edit in a row", [(on) => { on.rename(1, "x"); }], ["0=1a 1=2x 2=3c 3=4d", "0=1a 1=2 2=3c 3=4d", "0=1a 1=2x 2=3c 3=4d"]],
     [
       "several commands in one step",
@@ -153,15 +153,15 @@ describe("rows with keys", () => {
         on.insert(1, added);
         on.rename(0, "x");
       }],
-      ["2=3x new=9n 3=4d 0=1a", "0=1a new=2 2=3c 3=4d", "2=3x new=9n 3=4d 0=1a"],
+      ["2=3x new=9n 3=4d 0=1a", "0=1a 1=2 2=3c 3=4d", "2=3x new=9n 3=4d 0=1a"],
     ],
     [
       "several steps",
       [(on) => { on.move(0, 1); }, (on) => { on.remove(3); }, (on) => { on.insert(0, added); }],
       [
         "1=2 0=1a 2=3c 3=4d", "1=2 0=1a 2=3c", "new=9n 1=2 0=1a 2=3c",
-        "1=2 0=1a 2=3c", "1=2 0=1a 2=3c new=4d", "0=1a 1=2 2=3c new=4d",
-        "1=2 0=1a 2=3c new=4d", "1=2 0=1a 2=3c", "new=9n 1=2 0=1a 2=3c",
+        "1=2 0=1a 2=3c", "1=2 0=1a 2=3c 3=4d", "0=1a 1=2 2=3c 3=4d",
+        "1=2 0=1a 2=3c 3=4d", "1=2 0=1a 2=3c", "new=9n 1=2 0=1a 2=3c",
       ],
     ],
   ])("undo and redo %s", (_name, steps, expected) => {
@@ -201,18 +201,19 @@ describe("a row kept from before the undo", () => {
     expect(undo()).toBe(false);
   });
 
-  it("does nothing once its item was removed, also after the undo", () => {
-    const { form, rows, at, undo } = setup();
+  it("does nothing while its item is removed, and names it again after the undo", () => {
+    const { form, rows, at, undo, ids } = setup();
     const removed = at(1);
     rows.remove(removed);
-    undo();
     const before = form.get();
     rows.set(removed, { ...b, email: "x" });
     rows.move(removed, 0);
     rows.remove(removed);
     expect(form.get()).toBe(before);
-    expect(at(1)).not.toBe(removed);
-    expect(at(1).id).not.toBe(removed.id);
+    undo();
+    expect(at(1)).toBe(removed);
+    rows.move(removed, 0);
+    expect(ids()).toEqual([2, 1, 3]);
   });
 });
 
@@ -320,7 +321,7 @@ describe("errors", () => {
       undo();
       redo();
     }, ["members.0.email Taken"]],
-    ["replaced by a new one", ({ rows, at, undo }) => {
+    ["removed and brought back", ({ rows, at, undo }) => {
       rows.remove(at(1));
       undo();
     }, ["members.1.email Taken"]],

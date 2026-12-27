@@ -1,24 +1,25 @@
 import { createSignal, Show } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
-import { defineForm } from "../../../core/src/define/definition.js";
-import { fieldRows } from "../../../core/src/define/field-rows.js";
-import { fieldTiming } from "../../../core/src/define/field-timing.js";
-import { pipe } from "../../../core/src/define/pipe.js";
-import { withFields } from "../../../core/src/define/with-fields.js";
-import { withOutput } from "../../../core/src/define/with-output.js";
-import { connection, type Connection } from "../../../core/src/features/connection.js";
-import { feature, type FeatureContext } from "../../../core/src/features/feature.js";
-import { each } from "../../../core/src/fields/each.js";
-import { field, validate } from "../../../core/src/fields/field.js";
-import { createSubmissionEngine } from "../../../core/src/submission/engine.js";
-import { validateAsync } from "../../../core/src/validation/validate-async.js";
-import { createFieldPending } from "../index.js";
+import {
+  createFieldPending,
+  createFieldState,
+  createForm,
+  define,
+  each,
+  field,
+  fieldTiming,
+  pipe,
+  validate,
+  validateAsync,
+  withFeature,
+  withFields,
+  withRows,
+  withTimedValidation,
+} from "../index.js";
 import { get, getAs, mount, settle, typeText } from "./dom.js";
-import { createFieldsForm, createHeadlessForm, createSource } from "./headless-form.js";
 import { createEffect, Errored } from "./solid.js";
 
-// Features on the headless form, through the adapter in headless-form.ts. It
-// finds the `connection` by name and ties it to the owner that made the form.
+// Custom features on `createForm`, whose resources run with the owner that made the form.
 
 /** Something outside the form that sends text, and logs who listens. */
 function createChannel(log: string[] = [], name = "channel") {
@@ -39,45 +40,34 @@ function createChannel(log: string[] = [], name = "channel") {
 }
 type Channel = ReturnType<typeof createChannel>;
 
-/** Gives `write` what the channel sends, while the form is connected. */
-const remote = feature({
-  name: "remote",
-  requires: ["connection"],
-  setup({ form, onCleanup }: FeatureContext<{ connection: Pick<Connection, "add"> }>, channel: Pick<Channel, "log" | "subscribe">, write: (text: string) => void) {
-    channel.log.push("setup");
-    onCleanup(() => void channel.log.push("cleanup"));
-    onCleanup(form.connection.add(() => channel.subscribe(write)));
-    return { write };
-  },
-});
+type Start = () => () => void;
+/** What a setup gets as `onConnect`. */
+type OnConnect = (start: Start) => unknown;
 
-/** Another feature with a resource, so that a form can have two. */
-const extra = feature({
-  name: "extra",
-  requires: ["connection"],
-  setup({ form }: FeatureContext<{ connection: Pick<Connection, "add"> }>, start: () => () => void) {
-    form.connection.add(start);
-  },
-});
+/** The setup of a feature that gives `write` what the channel sends, while the form is connected. */
+function remote(channel: Pick<Channel, "log" | "subscribe">, write: (text: string) => void, onConnect: OnConnect) {
+  channel.log.push("setup");
+  onConnect(() => channel.subscribe(write));
+  return { write };
+}
 
-const contact = defineForm({
+const contact = define({
   defaultValues: { name: "Ada", city: "London" },
   onSubmit: (): string => "saved",
 });
-const engine = createSubmissionEngine;
 
-/** The adapter's form, as a component with `channel` makes it. */
-const createContact = (channel: Channel) =>
-  createHeadlessForm({
-    definition: contact,
-    engine,
-    features: (plan, form) => pipe(plan, connection(), remote(channel, (text) => { form.field("name").setValue(text); })),
-  });
+/** `contact` with a feature that writes what `channel` sends to the name. */
+const listening = (channel: Channel) =>
+  withFeature(contact, "remote", (form, onConnect) => remote(channel, (text) => { form.field("name").setValue(text); }, onConnect));
+/** `listening` with a second resource. */
+const listeningWith = (channel: Channel, start: Start) =>
+  withFeature(listening(channel), "extra", (_form, onConnect) => { onConnect(start); });
+const createContact = (channel: Channel) => createForm(listening(channel));
 type ContactForm = ReturnType<typeof createContact>;
 
 function Name(props: { readonly form: Pick<ContactForm, "field"> }) {
   const handle = props.form.field("name");
-  const state = createSource(handle);
+  const state = createFieldState(handle);
   return <input value={state().value} onInput={(event) => handle.setValue(event.currentTarget.value)} />;
 }
 
@@ -130,7 +120,7 @@ describe("connection", () => {
     channel.log.length = 0;
     setShown(false);
     await settle();
-    expect(channel.log).toEqual(["channel stop", "cleanup"]);
+    expect(channel.log).toEqual(["channel stop"]);
     channel.send("late");
     expect(forms[0]?.get().values.name).toBe("Grace");
 
@@ -177,73 +167,29 @@ describe("connection", () => {
     expect(first.current().get().values.name).toBe("Grace");
   });
 
-  it("drives any feature with that name", () => {
-    const channel = createChannel();
-    const starts: (() => () => void)[] = [];
-    let stops: (() => void)[] = [];
-    // It registers no cleanup, so only the adapter can stop it.
-    const substitute = feature({
-      name: "connection",
-      setup: () => ({
-        add(this: void, start: () => () => void) {
-          starts.push(start);
-          return () => {};
-        },
-        connect(this: void) {
-          channel.log.push("connect");
-          stops = starts.map((start) => start());
-        },
-        disconnect(this: void) {
-          channel.log.push("disconnect");
-          for (const stop of stops.splice(0)) stop();
-        },
-      }),
-    });
-    const { dispose } = mount(() => {
-      createHeadlessForm({ definition: contact, engine, features: (plan) => pipe(plan, substitute(), remote(channel, () => {})) });
-      return null;
-    });
-    expect(channel.log).toEqual(["setup", "connect", "channel start"]);
-    dispose();
-    expect(channel.log.slice(3)).toEqual(["cleanup", "disconnect", "channel stop"]);
-  });
-
-  it("isn't needed by features that hold nothing", () => {
-    const cleanup = vi.fn<() => void>();
-    const plain = feature({
-      name: "plain",
-      setup({ onCleanup }, size: number) {
-        onCleanup(cleanup);
-        return { size };
-      },
-    });
+  it("isn't needed by a feature that holds nothing", () => {
     let size = 0;
-    const { dispose } = mount(() => {
-      size = createHeadlessForm({ definition: contact, engine, features: (plan) => pipe(plan, plain(3)) }).plain.size;
+    mount(() => {
+      ({ size } = createForm(withFeature(contact, "plain", () => ({ size: 3 }))).plain);
       return null;
     });
     expect(size).toBe(3);
-    expect(cleanup).not.toHaveBeenCalled();
-    dispose();
-    expect(cleanup).toHaveBeenCalledOnce();
   });
 
   it("shows an effect that reads two fields each commit of a feature whole", async () => {
     const seen: string[] = [];
     const channel = createChannel();
     mount(() => {
-      const form = createHeadlessForm({
-        definition: contact,
-        engine,
-        features: (plan, given) =>
-          pipe(plan, connection(), remote(channel, (text) => {
+      const form = createForm(
+        withFeature(contact, "remote", (given, onConnect) =>
+          remote(channel, (text) => {
             given.run(() => {
               given.field("name").setValue(text);
               given.field("city").setValue(text);
             });
-          })),
-      });
-      const [name, city] = [createSource(form.field("name")), createSource(form.field("city"))];
+          }, onConnect)),
+      );
+      const [name, city] = [createFieldState(form.field("name")), createFieldState(form.field("city"))];
       createEffect(() => `${name().value} ${city().value}`, (text) => void seen.push(text));
       return null;
     });
@@ -258,28 +204,27 @@ describe("cancellation", () => {
   it("cancels the pending submission while the resources still run, then refuses both", async () => {
     const channel = createChannel();
     const signals: { readonly aborted: boolean }[] = [];
-    const saving = defineForm({
+    const saving = define({
       defaultValues: { name: "Ada" },
       onSubmit(_values, { signal }) {
         signals.push(signal);
         return new Promise<string>(() => {});
       },
     });
-    const make = () => createHeadlessForm({
-      definition: saving,
-      engine,
-      features: (plan, form) => pipe(plan, connection(), remote({
-        ...channel,
-        subscribe(write) {
-          const stop = channel.subscribe(write);
-          const unwatch = form.status.subscribe(() => { channel.log.push(form.status.get().status); });
-          return () => {
-            unwatch();
-            stop();
-          };
-        },
-      }, () => {})),
+    const watched = withFeature(saving, "watch", (form, onConnect) => {
+      channel.log.push("setup");
+      const start = () => {
+        const stop = channel.subscribe(() => {});
+        const unwatch = form.status.subscribe(() => { channel.log.push(form.status.get().status); });
+        return () => {
+          unwatch();
+          stop();
+        };
+      };
+      onConnect(start);
+      return { again: () => onConnect(start) };
     });
+    const make = () => createForm(watched);
     let made: ReturnType<typeof make> | undefined;
     const { dispose } = mount(() => {
       made = make();
@@ -292,9 +237,9 @@ describe("cancellation", () => {
     dispose();
     expect(await submitted).toMatchObject({ status: "cancelled" });
     expect(signals.map(({ aborted }) => aborted)).toEqual([true]);
-    expect(channel.log).toEqual(["setup", "channel start", "submitting", "idle", "channel stop", "cleanup"]);
+    expect(channel.log).toEqual(["setup", "channel start", "submitting", "idle", "channel stop"]);
 
-    form.connection.connect();
+    expect(() => { form.watch.again(); }).toThrow("after its form is disposed");
     expect(channel.listeners.size).toBe(0);
     expect(await form.submit()).toMatchObject({ status: "cancelled" });
     expect(signals).toHaveLength(1);
@@ -329,133 +274,98 @@ describe("failures", () => {
     expect(channel.log).not.toContain("channel start");
     // Solid 2 keeps what failed until the boundary goes. Solid 1 drops it at once.
     dispose();
-    expect(channel.log).toEqual(["setup", "cleanup"]);
+    expect(channel.log).toEqual(["setup"]);
   });
 
-  it("cleans up when a later setup throws, and shows that error", async () => {
+  it("starts nothing when a later setup throws, and shows that error", async () => {
     const channel = createChannel();
-    const broken = feature({ name: "broken", setup: () => { throw new Error("broken setup"); } });
+    const broken = withFeature(listening(channel), "broken", () => { throw new Error("broken setup"); });
     const { host } = mountGuarded(() => {
-      createHeadlessForm({ definition: contact, engine, features: (plan) => pipe(plan, connection(), remote(channel, () => {}), broken()) });
+      createForm(broken);
       return null;
     });
     await settle();
     expect(shownError(host)).toBe("Error: broken setup");
-    expect(channel.log).toEqual(["setup", "cleanup"]);
+    expect(channel.log).toEqual(["setup"]);
   });
 
   it("stops what had started when a resource can't start, and shows that error", async () => {
     const channel = createChannel();
     const { host, dispose } = mountGuarded(() => {
-      createHeadlessForm({
-        definition: contact,
-        engine,
-        features: (plan) => pipe(plan, connection(), remote(channel, () => {}), extra(() => { throw new Error("no start"); })),
-      });
+      createForm(listeningWith(channel, () => { throw new Error("no start"); }));
       return null;
     });
     await settle();
     expect(shownError(host)).toBe("Error: no start");
     // Solid 2 keeps the failed owner until the boundary goes, but the form doesn't wait for that.
-    expect(channel.log).toEqual(["setup", "channel start", "channel stop", "cleanup"]);
+    expect(channel.log).toEqual(["setup", "channel start", "channel stop"]);
     dispose();
-    expect(channel.log).toHaveLength(4);
+    expect(channel.log).toHaveLength(3);
   });
 
   it.each([
-    { cleanups: "work", fail: () => {} },
-    { cleanups: "throw too", fail: () => { throw new Error("no cleanup"); } },
-  ])("disposes the form at once and only once when a substitute's connect throws halfway and its cleanups $cleanups", async ({ fail }) => {
+    { stops: "work", fail: () => {} },
+    { stops: "throw too", fail: () => { throw new Error("no stop"); } },
+  ])("disposes the form at once and only once when a resource submits and then can't start, and the stops $stops", async ({ fail }) => {
     const channel = createChannel();
     const signals: { readonly aborted: boolean }[] = [];
     const settled: Promise<{ readonly status: string }>[] = [];
-    const saving = defineForm({
+    const saving = define({
       defaultValues: { name: "Ada" },
       onSubmit(_values, { signal }) {
         signals.push(signal);
         return new Promise<string>(() => {});
       },
     });
-    const substitute = feature({
-      name: "connection",
-      setup({ onCleanup }, submit: () => Promise<{ readonly status: string }>) {
-        let stop: (() => void) | undefined;
-        onCleanup(() => {
-          channel.log.push("cleanup");
+    const half = withFeature(saving, "half", (form, onConnect) => {
+      onConnect(() => {
+        const stop = channel.subscribe(() => {});
+        return () => {
+          stop();
           fail();
-        });
-        return {
-          connect() {
-            stop = channel.subscribe(() => {});
-            settled.push(submit());
-            throw new Error("no connect");
-          },
-          disconnect() {
-            channel.log.push("disconnect");
-            stop?.();
-            fail();
-          },
         };
-      },
+      });
+      onConnect(() => {
+        settled.push(form.submit());
+        throw new Error("no connect");
+      });
     });
     const { host, dispose } = mountGuarded(() => {
-      createHeadlessForm({ definition: saving, engine, features: (plan, form) => pipe(plan, substitute(form.submit)) });
+      createForm(half);
       return null;
     });
     await settle();
     expect(shownError(host)).toBe("Error: no connect");
     // The boundary still stands, so nothing here waited for it to go.
-    const once = ["channel start", "cleanup", "disconnect", "channel stop"];
-    expect(channel.log).toEqual(once);
-    expect(channel.listeners.size).toBe(0);
+    expect(channel.log).toEqual(["channel start", "channel stop"]);
     expect(settled).toHaveLength(1);
     expect(await settled[0]).toMatchObject({ status: "cancelled" });
     // The engine may have cancelled before it called `onSubmit`.
     expect(signals.every(({ aborted }) => aborted)).toBe(true);
 
     dispose();
-    expect(channel.log).toEqual(once);
+    expect(channel.log).toHaveLength(2);
   });
 
   it("stops the other resources when one can't stop", () => {
     const channel = createChannel();
     const { dispose } = mount(() => {
-      createHeadlessForm({
-        definition: contact,
-        engine,
-        features: (plan) => pipe(plan, connection(), remote(channel, () => {}), extra(() => () => { throw new Error("no stop"); })),
-      });
+      createForm(listeningWith(channel, () => () => { throw new Error("no stop"); }));
       return null;
     });
     expect(thrownBy(dispose)).toBe("Error: no stop");
-    expect(channel.log).toEqual(["setup", "channel start", "channel stop", "cleanup"]);
+    expect(channel.log).toEqual(["setup", "channel start", "channel stop"]);
   });
 
-  it("disconnects a substitute even when a cleanup throws, and throws the first error", () => {
-    const disconnect = vi.fn<() => void>(() => { throw new Error("no disconnect"); });
-    const substitute = feature({
-      name: "connection",
-      setup({ onCleanup }) {
-        onCleanup(() => { throw new Error("no cleanup"); });
-        return { connect: () => {}, disconnect };
-      },
-    });
-    const { dispose } = mount(() => {
-      createHeadlessForm({ definition: contact, engine, features: (plan) => pipe(plan, substitute()) });
-      return null;
-    });
-    expect(thrownBy(dispose)).toBe("Error: no cleanup");
-    expect(disconnect).toHaveBeenCalledOnce();
-  });
 });
 
-describe("fields form", () => {
+describe("a form with rows and timed checks", () => {
   const signals: { readonly aborted: boolean }[] = [];
   const pendingCheck = validateAsync((_value: string, { signal }) => {
     if (signal) signals.push(signal);
     return new Promise<undefined>(() => {});
   });
-  const team = pipe(defineForm, withFields, withOutput)({
+  const team = pipe(define, withFields, withRows, withTimedValidation(fieldTiming({ on: "input" })))({
     fields: {
       title: field("", validate((value: string) => (value ? undefined : { message: "Required" }))),
       slug: field("", pendingCheck),
@@ -467,37 +377,23 @@ describe("fields form", () => {
   it("gives features the rows and the timed handles, and cancels the checks with the owner", async () => {
     signals.length = 0;
     const [titles, slugs, moves] = [createChannel(), createChannel(), createChannel()];
-    const reorder = feature({
-      name: "reorder",
-      requires: ["connection"],
-      setup({ form }: FeatureContext<{ connection: Pick<Connection, "add"> }>, move: () => void) {
-        form.connection.add(() => moves.subscribe(move));
-      },
+    const listeningTeam = withFeature(team, "remote", (form, onConnect) => {
+      onConnect(() => titles.subscribe((text) => { form.field("title").setValue(text); }));
+      onConnect(() => slugs.subscribe((text) => { form.field("slug").setValue(text); }));
+      onConnect(() => moves.subscribe(() => {
+        const rows = form.rows("members");
+        const last = rows.get().rows[1];
+        if (last) rows.move(last, 0);
+      }));
     });
-    const make = () => createFieldsForm({
-      definition: team,
-      engine,
-      rows: fieldRows(),
-      timing: fieldTiming({ on: "input" }),
-      features: (plan, form) => pipe(
-        plan,
-        connection(),
-        remote(titles, (text) => { form.field("title").setValue(text); }),
-        extra(() => slugs.subscribe((text) => { form.field("slug").setValue(text); })),
-        reorder(() => {
-          const rows = form.rows("members");
-          const last = rows.get().rows[1];
-          if (last) rows.move(last, 0);
-        }),
-      ),
-    });
+    const make = () => createForm(listeningTeam);
     let made: ReturnType<typeof make> | undefined;
     const { host, dispose } = mount(() => {
       const form = make();
       made = form;
-      const title = createSource(form.field("title"));
+      const title = createFieldState(form.field("title"));
       const pending = createFieldPending(form.field("slug"));
-      const members = createSource(form.field("members"));
+      const members = createFieldState(form.field("members"));
       return (
         <>
           <p>{title().errors.map(({ message }) => message).join()}</p>

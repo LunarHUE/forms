@@ -217,7 +217,9 @@ export function finishWith<V extends object, Result, Form extends object>(
 /** What `connectSteps` adds to one form. */
 interface Connected<V extends object, Result> extends Partial<Pick<SubmissionWiring<V, unknown, unknown[]>, "intent">> {
   readonly state: FormState<V>;
-  readonly hooks: Pick<SubmissionHooks<V, unknown, unknown, never, Result, void>, "publish" | "quiet"> & { readonly sending: (input: V) => void };
+  readonly hooks: Pick<SubmissionHooks<V, unknown, unknown, never, Result, void>, "publish" | "quiet" | "key"> & { readonly sending: (input: V) => void };
+  /** Called when a submission has read the form's values, before the checks. */
+  readonly reading: (baseline: object) => void;
   /** Called inside a reset's transaction. */
   readonly resetting: () => ReturnType<ResetHook> | undefined;
 }
@@ -232,8 +234,9 @@ export function connectSteps<V extends object, Result>(
   const state = wiring ? wiring.track(given) : given;
   // What the running or last `onSubmit` got.
   let sent: V;
+  let sentBaseline: object;
   const settled = (next: { readonly status: string }) => {
-    if (next.status === "succeeded") saveHooks.get(state.get)?.(sent);
+    if (next.status === "succeeded") saveHooks.get(state.get)?.(sent, sentBaseline);
   };
   // One transaction, so a listener that the hook wakes sees the new status, and one that submits then isn't overwritten.
   const publish = (next: Parameters<typeof show>[0]) => {
@@ -247,7 +250,9 @@ export function connectSteps<V extends object, Result>(
     state,
     ...(wiring && { intent: wiring.intent }),
     resetting: () => resetHooks.get(state.get)?.(),
+    reading: (baseline) => { sentBaseline = baseline; },
     hooks: {
+      key: state.get,
       sending: (input) => { sent = input; },
       publish,
       ...wired,
@@ -351,8 +356,9 @@ export function mountForm<V extends object, Output, Props, Result>(
 export function mountHeadless<V extends object, Output, Props, Result, Form extends object>(
   { definition, engine, check, wrapState, connect, cleanups, finish }: MountHeadlessOptions<V, Output, Props, Result, Form>,
   ...props: ResolveArgs<Props>
-): { readonly form: Form; dispose(this: void): void } {
+): { readonly form: Form; dispose(this: void): void; readonly "~batch": (batch: <T>(fn: () => T) => T) => void } {
   type Status = SubmitStatus<Awaited<Result>, unknown>;
+  let batch: ((notify: () => void) => void) | undefined;
   const { form, dispose } = mountInstance(
     {
       // `mountInstance` adds `intent` and `reject` to the handler's context when the hooks have `place`.
@@ -360,7 +366,7 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
       definition: definition as FormSource<V, Output, Props, Result>["definition"],
       engine,
       createStore: (resolved: ResolvedDefinition<V, Output, Props, Result> & Partial<Wired<V>>) => {
-        const created = createFormState(resolved.defaultValues, equalValues);
+        const created = createFormState(resolved.defaultValues, equalValues, (notify) => (batch ? batch(notify) : notify()));
         const wrapped = wrapState?.(created) ?? created;
         const status = createTransactionState<Status>(idle);
         const publish = (next: Status) => { status.set(next.status === "cancelled" ? idle : next); };
@@ -386,8 +392,10 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
             prepare: (signal, _intent: unknown) => {
               // `onSubmit` takes the form's own type, which is only readonly in snapshots.
               // Read before the checks, which may write to the form.
+              const { values, baseline } = state.get();
               // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-              const input = state.get().values as V;
+              const input = values as V;
+              connected?.reading(baseline);
               const checked = check ? check(state, run, { input, signal }) : true;
               // The overloads allow true, or no `validate`, only when the output's type is the input's.
               // oxlint-disable-next-line typescript/no-unsafe-type-assertion
@@ -452,5 +460,5 @@ export function mountHeadless<V extends object, Output, Props, Result, Form exte
     },
     ...props,
   );
-  return { form, dispose };
+  return { form, dispose, "~batch": (given) => { batch = given; } };
 }

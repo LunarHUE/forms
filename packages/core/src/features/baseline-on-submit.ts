@@ -3,6 +3,7 @@ import { saveHooks, savedBaselines } from "../internal/save-hooks.js";
 import { feature, type FeatureStep } from "./feature.js";
 import type { AnySnapshot } from "./journal.js";
 import type { NoFeatures } from "./plan.js";
+import { planRebase } from "./rebase-plan.js";
 
 /** What `baselineOnSubmit` needs of the form. Any form from the mount functions fits. */
 export interface BaselineForm<S extends AnySnapshot> {
@@ -30,6 +31,9 @@ export interface BaselineForm<S extends AnySnapshot> {
  *
  * - **Listeners.** A listener of the form's status or state that hears of the
  *   success finds the new baseline. What a listener throws on it is dropped.
+ * - **Newer baselines.** If a `rebase` or a store changed the baseline while the
+ *   submission was on its way, what it changed stays, and the rest gets what was
+ *   sent. Objects are compared key by key, and an array is one place.
  * - **Rows.** The current rows don't change. With `rebase`, the baseline gets
  *   the rows its items had when they were sent, so a later move can be told.
  * - **History.** The undo steps stay, and undoing past a save is an edit.
@@ -48,16 +52,24 @@ export const baselineOnSubmit = <S extends AnySnapshot>(
       // The state holds these members whatever its keys are.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
       const write = update as unknown as (change: Partial<AnySnapshot>) => void;
-      saveHooks.set(form.get, (input) => {
-        const { values } = form.get();
-        savedBaselines.add(input);
+      saveHooks.set(form.get, (input, before) => {
+        const { values, baseline: now } = form.get();
+        // Without a rebase, the very object that was sent, by which `rebase` finds its rows.
+        const baseline =
+          before === now
+            ? input
+            : planRebase<object>(
+                { current: input, baseline: before, incoming: now, equals: equalValues },
+                // `dirty` is about what was sent. Here it matters whether the baseline changed.
+                ({ baseline: old, incoming }) => (equalValues(incoming, old) ? "keep" : "take"),
+              ).values;
+        savedBaselines.add(baseline);
         try {
           write({
-            // The very object that was sent, by which `rebase` finds its rows.
-            baseline: input,
+            baseline,
             dirty: Object.fromEntries(
-              Object.keys({ ...values, ...input })
-                .filter((key) => !equalValues(own(values, key), own(input, key)))
+              Object.keys({ ...values, ...baseline })
+                .filter((key) => !equalValues(own(values, key), own(baseline, key)))
                 .map((key) => [key, true]),
             ),
           });

@@ -1,17 +1,24 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { Activity, type ReactNode, Suspense, use, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it } from "vitest";
-import { defineForm } from "../../../core/src/define/definition.js";
-import { type HeadlessForm, mountForm, type MountFormOptions } from "../../../core/src/define/headless.js";
-import { field, validate } from "../../../core/src/fields/field.js";
-import type { StateHandle } from "../../../core/src/internal/field-handle.js";
-import { createSubmissionEngine } from "../../../core/src/submission/engine.js";
-import { validateFields } from "../../../core/src/validation/run.js";
-import { useFieldState, useHeadlessForm, useSubmitStatus } from "./headless.js";
+import {
+  define,
+  type DefinedForm,
+  field,
+  type HeadlessForm,
+  pipe,
+  type StateHandle,
+  useFieldState,
+  useForm,
+  useSubmitStatus,
+  validate,
+  withFields,
+  withValidation,
+} from "../index.js";
 import { type Commits, settle, useCommits } from "./helpers.js";
 
-// The React side of the 0.3 form, through the adapter in test/headless.tsx.
+// The React side of the 0.3 form, through the package's entry.
 // Testing Library renders everything here under StrictMode.
 
 interface Values {
@@ -19,13 +26,14 @@ interface Values {
   email: string;
 }
 type ContactForm = HeadlessForm<Values, string>;
+type ContactDefinition = DefinedForm<Values, Values, { readonly name: string }, Promise<string>>;
 
 /** The submissions that reached `onSubmit`, each settled by hand. */
 const saves: { readonly values: Values; readonly done: (result: string) => void; readonly fail: (error: unknown) => void }[] = [];
 const commits: Commits = new Map();
 /** Each form a `Contact` committed, in order. */
 const forms: ContactForm[] = [];
-/** The email each run of `checkEmail` saw. */
+/** The email each check of `checkedContact` saw. */
 const checked: string[] = [];
 
 beforeEach(() => {
@@ -35,15 +43,14 @@ beforeEach(() => {
   checked.length = 0;
 });
 
-const contact = defineForm(({ name }: { readonly name: string }) => ({
-  defaultValues: { name, email: "" },
-  onSubmit: (values) =>
-    new Promise<string>((done, fail) => {
-      saves.push({ values, done, fail });
-    }),
-}));
+const onSubmit = (values: Values) =>
+  new Promise<string>((done, fail) => {
+    saves.push({ values, done, fail });
+  });
+const contact = define(({ name }: { readonly name: string }) => ({ defaultValues: { name, email: "" }, onSubmit }));
 
 const fields = {
+  name: field(""),
   email: field(
     "",
     validate((value: string) => {
@@ -52,7 +59,8 @@ const fields = {
     }),
   ),
 };
-const checkEmail: MountFormOptions<Values, { readonly name: string }, string>["validate"] = (form) => validateFields(form, fields);
+/** `contact` that checks the email on a submit. */
+const checkedContact = pipe(define, withFields, withValidation)(({ name }: { readonly name: string }) => ({ fields, defaultValues: { name }, onSubmit }));
 
 interface FieldProps {
   readonly handle: StateHandle<string>;
@@ -84,12 +92,12 @@ function Status({ form, label }: { readonly form: ContactForm; readonly label: s
 interface ContactProps {
   readonly name: string;
   readonly id?: string;
-  readonly check?: typeof checkEmail;
+  readonly definition?: ContactDefinition;
 }
 
-function Contact({ name, id: prefix, check }: ContactProps) {
+function Contact({ name, id: prefix, definition }: ContactProps) {
   const id = prefix ?? "";
-  const form = useHeadlessForm({ definition: contact, engine: createSubmissionEngine, validate: check }, { name });
+  const form = useForm(definition ?? contact, { name });
   useCommits(commits, `${id}form`);
   useEffect(() => {
     if (forms[forms.length - 1] !== form) forms.push(form);
@@ -109,6 +117,19 @@ function Contact({ name, id: prefix, check }: ContactProps) {
         {`${id}reset`}
       </button>
     </form>
+  );
+}
+
+/** Gives its form to `children`. */
+function Page({ definition, children }: { readonly definition: ContactDefinition; readonly children: (form: ContactForm) => ReactNode }) {
+  const form = useForm(definition, { name: "Ada" });
+  return (
+    <>
+      {children(form)}
+      <button type="button" onClick={() => void form.submit()}>
+        save
+      </button>
+    </>
   );
 }
 
@@ -266,7 +287,7 @@ describe("submission", () => {
 
 describe("validation", () => {
   it("shows the issue instead of saving, then saves the corrected values", async () => {
-    render(<Contact name="Ada" check={checkEmail} />);
+    render(<Contact name="Ada" definition={checkedContact} />);
     commits.clear();
     await submit();
     expect(status()).toBe("invalid");
@@ -290,8 +311,8 @@ describe("validation", () => {
   it("keeps the issues of two forms apart", async () => {
     render(
       <>
-        <Contact name="Ada" id="first " check={checkEmail} />
-        <Contact name="Bo" id="second " check={checkEmail} />
+        <Contact name="Ada" id="first " definition={checkedContact} />
+        <Contact name="Bo" id="second " definition={checkedContact} />
       </>,
     );
     await submit("first form");
@@ -306,25 +327,13 @@ describe("validation", () => {
 
   it("blocks a child's mount effect that submits twice in StrictMode, then saves the correction", async () => {
     const results: Promise<{ readonly status: string }>[] = [];
-    const options = { definition: contact, engine: createSubmissionEngine, validate: checkEmail };
     function AutoSubmit({ form }: { readonly form: ContactForm }) {
       useEffect(() => {
         results.push(form.submit());
       }, [form]);
       return <Field handle={form.field("email")} label="email" />;
     }
-    function Page() {
-      const form = useHeadlessForm(options, { name: "Ada" });
-      return (
-        <>
-          <AutoSubmit form={form} />
-          <button type="button" onClick={() => void form.submit()}>
-            save
-          </button>
-        </>
-      );
-    }
-    render(<Page />);
+    render(<Page definition={checkedContact}>{(form) => <AutoSubmit form={form} />}</Page>);
     await act(settle);
     // The unmount in between cancelled the first submission. Its issue was replaced, not repeated.
     expect((await Promise.all(results)).map((result) => result.status)).toEqual(["cancelled", "invalid"]);
@@ -339,7 +348,7 @@ describe("validation", () => {
   });
 
   it("keeps the issues while an Activity hides the form, and checks nothing until it is shown", async () => {
-    render(<Hideable><Contact name="Ada" check={checkEmail} /></Hideable>);
+    render(<Hideable><Contact name="Ada" definition={checkedContact} /></Hideable>);
     await submit();
     click("hide or show");
     expect(await current().submit()).toMatchObject({ status: "cancelled" });
@@ -409,11 +418,7 @@ describe("lifecycle", () => {
       }, [form]);
       return <Field handle={form.field("email")} label="email" />;
     }
-    const options = { definition: contact, engine: createSubmissionEngine };
-    function Page() {
-      return <Prefill form={useHeadlessForm(options, { name: "Ada" })} />;
-    }
-    render(<Page />);
+    render(<Page definition={contact}>{(form) => <Prefill form={form} />}</Page>);
     await act(settle);
     // The effect ran twice on one form. The unmount in between cancelled its first submission.
     expect(input("email").value).toBe("xx");
@@ -564,7 +569,7 @@ describe("lifecycle", () => {
   });
 
   it("drops a field's subscription while hidden and shows what was written meanwhile", () => {
-    const { form } = mountForm({ definition: contact, engine: createSubmissionEngine }, { name: "Ada" });
+    const { result: { current: form } } = renderHook(() => useForm(contact, { name: "Ada" }));
     const { handle, live } = countSubscriptions(form.field("name"));
     render(<Hideable><Field handle={handle} label="name" /></Hideable>);
     expect(live()).toBe(1);
@@ -577,7 +582,7 @@ describe("lifecycle", () => {
   });
 
   it("drops a field's subscription on unmount and leaves the form alone", () => {
-    const { form, dispose } = mountForm({ definition: contact, engine: createSubmissionEngine }, { name: "Ada" });
+    const { result: { current: form } } = renderHook(() => useForm(contact, { name: "Ada" }));
     const { handle, live } = countSubscriptions(form.field("name"));
     render(<Toggle><Field handle={handle} label="name" /></Toggle>);
     expect(live()).toBe(1);
@@ -587,6 +592,5 @@ describe("lifecycle", () => {
     click("toggle");
     expect(live()).toBe(1);
     expect(input("name").value).toBe("Grace");
-    dispose();
   });
 });

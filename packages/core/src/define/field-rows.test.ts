@@ -293,7 +293,7 @@ describe("transactions and reset", () => {
     rows.move(at(2), 0);
     rows.remove(at(1));
     form.reset();
-    expect([ids(), rowIds(), shown()]).toEqual([[1, 2, 3], ["k3", "k1", "k2"], []]);
+    expect([ids(), rowIds(), shown()]).toEqual([[1, 2, 3], ["k0", "k1", "k2"], []]);
     expect(form.get().dirty).toEqual({});
     form.reset({ values: { title: "", members: [c], tags: [] } });
     expect(rowIds()).toEqual(["k2"]);
@@ -402,7 +402,7 @@ describe("going back to the starting array inside a run", () => {
     rows.remove(at(1));
     restore();
     const gone = ["members At most 2", "members.2.email Required", "members.2.phones.1.number Required"];
-    expect([rowIds(), shown()]).toEqual([["k0", "k3", "k2"], gone]);
+    expect([rowIds(), shown()]).toEqual([["k0", "k1", "k2"], gone]);
     form.run(() => {
       rows.remove(at(0));
       restore();

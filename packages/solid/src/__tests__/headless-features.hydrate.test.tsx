@@ -24,7 +24,7 @@ it("hydrates the server's markup, then connects and shows what the resource writ
   expect(output?.textContent).toBe("Grace");
 
   dispose();
-  expect(log).toEqual(["setup", "start", "stop", "cleanup"]);
+  expect(log).toEqual(["setup", "start", "stop"]);
   // Solid 1.9 looks up hydration keys in the whole document, so no markup stays behind.
   host.remove();
 });

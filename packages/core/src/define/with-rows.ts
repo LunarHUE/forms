@@ -30,8 +30,8 @@ export interface RowsDefine<Options extends ConfigOption> {
 /**
  * The step after `withFields` that gives a form `rows`, which tracks the rows
  * of each top-level `each` field. A row keeps its identity through edits and
- * moves, so a list rendered by row keeps its elements. Add it last, after any
- * custom options.
+ * moves, so a list rendered by row keeps its elements. Add it after
+ * `withFields` and before validation or submission.
  *
  * ```ts
  * const defineRows = withRows(withFields(define));
@@ -88,7 +88,7 @@ export function withRows<Options extends ConfigOption>(define: FieldsDefine<Opti
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         const form = instance.form as FormAround;
         const array = memo(new Map<string, RootHandle>(), (key) => keepErrors(form.field(key), form));
-        const { rows, track } = createItemRows(fields, (member) => form.get()[member], array, form);
+        const { rows, track } = createItemRows(fields, (member, state = form.get()) => state[member], array, form);
         track(form.get().values);
         form.beforeWrite(({ values }) => { track(values); });
         form.subscribe(forgetCells);

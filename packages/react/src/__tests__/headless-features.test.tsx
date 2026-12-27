@@ -1,22 +1,24 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Activity, Component, type ReactNode, Suspense, use, useEffect, useLayoutEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { defineForm } from "../../../core/src/define/definition.js";
-import { fieldRows } from "../../../core/src/define/field-rows.js";
-import { fieldTiming } from "../../../core/src/define/field-timing.js";
-import { pipe } from "../../../core/src/define/pipe.js";
-import { withFields } from "../../../core/src/define/with-fields.js";
-import { withOutput } from "../../../core/src/define/with-output.js";
-import { type Connection, connection } from "../../../core/src/features/connection.js";
-import { feature, type FeatureContext } from "../../../core/src/features/feature.js";
-import { each } from "../../../core/src/fields/each.js";
-import { field } from "../../../core/src/fields/field.js";
-import { createSubmissionEngine } from "../../../core/src/submission/engine.js";
-import { validateAsync } from "../../../core/src/validation/validate-async.js";
-import { useFieldsForm, useFieldState, useHeadlessForm, useSubmitStatus } from "./headless.js";
+import {
+  define,
+  each,
+  field,
+  fieldTiming,
+  pipe,
+  useFieldState,
+  useForm,
+  useSubmitStatus,
+  validateAsync,
+  withFeature,
+  withFields,
+  withRows,
+  withTimedValidation,
+} from "../index.js";
 import { settle } from "./helpers.js";
 
-// Features on the React adapter, with core's real `connection()`.
+// Custom features on `useForm`.
 // Testing Library renders everything here under StrictMode.
 
 /** What the setups and the subscriber did, in order. */
@@ -48,46 +50,29 @@ const source = {
 };
 
 /** Passes each name from `source` on while the form is connected, and counts them for the form's whole life. */
-const remote = feature({
-  name: "remote",
-  requires: ["connection"],
-  setup({ form, onCleanup }: FeatureContext<{ connection: Connection }>, receive: (name: string) => void) {
-    log.push("setup");
-    let received = 0;
-    onCleanup(
-      form.connection.add(() =>
-        source.subscribe((name) => {
-          received++;
-          receive(name);
-        }),
-      ),
-    );
-    return { received: () => received };
-  },
-});
+function receiver(receive: (name: string) => void, onConnect: (start: () => () => void) => unknown) {
+  log.push("setup");
+  let received = 0;
+  onConnect(() =>
+    source.subscribe((name) => {
+      received++;
+      receive(name);
+    }),
+  );
+  return { received: () => received };
+}
 
-/** Runs `start` as a resource under `name`. Tests use it for resources that throw or submit. */
-const resource = feature({
-  name: "resource",
-  requires: ["connection"],
-  setup({ form, onCleanup }: FeatureContext<{ connection: Connection }>, start: () => () => void) {
-    onCleanup(form.connection.add(start));
-    return {};
-  },
-});
-
-const contact = defineForm({ defaultValues: { name: "Ada" }, onSubmit });
-const engine = createSubmissionEngine;
+const plain = define({ defaultValues: { name: "Ada" }, onSubmit });
+/** The definition of most tests. Its `resource` lets a test add resources that throw or submit. */
+const contact = withFeature(
+  withFeature(plain, "remote", (form, onConnect) => receiver(form.field("name").setValue, onConnect)),
+  "resource",
+  (_form, onConnect) => ({ add: onConnect }),
+);
+const failing = withFeature(contact, "failing", (_form, onConnect) => { onConnect(offline); });
 const nothing = () => () => {};
 
-/** Mounts the form of most tests. `start` is a second resource, after the subscriber. */
-function useContact(start: () => () => void = nothing) {
-  return useHeadlessForm({
-    definition: contact,
-    engine,
-    features: (plan, form) => pipe(plan, connection(), remote(form.field("name").setValue), resource(start)),
-  });
-}
+const useContact = () => useForm(contact);
 type ContactForm = ReturnType<typeof useContact>;
 
 /** Each form that a component committed, in order and without repeats. */
@@ -100,13 +85,8 @@ function current(): ContactForm {
   return form;
 }
 
-interface ContactProps {
-  readonly start?: () => () => void;
-  readonly children?: ReactNode;
-}
-
-function Contact({ start, children }: ContactProps) {
-  const form = useContact(start);
+function Contact({ children }: { readonly children?: ReactNode }) {
+  const form = useContact();
   const { value } = useFieldState(form.field("name"));
   const { status } = useSubmitStatus(form);
   useEffect(() => { committed.add(form); }, [form]);
@@ -161,14 +141,14 @@ describe("a mounted form", () => {
   it("keeps the form, its handles and its features when it renders again", () => {
     const { rerender } = render(<Contact />);
     const form = current();
-    const { remote: api, connection: connected } = form;
+    const { remote: api, resource } = form;
     const name = form.field("name");
     log.length = 0;
     type("Grace");
     rerender(<Contact />);
     expect(committed.size).toBe(1);
     expect(current().remote).toBe(api);
-    expect(current().connection).toBe(connected);
+    expect(current().resource).toBe(resource);
     expect(current().field("name")).toBe(name);
     expect(log).toEqual([]);
   });
@@ -190,7 +170,7 @@ describe("a mounted form", () => {
       return () => {};
     };
     const { rerender } = render(page("visible"));
-    act(() => { current().connection.add(start); });
+    act(() => { current().resource.add(start); });
     rerender(page("hidden"));
     rerender(page("visible"));
     await act(settle);
@@ -268,11 +248,11 @@ describe("an unmount", () => {
 
   it("starts nothing that is added later", () => {
     const { unmount } = render(<Contact />);
-    const { connection: disconnected } = current();
+    const { resource } = current();
     unmount();
     expect(listeners.size).toBe(0);
     const start = vi.fn<() => () => void>(nothing);
-    disconnected.add(start);
+    resource.add(start);
     expect(start).not.toHaveBeenCalled();
   });
 
@@ -280,7 +260,7 @@ describe("an unmount", () => {
     const late: Promise<{ readonly status: string }>[] = [];
     const { unmount } = render(<Contact />);
     const form = current();
-    form.connection.add(() => () => {
+    form.resource.add(() => () => {
       log.push(form.status.get().status);
       late.push(form.submit());
     });
@@ -387,7 +367,7 @@ function Early({ form, onForm }: EarlyProps) {
 }
 
 function Failing({ onForm }: Pick<EarlyProps, "onForm">) {
-  return <Early form={useContact(offline)} onForm={onForm} />;
+  return <Early form={useForm(failing)} onForm={onForm} />;
 }
 
 function Sibling() {
@@ -399,7 +379,7 @@ describe("a failure", () => {
   it("in a resource's stop still stops the others and cancels the submission", async () => {
     const { unmount } = render(<Contact />);
     const form = current();
-    form.connection.add(() => () => { throw new Error("stuck"); });
+    form.resource.add(() => () => { throw new Error("stuck"); });
     const submitted = await submit(form);
     expect(unmount).toThrow("stuck");
     expect(listeners.size).toBe(0);
@@ -447,43 +427,19 @@ describe("a failure", () => {
   });
 });
 
-describe("features without core's connection", () => {
-  it("work without any connection", () => {
-    const greeting = feature({ name: "greeting", setup: (_context, name: () => string) => ({ text: () => `Hello ${name()}` }) });
-    const seen: string[] = [];
-    function Greeting() {
-      const form = useHeadlessForm({
-        definition: contact,
-        engine,
-        features: (plan, given) => pipe(plan, greeting(() => given.get().values.name)),
-      });
-      useEffect(() => { seen.push(form.greeting.text()); }, [form]);
-      return null;
-    }
-    render(<Greeting />).unmount();
-    expect(seen).toEqual(["Hello Ada", "Hello Ada"]);
-  });
-
-  it("can put a substitute under its name", () => {
-    const substitute = feature({
-      name: "connection",
-      setup: () => ({
-        connect: () => { log.push("connect"); },
-        disconnect: () => { log.push("disconnect"); },
-      }),
-    });
-    function Substituted() {
-      useHeadlessForm({ definition: contact, engine, features: (plan) => pipe(plan, substitute()) });
-      return null;
-    }
-    const { unmount } = render(<Substituted />);
-    expect(log).toEqual(["connect", "disconnect", "connect"]);
-    unmount();
-    expect(log).toEqual(["connect", "disconnect", "connect", "disconnect"]);
-  });
+it("has a feature that holds no resource", () => {
+  const greeter = withFeature(plain, "greet", (form) => () => `Hello ${form.get().values.name}`);
+  const seen: string[] = [];
+  function Greeting() {
+    const { greet } = useForm(greeter);
+    useEffect(() => { seen.push(greet()); }, [greet]);
+    return null;
+  }
+  render(<Greeting />).unmount();
+  expect(seen).toEqual(["Hello Ada", "Hello Ada"]);
 });
 
-describe("useFieldsForm", () => {
+describe("a form with rows and timed checks", () => {
   /** The signal of each check that was started. */
   const checks: { readonly value: string; readonly signal: { readonly aborted: boolean } | undefined }[] = [];
   beforeEach(() => { checks.length = 0; });
@@ -491,22 +447,12 @@ describe("useFieldsForm", () => {
     checks.push({ value, signal });
     return new Promise<undefined>(() => {});
   });
-  const team = pipe(defineForm, withFields, withOutput)({
+  const team = pipe(define, withFields, withRows, withTimedValidation(fieldTiming({ on: "input" })))({
     fields: { title: field("", ask), members: each({ id: field(0), name: field("") }, { keyOf: ({ id }) => id }) },
     defaultValues: { members: [{ id: 1, name: "Ada" }, { id: 2, name: "Bo" }] },
   });
-  const timing = fieldTiming({ on: "input" });
-  const rows = fieldRows();
-
-  function useTeam() {
-    return useFieldsForm({
-      definition: team,
-      engine,
-      rows,
-      timing,
-      features: (plan, form) => pipe(plan, connection(), remote(form.field("title").setValue)),
-    });
-  }
+  const remoteTeam = withFeature(team, "remote", (form, onConnect) => receiver(form.field("title").setValue, onConnect));
+  const useTeam = () => useForm(remoteTeam);
   let mounted: ReturnType<typeof useTeam> | undefined;
   function expose(form: ReturnType<typeof useTeam>) {
     mounted = form;

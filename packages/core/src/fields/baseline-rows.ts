@@ -34,20 +34,16 @@ export interface BaselineRows<T> {
  * user moved, added or removed can be told from one that changed outside,
  * also without `keyOf`. `rows` is what `createArrayRows` returned for `key`.
  *
- * - An edit leaves the baseline and its rows alone.
- * - After a reset, or a rebase that took the whole incoming array, both have
- *   the current rows.
- * - When the baseline becomes earlier values of the form, the very object, it
- *   has the rows the array had then. `baselineOnSubmit` does that.
- * - When the current array is kept instead, the baseline's rows stay with
- *   their items, matched as in `compare`.
+ * An array keeps its rows wherever it is. So the baseline has the rows of the
+ * values it was made from, after a reset, a save or a rebase that took the
+ * array. An array that is only in the baseline, as after a rebase that kept
+ * the user's, gets its rows from the baseline before it, matched as in `compare`.
  *
  * A rollback puts the rows back. A new baseline with two items of the same key
  * is refused before anything changes, as any other write is.
  *
- * Call it before the first edit. Later, rows without `keyOf` can't be matched
- * any more, and the baseline gets new ones. Commit a rebase's `values` and
- * `baseline` in one `update` or `run`.
+ * Call it before the first rebase. Commit a rebase's `values` and `baseline`
+ * in one `update` or `run`.
  *
  * ```ts
  * const members = createArrayRows(form, "members", { keyOf: ({ id }) => id });
@@ -59,12 +55,12 @@ export interface BaselineRows<T> {
  * A function apart from `createArrayRows`, so only a form that rebases ships it.
  */
 export function createBaselineRows<V extends object, E, K extends ArrayKey<V>>(
-  form: Pick<FormState<V, E>, "get" | "subscribe" | "beforeWrite">,
+  form: Pick<FormState<V, E>, "get" | "beforeWrite">,
   key: K,
   { "~tracking": tracking }: Pick<ArrayRows<ArrayItem<V, K>>, "~tracking">,
 ): BaselineRows<ArrayItem<V, K>> {
   type T = ArrayItem<V, K>;
-  const { listOf: currentOf, replace, keyOf } = tracking;
+  const { listOf: currentOf, known: listOf, keep, replace, keyOf } = tracking;
   type Snapshot = ReturnType<typeof form.get>;
   // `ArrayKey` checks that the field holds an array.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
@@ -96,54 +92,32 @@ export function createBaselineRows<V extends object, E, K extends ArrayKey<V>>(
     return replace({ items: [...known.values()], rows: [...used] }, items);
   };
 
-  // The baseline's list in each snapshot. A rollback puts back an earlier snapshot, and so its list.
-  let lists = new WeakMap<Snapshot, RowList<T>>();
-  const listOf = (snapshot: Snapshot): RowList<T> => {
-    let list = lists.get(snapshot);
-    // Only a snapshot from before this was called has none.
-    if (!list) {
-      const [items, current] = [itemsOf(snapshot), currentOf(snapshot)];
-      lists.set(snapshot, (list = current.items === items ? current : match(none, current, items, false)));
-    }
+  /** The baseline's list. Only a baseline from before this was called can have none. */
+  const read = (): RowList<T> => {
+    const items = itemsOf(form.get());
+    let list = listOf(items);
+    if (!list) keep((list = match(none, currentOf(form.get()), items, false)));
     return list;
   };
 
-  // The current array's list by the values it was in.
-  let earlier = new WeakMap<object, RowList<T>>([[form.get().values, currentOf(form.get())]]);
-
-  // The list of the last commit.
-  let settled = listOf(form.get());
   let disposed = false;
-
+  read();
   // After the hook of the array's own rows, which has the current list ready.
-  const release = form.beforeWrite((next, before) => {
-    const [items, current, last] = [itemsOf(next), currentOf(next), listOf(before)];
-    earlier.set(next.values, current);
-    const sent = next.baseline === before.baseline ? undefined : earlier.get(next.baseline);
-    // A reset, or a rebase that took the array. An edit can also put back the
-    // baseline's array, but its rows then only match by index without `keyOf`,
-    // so the baseline's own rows still tell that the user had moved one.
-    const together = current.items === items && (next.values === next.baseline || items !== settled.items);
-    // A transaction that ends on the array it started with changed no rows.
-    const known = [last, settled].find((list) => list.items === items);
-    lists.set(next, sent ?? (together ? current : (known ?? match(last, current, items, false))));
+  const release = form.beforeWrite((next) => {
+    const items = itemsOf(next);
+    if (!listOf(items)) keep(match(read(), currentOf(next), items, false));
   });
-  const stop = form.subscribe((snapshot) => { settled = listOf(snapshot); });
 
   return {
-    get: () => (disposed ? none : listOf(form.get())),
+    get: () => (disposed ? none : read()),
     compare(incoming) {
       if (disposed) return undefined;
-      const [baseline, current] = [listOf(form.get()), currentOf(form.get())];
+      const [baseline, current] = [read(), currentOf(form.get())];
       return { baseline: baseline.rows, current: current.rows, incoming: match(baseline, current, incoming, true).rows };
     },
     dispose() {
       disposed = true;
       release();
-      stop();
-      settled = none;
-      lists = new WeakMap();
-      earlier = new WeakMap();
     },
   };
 }

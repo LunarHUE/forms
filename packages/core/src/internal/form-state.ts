@@ -70,7 +70,7 @@ export interface FormState<V, E = FormError> extends Pick<TransactionState<FormS
   /** `cells` is internal. It replaces the touched cells of all keyed rows. */
   setTouched(this: void, key: FormKey<V>, touched?: boolean, cells?: readonly Cell[]): void;
   /** Replaces one field's user errors. An empty list clears them. Validation issues stay. */
-  setErrors(this: void, key: FormKey<V>, errors: readonly E[]): void;
+  setErrors(this: void, key: FormKey<V>, errors: readonly E[], relocating?: boolean): void;
   /**
    * Goes back to the baseline, or to the value the form started with, or to
    * new `values`. The result is the new baseline, and every flag and error is cleared.
@@ -170,8 +170,9 @@ function settle(next: Loose, old: Loose, cells = cellsOf(next)): Loose {
 export function createFormState<V extends object, E = FormError>(
   initial: V,
   equals: (value: unknown, baseline: unknown) => boolean,
+  batch?: (notify: () => void) => void,
 ): FormState<V, E> {
-  const state = createTransactionState<Loose, FirstChecks>(pristine(initial));
+  const state = createTransactionState<Loose, FirstChecks>(pristine(initial), batch);
 
   const update = (change: Partial<Loose>, cells = cellsOf(state.get())) => {
     const old = state.get();
