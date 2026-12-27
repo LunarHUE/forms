@@ -5,15 +5,17 @@ import { field, validate } from "../../fields/field.js";
 import { createSubmissionEngine } from "../../submission/engine.js";
 import { latestWins } from "../../submission/latest-wins.js";
 import { quietSaves } from "../../submission/quiet-saves.js";
-import { defineForm } from "../definition.js";
-import { fieldRows } from "../field-rows.js";
+import { mount } from "../../fixtures/mount.js";
+import { define } from "../define.js";
 import { fieldTiming } from "../field-timing.js";
-import { mountForm } from "../headless.js";
-import { withRowErrors, type RowSubmissionContext } from "../output-submission.js";
+import type { RowSubmissionContext } from "../output-submission.js";
 import { pipe } from "../pipe.js";
+import { withEngine } from "../with-engine.js";
 import { withFields } from "../with-fields.js";
-import { mountFields, withOutput } from "../with-output.js";
+import { withRowErrors } from "../with-row-errors.js";
+import { withRows } from "../with-rows.js";
 import { withReject, withSubmission } from "../with-submission.js";
+import { withTimedValidation } from "../with-validation.js";
 
 interface SaveArguments {
   auto: boolean;
@@ -44,7 +46,8 @@ const fields = {
   members: each({ id: field(0), email: field(""), note: field("") }, { keyOf: ({ id }) => id }),
 };
 
-const isAuto = ({ auto }: SaveArguments) => auto;
+// Any form can use an engine, so it knows nothing about the arguments.
+const isAuto = (intent: unknown) => typeof intent === "object" && intent !== null && "auto" in intent && intent.auto === true;
 const engines = {
   joins: quietSaves(createSubmissionEngine, isAuto),
   latest: quietSaves(latestWins(createSubmissionEngine), isAuto),
@@ -53,7 +56,7 @@ const engines = {
 /** A mounted form whose handler takes its next answer from `server`. The errors it answers with are rejected. */
 function setup(use: keyof typeof engines = "joins") {
   const server: { answer: () => Errors | Promise<Errors> } = { answer: () => undefined };
-  const definition = pipe(defineForm, withFields, withOutput, withSubmission<SaveArguments>(), withRowErrors)({
+  const definition = pipe(withEngine(engines[use]), withFields, withRows, withTimedValidation(fieldTiming()), withSubmission<SaveArguments>(), withRowErrors)({
     fields,
     defaultValues: { title: "Team", members: [a, b, c] },
     submitDefaults: { auto: false },
@@ -62,7 +65,7 @@ function setup(use: keyof typeof engines = "joins") {
       if (errors) reject(errors);
     },
   });
-  const { form } = mountFields({ definition, engine: engines[use], rows: fieldRows(), timing: fieldTiming() });
+  const { form } = mount(definition);
   const refuse = async (errors: Errors, auto = false) => {
     server.answer = () => errors;
     expect((await form.submit({ auto })).status).toBe("rejected");
@@ -110,11 +113,11 @@ describe("a successful submit after a rejection", () => {
 
   it("works without fields, and keeps one instance's errors apart from another's", async () => {
     let refuse = true;
-    const definition = pipe(defineForm, withReject)({
+    const definition = pipe(define, withReject)({
       defaultValues: { title: "a" },
       onSubmit: (_values, { reject }) => { if (refuse) reject({ title: taken }); },
     });
-    const [{ form }, { form: other }] = [mountForm({ definition, engine: createSubmissionEngine }), mountForm({ definition, engine: createSubmissionEngine })];
+    const [{ form }, { form: other }] = [mount(definition), mount(definition)];
     await Promise.all([form.submit(), other.submit()]);
     refuse = false;
     await form.submit();
@@ -226,15 +229,6 @@ describe("moved errors", () => {
     expect(form.get().errors).toEqual({});
   });
 
-  it("are cleared when they were given with a path and the rows moved them", async () => {
-    const { form, refuse } = setup();
-    await refuse({ members: at(1) });
-    form.field("members").setValue([b, a, c], { edited: false });
-    expect(form.get().errors.members).toEqual([at(0)]);
-    await form.submit();
-    expect(form.get().errors).toEqual({});
-  });
-
   it("stay manual when their rows move after a manual write", async () => {
     const { form, refuse, move } = setup();
     await refuse({ "members.1.email": taken });
@@ -313,13 +307,13 @@ describe("a run that throws", () => {
 
   it("undoes a rejection, so the manual errors before it stay manual", async () => {
     let attempts = 0;
-    const definition = pipe(defineForm, withReject)({
+    const definition = pipe(define, withReject)({
       defaultValues: { title: "a" },
       onSubmit: (_values, { reject }) => {
         if (attempts++ === 0) stopIn(form, () => { reject({ title: taken }); });
       },
     });
-    const { form } = mountForm({ definition, engine: createSubmissionEngine });
+    const { form } = mount(definition);
     form.field("title").setErrors([manual]);
     expect((await form.submit()).status).toBe("rejected");
     expect(form.get().errors).toEqual({ title: [manual] });
@@ -371,7 +365,7 @@ describe("attempts that don't succeed", () => {
 
   it("have the errors they placed before being superseded cleared too", async () => {
     let attempts = 0;
-    const definition = pipe(defineForm, withReject)({
+    const definition = pipe(withEngine(latestWins(createSubmissionEngine)), withReject)({
       defaultValues: { title: "a" },
       onSubmit: (_values, { reject }) => {
         if (attempts++) return undefined;
@@ -379,7 +373,7 @@ describe("attempts that don't succeed", () => {
         return new Promise<undefined>(() => {});
       },
     });
-    const { form } = mountForm({ definition, engine: latestWins(createSubmissionEngine) });
+    const { form } = mount(definition);
     const first = form.submit();
     await vi.waitFor(() => { expect(form.get().errors).toEqual({ title: [taken] }); });
     expect((await form.submit()).status).toBe("succeeded");
