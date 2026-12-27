@@ -5,6 +5,7 @@ export * from "./arrays.js";
 export * from "./baseline-on-submit.js";
 export * from "./bind.js";
 export * from "./dirty.js";
+export * from "./features.js";
 export * from "./history.js";
 export * from "./part.js";
 export * from "./persist.js";
