@@ -1,7 +1,6 @@
 import { batch, createSignal, isHydrating, isServer } from "#solid";
 import * as solid from "solid-js";
-import { getOwner, onCleanup, type Accessor } from "solid-js";
-import { webSubmit, type SubmitTarget, type WebSubmit, type WebSubmitOptions } from "../../../bind/src/web.js";
+import { onCleanup, type Accessor } from "solid-js";
 import type { ResolveArgs } from "../../../core/src/define/definition.js";
 import type { FieldRows, RowsForm } from "../../../core/src/define/field-rows.js";
 import type { FieldTimingSource, Timed } from "../../../core/src/define/field-timing.js";
@@ -30,7 +29,7 @@ import type { FieldState, StateHandle } from "../../../core/src/internal/field-h
 import { keepFocus } from "../items.js";
 
 // The least a Solid adapter needs on the 0.3 headless form. It lives with the
-// tests and imports core's and bind's source by path, since neither exports its part yet.
+// tests and imports core's source by path, since core doesn't export its part yet.
 
 /** What core lets an adapter read: a field handle, the form's status or the form itself. */
 interface Source<S> {
@@ -309,29 +308,4 @@ export function createFieldsForm<F extends Fieldset, Props, Result>(
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const features = options.features as AddFeatures<FieldsetInput<F>, Result, FieldsetError>;
   return adapt(mountFields({ ...options, timing: timing && batchTiming(timing), features: batchFeatures(features) }, ...props));
-}
-
-/**
- * `webSubmit` for Solid, which never calls a ref with null. Whatever reads
- * `ref`, such as a spread, unlinks the button when it runs again or is disposed.
- * So a button that stays without its props submits with the fallback.
- */
-export function createWebSubmit<Call extends readonly [unknown?]>(
-  form: SubmitTarget<Call>,
-  ...options: WebSubmitOptions<Call>
-): WebSubmit<Call> {
-  const { formProps, submitProps } = webSubmit(form, ...options);
-  return {
-    formProps,
-    submitProps: (...call) => ({
-      type: "submit",
-      // A new ref for each read. Solid 2 calls a ref again only if it is another
-      // one, and Solid 1 also reads it in an effect that never calls it.
-      get ref() {
-        const { ref } = submitProps(...call);
-        if (getOwner()) onCleanup(() => ref(null));
-        return ref;
-      },
-    }),
-  };
 }

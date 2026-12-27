@@ -1,74 +1,84 @@
 import { expectTypeOf, test } from "vitest";
-import { webSubmit } from "../../bind/src/web.js";
-import { defineForm } from "../../core/src/define/definition.js";
-import { mountForm } from "../../core/src/define/headless.js";
-import { pipe } from "../../core/src/define/pipe.js";
-import { withSubmission } from "../../core/src/define/with-submission.js";
-import { createSubmissionEngine as engine } from "../../core/src/submission/engine.js";
-
-// Relative imports above, because bind and core don't export these yet.
+import { createForms, define, useForm, useWebSubmit, type WebSubmit, type WebSubmitProps } from "./index.js";
 
 interface SaveArguments {
-  action: "draft" | "publish";
-  notify: boolean;
+  readonly action: "draft" | "publish";
+  readonly notify: boolean;
 }
 
-const define = pipe(defineForm, withSubmission<SaveArguments>());
-const post = define({ defaultValues: { title: "" }, submitDefaults: { action: "draft", notify: false } });
-const strict = define({ defaultValues: { title: "" } });
+type SubmitButton = HTMLButtonElement | HTMLInputElement;
 
-const web = webSubmit(mountForm({ definition: post, engine }).form);
-const whole = webSubmit(mountForm({ definition: strict, engine }).form, { fallback: { action: "draft", notify: false } });
+const forms = createForms();
+const defaultValues = { title: "" };
+const optional = forms.define({ defaultValues, onSubmit: (_value, _context: { readonly intent: SaveArguments | undefined }) => {} });
+const strict = forms.define({ defaultValues, onSubmit: (_value, _context: { readonly intent: SaveArguments }) => {} });
+const note = define({ defaultValues, onSubmit: () => "saved" });
 
 function Post(props: { readonly action: "draft" | "publish"; readonly typed: boolean }) {
+  const form = useForm(optional);
+  const web = useWebSubmit(form);
+  return (
+    <form {...form.formProps} {...web.formProps}>
+      <button {...web.submitProps()}>Save</button>
+      <button {...web.submitProps({ action: props.action, notify: false })}>Either</button>
+      <button {...(props.typed ? web.submitProps({ action: "draft", notify: true }) : {})}>Sometimes</button>
+      <input {...web.submitProps({ action: "draft", notify: true })} value="Save" />
+    </form>
+  );
+}
+
+function Note() {
+  const web = useWebSubmit(useForm(note));
   return (
     <form {...web.formProps}>
       <button {...web.submitProps()}>Save</button>
-      <button {...web.submitProps({ action: "publish" })}>Publish</button>
-      <button {...web.submitProps({ action: props.action })}>Either</button>
-      <button {...(props.typed ? web.submitProps({ notify: true }) : {})}>Sometimes</button>
-      <input {...web.submitProps({ action: "draft" })} value="Save" />
     </form>
   );
 }
 
-function Strict() {
+function Rejected(props: { readonly action: string }) {
+  const web = useWebSubmit(useForm(strict), { fallback: { action: "draft", notify: false } });
   return (
-    <form {...whole.formProps}>
-      <button {...whole.submitProps({ action: "publish", notify: true })}>Publish</button>
+    <form {...web.formProps}>
+      {/* @ts-expect-error The action is one of two literals. */}
+      <button {...web.submitProps({ action: "delete", notify: true })} />
+      {/* @ts-expect-error Not every string is an action. */}
+      <button {...web.submitProps({ action: props.action, notify: true })} />
+      {/* @ts-expect-error `notify` is missing. */}
+      <button {...web.submitProps({ action: "publish" })} />
+      {/* @ts-expect-error The arguments are missing. */}
+      <button {...web.submitProps()} />
+      {/* @ts-expect-error A link can't submit a form. */}
+      <a {...web.submitProps({ action: "publish", notify: true })} />
     </form>
   );
 }
 
-function UnknownAction() {
-  // @ts-expect-error The action is one of two literals.
-  return <button {...web.submitProps({ action: "delete" })} />;
+/** The arguments are the form's intent. The fallback is needed only when `submit` needs one. */
+function Intents() {
+  const web = useWebSubmit(useForm(strict), { fallback: { action: "draft", notify: false } });
+  expectTypeOf(web).toEqualTypeOf<WebSubmit<[intent: SaveArguments], SubmitButton>>();
+  expectTypeOf(web.submitProps).returns.toEqualTypeOf<WebSubmitProps<SubmitButton>>();
+  expectTypeOf(useWebSubmit(useForm(optional)).submitProps).parameters.toEqualTypeOf<[intent?: SaveArguments | undefined]>();
+
+  // @ts-expect-error Enter may come without a button.
+  useWebSubmit(useForm(strict));
+  // @ts-expect-error `notify` is missing.
+  useWebSubmit(useForm(strict), { fallback: { action: "draft" } });
+  return null;
 }
 
-function AnyAction(props: { readonly action: string }) {
-  // @ts-expect-error Not every string is an action.
-  return <button {...web.submitProps({ action: props.action })} />;
+/** A form from the standalone `define` takes no arguments. */
+function Standalone() {
+  const web = useWebSubmit(useForm(note));
+  expectTypeOf(web.submitProps).parameters.toEqualTypeOf<[]>();
+  // @ts-expect-error This form takes no arguments.
+  web.submitProps("draft");
+  // @ts-expect-error So it has no fallback for them.
+  useWebSubmit(useForm(note), { fallback: "draft" });
+  return null;
 }
 
-function MissingArgument() {
-  // @ts-expect-error `notify` is missing, and this form has no defaults.
-  return <button {...whole.submitProps({ action: "publish" })} />;
-}
-
-function MissingArguments() {
-  // @ts-expect-error The arguments are missing.
-  return <button {...whole.submitProps()} />;
-}
-
-function Link() {
-  // @ts-expect-error A link can't submit a form.
-  return <a {...web.submitProps()} />;
-}
-
-test("the props fit JSX, which keeps the arguments' types", () => {
-  expectTypeOf(web.submitProps).parameters.toEqualTypeOf<[overrides?: Partial<SaveArguments>]>();
-  expectTypeOf(whole.submitProps).parameters.toEqualTypeOf<[args: SaveArguments]>();
-  for (const component of [Post, Strict, UnknownAction, AnyAction, MissingArgument, MissingArguments, Link]) {
-    expectTypeOf(component).toBeFunction();
-  }
+test("useWebSubmit types the buttons by what the form's submit takes", () => {
+  for (const component of [Post, Note, Rejected, Intents, Standalone]) expectTypeOf(component).toBeFunction();
 });
