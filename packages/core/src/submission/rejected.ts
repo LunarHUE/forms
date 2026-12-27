@@ -1,11 +1,11 @@
-import { own } from "../internal/equality.js";
-import { listAt, type FormState } from "../internal/form-state.js";
+import { listAt, type ErrorWriter, type FormState } from "../internal/form-state.js";
 import type { TransactionState } from "../internal/transaction.js";
 
 /**
  * Tells which fields hold the errors of a rejected attempt. One write puts all
- * user errors of a field there, so the last writer owns them. Row moves and
- * validation issues don't count as one.
+ * user errors of a field there, so the last writer owns them. The `setErrors` of
+ * a row's field takes over only the errors of that field, wherever its row moves.
+ * Row moves and validation issues don't count as a writer.
  */
 export interface RejectedErrors {
   /** The form for everyone but `reject`. Its `setErrors` makes the errors at that key manual, even when they stay the same. */
@@ -31,11 +31,22 @@ export interface RejectedErrors {
   };
 }
 
+interface Attempt {
+  quiet: boolean;
+}
+
+/** Whose the user errors of one field are. Never mutated, since a rollback may bring it back. */
+interface Owner {
+  readonly attempt: Attempt;
+  /** What tells the errors that somebody wrote by hand since. */
+  readonly manual: readonly Exclude<ErrorWriter, true>[];
+}
+
 /** Tracks one form's rejections. Made by the submission steps, so other forms don't ship it. */
 export function trackRejected(): RejectedErrors {
-  let attempt = { quiet: false };
+  let attempt: Attempt = { quiet: false };
   // Only the fields with a rejection's errors.
-  let owners = new Map<string, typeof attempt>();
+  let owners = new Map<string, Owner>();
   // Whether a `run` may put `owners` back, so that the next change needs a copy.
   let saved = false;
   const change = () => {
@@ -59,9 +70,13 @@ export function trackRejected(): RejectedErrors {
             throw error;
           }
         }),
-      setErrors(key, errors, relocating) {
+      setErrors(key, errors, writer) {
+        const owner = owners.get(key);
         // First, since the write may wake a listener, which can write or submit too.
-        if (!relocating && owners.has(key)) change().delete(key);
+        if (owner && !writer) change().delete(key);
+        else if (owner && typeof writer === "function" && !owner.manual.includes(writer)) {
+          change().set(key, { ...owner, manual: [...owner.manual, writer] });
+        }
         form.setErrors(key, errors);
       },
     }),
@@ -75,10 +90,14 @@ export function trackRejected(): RejectedErrors {
           // In one write, since each `setErrors` copies the whole record.
           const { errors, issues } = form.get();
           const left: Record<string, unknown> = { ...errors };
-          for (const [key, owner] of owners) {
-            if (quiet && !owner.quiet) continue;
-            const list = own(issues, key);
-            if (list) left[key] = list;
+          for (const [key, { attempt: from, manual }] of owners) {
+            if (quiet && !from.quiet) continue;
+            const found = listAt(issues, key);
+            // The form's lists have only errors, which are objects.
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+            const user = listAt(errors, key).slice(found.length) as readonly object[];
+            const kept = [...found, ...user.filter((error) => manual.some((isManual) => isManual(error)))];
+            if (kept.length > 0) left[key] = kept;
             else delete left[key];
             change().delete(key);
           }
@@ -103,7 +122,7 @@ export function trackRejected(): RejectedErrors {
                 // `place` never gives an empty list, which would have to remove the key.
                 setErrors(key, list) {
                   lists[key] = [...listAt(issues, key), ...list];
-                  change().set(key, attempt);
+                  change().set(key, { attempt, manual: [] });
                 },
               },
               input,

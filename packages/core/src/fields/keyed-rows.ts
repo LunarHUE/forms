@@ -1,7 +1,7 @@
 import type { FormError, Many } from "../errors.js";
 import type { WriteOptions } from "../handle.js";
 import { equalValues, own, sameAt, sameEntries } from "../internal/equality.js";
-import { type Cell, cellsOf, type FormStateSnapshot, listAt, sameState } from "../internal/form-state.js";
+import { type Cell, cellsOf, type ErrorWriter, type FormStateSnapshot, listAt, sameState } from "../internal/form-state.js";
 import { memo } from "../internal/memo.js";
 import type { TransactionState } from "../internal/transaction.js";
 import { errorList } from "../internal/write.js";
@@ -114,7 +114,7 @@ export type Place = (this: void) => { readonly item: Item; readonly value: unkno
 /** A form's field, which takes what the internal handle does. */
 interface FormField extends Omit<ArrayHandle, "~path"> {
   readonly key: string;
-  readonly setErrors: (this: void, errors: readonly FormError[], relocating?: boolean) => void;
+  readonly setErrors: (this: void, errors: readonly FormError[], writer?: ErrorWriter) => void;
   readonly get: (this: void) => { readonly touched: boolean };
   readonly setTouched: (this: void, touched: boolean, cells: readonly Cell[]) => void;
 }
@@ -300,6 +300,7 @@ function createKeyedRows(
       const path = () => [...array["~path"](), indexOfRow(get().rows, row), name];
       const isTouched = (state = form.get()) => cellsOf(state).includes(cell);
       const errorsIn = (state: Snapshot) => byCell(errorsAt(state, root.key)).get(cell) ?? [];
+      const isOwn = (error: object) => places.get(error) === cell;
       /** Whether this field differs between two states. It runs for every listener on every commit, so it makes no state. */
       const differs = (now: Snapshot, previous: Snapshot): boolean => {
         if (isTouched(now) !== isTouched(previous)) return true;
@@ -349,7 +350,7 @@ function createKeyedRows(
           if (cell() && isTouched() !== on) root.setTouched(root.get().touched, on ? [...cells, cell] : cells.filter((other) => other !== cell));
         },
         setErrors(errors) {
-          if (cell()) root.setErrors([...userErrorsAt(form, root.key).filter((error) => places.get(error) !== cell), ...errorList(errors).map((error) => placed(error, cell))]);
+          if (cell()) root.setErrors([...userErrorsAt(form, root.key).filter((error) => !isOwn(error)), ...errorList(errors).map((error) => placed(error, cell))], isOwn);
         },
       };
     });
