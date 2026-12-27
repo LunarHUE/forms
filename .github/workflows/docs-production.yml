@@ -38,7 +38,7 @@ concurrency:
 jobs:
   deploy:
     # Forks get a copy of this workflow; only the real repo deploys.
-    if: github.repository == 'LunarHUE/forms'
+    if: github.repository == 'LunarHUE/forms' && vars.FORMS_DOCS_READY == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
