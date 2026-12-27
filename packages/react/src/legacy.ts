@@ -116,7 +116,7 @@ const newId = (): string => `:f${(lastId += 1).toString(36)}:`;
 function useCountedId(): string {
   const [id, setId] = useState("");
   // The second render is the point, as the first has to match the server's.
-  // oxlint-disable-next-line react/set-state-in-effect
+  // oxlint-disable-next-line react/set-state-in-effect, react-hooks-js/set-state-in-effect
   useLayoutEffect(() => setId(newId()), []);
   return id;
 }
