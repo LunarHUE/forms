@@ -1,7 +1,5 @@
-import { fieldTiming } from "../../../core/src/define/field-timing.js";
-import { withTimedValidation } from "../../../core/src/define/with-validation.js";
-import { validateAsync } from "../../../core/src/validation/validate-async.js";
 import { createFieldPending, createForm, define, field, pipe, withFields, withRows } from "../index.js";
+import { fieldTiming, validateAsync, withTimedValidation } from "../plugins.js";
 import { version } from "./solid.js";
 
 /** Settles each check that has started, by hand. */

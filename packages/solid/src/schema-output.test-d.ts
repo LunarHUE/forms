@@ -1,6 +1,4 @@
 import { expectTypeOf, it } from "vitest";
-import { withValidation } from "../../core/src/define/with-validation.js";
-import { schemaField } from "../../core/src/fields/schema.js";
 import {
   configOption,
   createFieldState,
@@ -23,8 +21,9 @@ import {
   type SolidHeadlessForm,
   type StandardSchemaV1,
 } from "./index.js";
+import { schemaField, withValidation } from "./plugins.js";
 
-// Definitions whose schemas change the type of a value. `withValidation` isn't exported yet, so it comes from core's source.
+// Definitions whose schemas change the type of a value.
 
 interface Summary extends ConfigOption {
   readonly summary: (output: this["~form"]["output"], input: this["~form"]["input"], result: this["~form"]["result"]) => void;

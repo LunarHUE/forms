@@ -1,11 +1,5 @@
 import { For } from "solid-js";
 import { beforeEach, expect, it, vi } from "vitest";
-import { fieldTiming, type TimedHandle } from "../../../core/src/define/field-timing.js";
-import { withTimedValidation } from "../../../core/src/define/with-validation.js";
-import type { FieldsetOutput } from "../../../core/src/fields/fieldset.js";
-import { schemaField } from "../../../core/src/fields/schema.js";
-import { validateWith } from "../../../core/src/validation/dependencies.js";
-import { validateAsync } from "../../../core/src/validation/validate-async.js";
 import {
   createFieldPending,
   createFieldState,
@@ -20,10 +14,19 @@ import {
   withFields,
   withRows,
 } from "../index.js";
+import {
+  type FieldsetOutput,
+  fieldTiming,
+  schemaField,
+  type TimedHandle,
+  validateAsync,
+  validateWith,
+  withTimedValidation,
+} from "../plugins.js";
 import { get, mount, settle, typeText } from "./dom.js";
 import { createEffect } from "./solid.js";
 
-// `createForm` with timed checks. `withTimedValidation` isn't exported yet, so it comes from core's source.
+// `createForm` with timed checks.
 
 /** One call of the asynchronous check, for the test to answer. It ignores its signal, like a request that can't be stopped. */
 interface Call {

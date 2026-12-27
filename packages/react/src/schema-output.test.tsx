@@ -1,8 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useEffect } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { withValidation } from "../../core/src/define/with-validation.js";
-import { schemaField } from "../../core/src/fields/schema.js";
 import {
   define,
   each,
@@ -20,8 +18,9 @@ import {
   withFields,
   withRows,
 } from "./index.js";
+import { schemaField, withValidation } from "./plugins.js";
 
-// `useForm` with schemas that change the type of a value. `withValidation` isn't exported yet, so it comes from core's source.
+// `useForm` with schemas that change the type of a value.
 
 /** Text to a number. `wait` holds back the answer for a text, or rejects. */
 let wait: (text: string) => Promise<void> | undefined = () => undefined;

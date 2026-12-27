@@ -1,11 +1,9 @@
 import { expectTypeOf, it } from "vitest";
-import { fieldTiming, type TimedHandle } from "../../core/src/define/field-timing.js";
-import { withTimedValidation, withValidation } from "../../core/src/define/with-validation.js";
-import { schemaField } from "../../core/src/fields/schema.js";
 import type { DefinedForm, FormRows, HeadlessForm, KeyedRows, Row, RowFieldHandle, StandardSchemaV1 } from "./index.js";
 import { define, each, field, pipe, useFieldPending, useFieldState, useForm, useRows, useTextRef, withFields, withRows } from "./index.js";
+import { fieldTiming, schemaField, type TimedHandle, withTimedValidation, withValidation } from "./plugins.js";
 
-// Definitions with timed checks. `withTimedValidation` isn't exported yet, so it comes from core's source.
+// Definitions with timed checks.
 
 declare const date: StandardSchemaV1<string, Date>;
 
