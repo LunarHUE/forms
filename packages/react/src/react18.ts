@@ -3,16 +3,13 @@
 // `legacy.ts` instead, which exports the same names with fallbacks.
 import * as React from "react";
 import type { UseSyncExternalStore } from "./legacy.js";
-import { problem } from "./problem.js";
-
-// The package has no node types, so this declares the one global the check reads.
-declare const process: { readonly env: { readonly NODE_ENV?: string } };
+import { development, problem } from "./problem.js";
 
 // Read through a loosely typed object, not as named imports, so on React 17
 // the app fails with this module's error and not the bundler's missing export.
-const hooks: Partial<Pick<typeof React, "useId" | "useSyncExternalStore">> = React;
+const hooks: Partial<Pick<typeof React, "useSyncExternalStore">> = React;
 
-if (typeof process !== "undefined" && process.env.NODE_ENV !== "production" && !hooks.useSyncExternalStore) {
+if (development && !hooks.useSyncExternalStore) {
   throw new Error(problem("react:legacy"));
 }
 
@@ -30,6 +27,3 @@ const nothing = () => {};
 export const useBeforeHydration = (note: () => void): void => {
   useSyncExternalStore(noStore, nothing, note);
 };
-
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-export const useId = hooks.useId as () => string;

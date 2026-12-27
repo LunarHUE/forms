@@ -1,6 +1,7 @@
 // Run after build. Check optional features in isolation and through the three package roots.
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { runInNewContext } from "node:vm";
 import { build } from "vite";
 
 // Two custom features and the public `withHistory` all provide `history`, and `timeline` finds it by name.
@@ -211,10 +212,24 @@ for (const root of ["core", "react", "solid"]) {
   }
 }
 
-async function bundle(name, source) {
+// Browser bundles replace NODE_ENV without providing a process global.
+for (const mode of ["development", "production"]) {
+  const { code } = await bundle("diagnostics", `
+    import { warn } from "../packages/react/dist/esm/problem.js";
+    warn("form:unstable");
+  `, mode);
+  const warnings = [];
+  runInNewContext(code, { console: { error: (message) => warnings.push(message) } });
+  assert.equal(warnings.length, mode === "development" ? 1 : 0);
+  if (mode === "development") assert.match(warnings[0], /useForm got a new definition/);
+  else assert.doesNotMatch(code, /useForm got a new definition/);
+}
+
+async function bundle(name, source, mode = "production") {
   const input = join(import.meta.dir, `${name}-consumer.js`);
   const result = await build({
     configFile: false,
+    define: { "process.env.NODE_ENV": JSON.stringify(mode) },
     logLevel: "silent",
     plugins: [{
       name: "feature-consumer",

@@ -23,7 +23,6 @@ it.runIf(modern)("resolves #lunarhue/react to React's own hooks from 18", async 
 it.runIf(modern)("loads the default module on React 18 and later", async () => {
   const hooks = await load();
   expect(typeof hooks.useSyncExternalStore).toBe("function");
-  expect(typeof hooks.useId).toBe("function");
 });
 
 it.skipIf(modern)("throws an error naming the condition in development before 18", async () => {
