@@ -4,9 +4,9 @@ An order form with a shipping address, an optional billing address and an option
 
 ## Features
 
-- `fieldset` nests the address fields. Shipping uses the shared declarations as they are, and billing adds conditions to them.
+- `fieldset` nests the address fields. `addressFields` lists the fields once. Shipping always requires them, and billing adds conditions.
 - One `AddressFields` component renders both addresses. It takes a fieldset's handle and uses `useFormContext()` to get the nearest form. Passing handles to `form.Field` lets another form reuse this component without depending on the checkout definition.
-- `submitWhen` leaves the billing address and the gift message out of the output while their checkbox is off.
+- `submitWhen` omits the billing details and gift message when their checkboxes are off. The output still includes `billing.separate`.
 - `validateWhen` skips their checks for as long. The form keeps what you typed, so it is still there when you turn the checkbox back on.
 - Leaving City checks just that field. Submit checks all active fields, including the billing address when enabled.
 
@@ -20,7 +20,7 @@ An order form with a shipping address, an optional billing address and an option
 <!-- bundle:start -->
 | Minified | Gzip | Brotli |
 | ---: | ---: | ---: |
-| 29,501 B | 11,275 B | 10,332 B |
+| 29,431 B | 11,252 B | 10,314 B |
 
 Production JavaScript for this entire example, excluding React and React DOM.
 <!-- bundle:end -->

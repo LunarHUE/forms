@@ -22,18 +22,20 @@ import { Checkbox, TextField } from "./fields.js";
 
 const required = validate((value: string) => (value.trim() ? undefined : { message: "Required" }));
 
-const address = {
-  recipient: field("", required),
-  street: field("", required),
-  city: field("", required),
-  postalCode: field("", required),
-};
+const addressFields = <T,>(makeField: () => T) => ({
+  recipient: makeField(),
+  street: makeField(),
+  city: makeField(),
+  postalCode: makeField(),
+});
+
+const address = addressFields(() => field("", required));
 
 // A condition reads the fields beside its own, so `separate` is in the same fieldset as the address it controls.
 const isSeparate = (_value: string, { separate }: { separate: boolean }) => separate;
 const submitIfSeparate = submitWhen(["separate"], isSeparate);
 const validateIfSeparate = validateWhen(["separate"], isSeparate);
-const billingField = (key: keyof typeof address) => field(address[key], submitIfSeparate, validateIfSeparate);
+const billingFields = addressFields(() => field("", required, submitIfSeparate, validateIfSeparate));
 
 const isGift = (_message: string, { gift }: { gift: boolean }) => gift;
 
@@ -44,10 +46,7 @@ const checkout = defineForm({
     shipping: fieldset(address),
     billing: fieldset({
       separate: field(false),
-      recipient: billingField("recipient"),
-      street: billingField("street"),
-      city: billingField("city"),
-      postalCode: billingField("postalCode"),
+      ...billingFields,
     }),
     gift: field(false),
     giftMessage: field("", required, submitWhen(["gift"], isGift), validateWhen(["gift"], isGift)),

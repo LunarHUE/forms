@@ -9,26 +9,26 @@ Start with reactive login ([React](./react/login/), [Solid](./solid/login/)), th
 <!-- bundle:start -->
 | Example | Minified | Gzip | Brotli |
 | --- | ---: | ---: | ---: |
-| [react/account-settings](./react/account-settings/) | 30,380 B | 11,737 B | 10,693 B |
-| [react/checkout](./react/checkout/) | 29,501 B | 11,275 B | 10,332 B |
+| [react/account-settings](./react/account-settings/) | 30,484 B | 11,781 B | 10,727 B |
+| [react/checkout](./react/checkout/) | 29,431 B | 11,252 B | 10,314 B |
 | [react/draft-editor](./react/draft-editor/) | 28,227 B | 10,935 B | 9,955 B |
 | [react/edit-profile](./react/edit-profile/) | 24,756 B | 9,763 B | 8,889 B |
-| [react/filters](./react/filters/) | 2,803 B | 1,237 B | 1,094 B |
+| [react/filters](./react/filters/) | 2,865 B | 1,258 B | 1,105 B |
 | [react/login](./react/login/) | 26,618 B | 10,407 B | 9,478 B |
 | [react/machine-editor](./react/machine-editor/) | 48,782 B | 18,457 B | 16,822 B |
 | [react/onboarding](./react/onboarding/) | 27,333 B | 10,519 B | 9,608 B |
-| [react/registration](./react/registration/) | 29,951 B | 11,580 B | 10,558 B |
+| [react/registration](./react/registration/) | 29,963 B | 11,584 B | 10,563 B |
 | [react/search](./react/search/) | 1,681 B | 871 B | 750 B |
 | [react/team-management](./react/team-management/) | 33,494 B | 13,006 B | 11,902 B |
-| [solid/account-settings](./solid/account-settings/) | 30,571 B | 11,870 B | 10,792 B |
-| [solid/checkout](./solid/checkout/) | 29,964 B | 11,492 B | 10,466 B |
+| [solid/account-settings](./solid/account-settings/) | 30,675 B | 11,902 B | 10,816 B |
+| [solid/checkout](./solid/checkout/) | 29,893 B | 11,471 B | 10,432 B |
 | [solid/draft-editor](./solid/draft-editor/) | 28,114 B | 10,979 B | 9,973 B |
 | [solid/edit-profile](./solid/edit-profile/) | 25,025 B | 9,890 B | 8,955 B |
-| [solid/filters](./solid/filters/) | 3,374 B | 1,544 B | 1,329 B |
+| [solid/filters](./solid/filters/) | 3,436 B | 1,564 B | 1,345 B |
 | [solid/login](./solid/login/) | 26,829 B | 10,563 B | 9,574 B |
 | [solid/machine-editor](./solid/machine-editor/) | 50,195 B | 19,072 B | 17,299 B |
 | [solid/onboarding](./solid/onboarding/) | 27,713 B | 10,779 B | 9,796 B |
-| [solid/registration](./solid/registration/) | 30,297 B | 11,803 B | 10,741 B |
+| [solid/registration](./solid/registration/) | 30,309 B | 11,806 B | 10,747 B |
 | [solid/search](./solid/search/) | 1,994 B | 1,060 B | 904 B |
 | [solid/team-management](./solid/team-management/) | 33,947 B | 13,301 B | 12,120 B |
 <!-- bundle:end -->

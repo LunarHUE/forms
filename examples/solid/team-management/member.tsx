@@ -1,9 +1,9 @@
-import { createFieldState, type FieldView, type FormError, type FormOf, type Row, type RowFieldHandle, textProps, type TextFieldView } from "@lunarhue/forms-solid";
+import { createFieldState, type FieldView, type FormOf, type Row, type RowFieldHandle, textProps, type TextFieldView } from "@lunarhue/forms-solid";
 import { For, Show } from "solid-js";
 import type { Role, team } from "./form.js";
 
 interface TextFieldProps {
-  readonly field: TextFieldView & { readonly errors: readonly FormError[] };
+  readonly field: TextFieldView;
   readonly label: string;
   readonly type?: "text" | "email";
 }

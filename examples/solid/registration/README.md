@@ -4,7 +4,7 @@ A sign-up form that checks each field when you leave it, then again on every edi
 
 Try these usernames:
 
-- `ada` is taken, and the lookup says so while you type.
+- `ada` and `grace` are taken. Leave the field to check the first name, then edit it to check again.
 - `linus` looks available, but the server refuses it on submit.
 - `offline` makes the lookup fail.
 - Any other name of at least 3 characters works.
@@ -31,7 +31,7 @@ Try these usernames:
 <!-- bundle:start -->
 | Minified | Gzip | Brotli |
 | ---: | ---: | ---: |
-| 30,297 B | 11,803 B | 10,741 B |
+| 30,309 B | 11,806 B | 10,747 B |
 
 Production JavaScript for this entire example, excluding Solid and its web runtime.
 <!-- bundle:end -->

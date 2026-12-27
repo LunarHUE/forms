@@ -2,7 +2,6 @@ import {
   type AnyMountedForm,
   checkboxProps,
   type CheckboxFieldView,
-  type FormError,
   textProps,
   type TextFieldView,
   useSelector,
@@ -10,7 +9,7 @@ import {
 } from "@lunarhue/forms-react";
 
 interface TextFieldProps {
-  readonly field: TextFieldView & { readonly errors: readonly FormError[] };
+  readonly field: TextFieldView;
   readonly label: string;
   readonly type?: "text" | "email";
   readonly autoComplete?: string;
@@ -40,15 +39,17 @@ interface SaveBarProps {
   readonly form: Pick<AnyMountedForm, "get" | "subscribe" | "status" | "reset">;
 }
 
-/** Works on any form. It renders when `dirty` flips or the submission changes, not on every edit. */
+/** Subscribe to whether edits or errors exist, so typing needn't update the bar on every keystroke. */
 export function SaveBar({ form }: SaveBarProps) {
   const dirty = useSelector(form, (state) => Object.keys(state.dirty).length > 0);
+  const hasErrors = useSelector(form, (state) => Object.keys(state.errors).length > 0);
   const { status } = useSubmitStatus(form);
   const saving = status === "submitting";
 
   let message = "";
   if (saving) message = "Saving…";
   else if (status === "failed") message = "Couldn't save your settings. Try again.";
+  else if (status === "invalid" && hasErrors) message = "Fix the highlighted fields before saving.";
   else if (dirty) message = "You have unsaved changes.";
   else if (status === "succeeded") message = "Settings saved.";
 

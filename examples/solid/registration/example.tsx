@@ -61,7 +61,7 @@ interface Lookup {
 }
 
 // Keep lookup feedback local to this instance.
-const createRegistration = (report: (lookup: Lookup) => void) => {
+const createRegistration = (report: (lookup: Lookup | undefined) => void) => {
   const defineForm = pipe(
     define,
     withFields,
@@ -87,6 +87,7 @@ const createRegistration = (report: (lookup: Lookup) => void) => {
       confirmation: field("", required, matchesPassword),
     },
     onSubmit: async ({ email, username, password }, { reject, signal }) => {
+      report(undefined);
       const outcome = await createAccount({ email, username, password }, signal);
       if (outcome === "username-taken") return reject({ username: { message: "Someone just took that username" } });
       return username;

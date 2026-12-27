@@ -1,5 +1,5 @@
 import { checkbox, integer, multiple, parseForm, type Reader } from "@lunarhue/forms-core/native";
-import { categories } from "./products.js";
+import { categories, sizes as availableSizes } from "./products.js";
 
 /** Anything but a known category, such as an edited URL, means all of them. */
 const readCategory: Reader<(typeof categories)[number] | undefined> = (data, key) => {
@@ -7,10 +7,16 @@ const readCategory: Reader<(typeof categories)[number] | undefined> = (data, key
   return categories.find((name) => name === value);
 };
 
+const readSizes = multiple();
+const knownSizes: Reader<string[]> = (data, key) => {
+  const selected = readSizes(data, key);
+  return availableSizes.filter((size) => selected.includes(size));
+};
+
 /** Reads the submitted form and the URL's query with the same rules. */
 export const parseFilters = parseForm({
   category: readCategory,
-  sizes: multiple(),
+  sizes: knownSizes,
   maxPrice: integer(),
   inStock: checkbox(),
 });
