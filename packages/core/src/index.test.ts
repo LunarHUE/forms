@@ -1,21 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { latestEngine } from "./define/fixtures/latest-engine.js";
-import { mountForm } from "./define/headless.js";
 import { configOption, define, each, field, pipe, withEngine, withFields, withRows, type ConfigOption } from "./index.js";
 import * as root from "./index.js";
-import { createSubmissionEngine } from "./submission/engine.js";
 
 interface Summary extends ConfigOption {
   readonly summary: (values: this["~form"]["input"], props: this["~form"]["props"]) => string;
 }
 
-const engine = createSubmissionEngine;
+/** Exercise the same definition mount as both framework adapters. */
+function mount<D extends root.MountableDefinition>(definition: D, ...args: root.ResolveArgs<root.PropsOf<D>>) {
+  const instance = definition["~mount"]?.(...args);
+  if (!instance) throw new Error("Missing form mount");
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  return instance as root.DefinitionInstance & { readonly form: root.FormFrom<D> };
+}
 const withSummary = configOption<Summary>("summary");
 
 describe("define", () => {
   it("mounts a static config", async () => {
     const contact = define({ defaultValues: { name: "Ada" }, onSubmit: (values) => `saved ${values.name}` });
-    const { form } = mountForm({ definition: contact, engine });
+    const { form } = mount(contact);
     form.field("name").setValue("Grace");
     expect(await form.submit()).toMatchObject({ status: "succeeded", result: "saved Grace" });
   });
@@ -25,8 +29,8 @@ describe("define", () => {
       defaultValues: { name: props.name },
       onSubmit: async (values, ctx) => `${ctx.props.id}: ${values.name}`,
     }));
-    const ada = mountForm({ definition: contact, engine }, { id: 1, name: "Ada" });
-    const grace = mountForm({ definition: contact, engine }, { id: 2, name: "Grace" });
+    const ada = mount(contact, { id: 1, name: "Ada" });
+    const grace = mount(contact, { id: 2, name: "Grace" });
     ada.form.field("name").setValue("Edith");
     expect(await ada.form.submit()).toMatchObject({ result: "1: Edith" });
     expect(await grace.form.submit()).toMatchObject({ result: "2: Grace" });
@@ -41,7 +45,7 @@ describe("custom definitions", () => {
       defaultValues: { address: { street } },
       onSubmit: (values) => values,
     }));
-    const { form } = mountForm({ definition: contact, engine }, { street: "Main St" });
+    const { form } = mount(contact, { street: "Main St" });
     form.field("name").setValue("Grace");
     expect(await form.submit()).toMatchObject({
       status: "succeeded",
@@ -56,7 +60,7 @@ describe("custom definitions", () => {
       summary: (values, { id }) => `${id}: ${values.name}`,
     }));
     expect(contact.resolve({ id: 1 }).summary({ name: "Grace" }, { id: 2 })).toBe("2: Grace");
-    expect(await mountForm({ definition: contact, engine }, { id: 1 }).form.submit()).toMatchObject({ result: "Ada" });
+    expect(await mount(contact, { id: 1 }).form.submit()).toMatchObject({ result: "Ada" });
   });
 
   it.each([
@@ -66,7 +70,7 @@ describe("custom definitions", () => {
     const contact = defineContact({ fields: { name: field("Ada") }, summary: (values) => values.name });
     const resolved = contact.resolve();
     expect(resolved.summary(resolved.defaultValues, undefined)).toBe("Ada");
-    expect(mountForm({ definition: contact, engine }).form.get().values).toEqual({ name: "Ada" });
+    expect(mount(contact).form.get().values).toEqual({ name: "Ada" });
   });
 
   it("refuses a reserved option and one that is already there", () => {
