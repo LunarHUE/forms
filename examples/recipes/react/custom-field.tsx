@@ -3,10 +3,9 @@ import {
   define,
   errorId,
   field,
+  type FieldHandle,
   handleSubmit,
   pipe,
-  type StateHandle,
-  type TimedHandle,
   useFieldState,
   useForm,
   validate,
@@ -15,16 +14,14 @@ import {
 } from "@lunarhue/forms-react";
 import { type FocusEvent, useId } from "react";
 
-// A form with timed checks also has `handleBlur` on its top-level fields, which can run the first check.
-type RatingHandle = StateHandle<number> & Partial<Pick<TimedHandle<number>, "handleBlur">>;
-
-function Rating({ handle, legend }: { readonly handle: RatingHandle; readonly legend: string }) {
+function Rating({ handle, legend }: { readonly handle: FieldHandle<number>; readonly legend: string }) {
   const { value, errors } = useFieldState(handle);
   const id = useId();
   const invalid = errors.length > 0;
   const leave = ({ currentTarget, relatedTarget }: FocusEvent<HTMLFieldSetElement>) => {
     // Focus only moved to another part of the group.
     if (currentTarget.contains(relatedTarget)) return;
+    // Only a form with timed checks has `handleBlur`, which can run the first check.
     if (handle.handleBlur) handle.handleBlur();
     else handle.setTouched();
   };

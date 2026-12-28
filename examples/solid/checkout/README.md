@@ -20,7 +20,7 @@ An order form with a shipping address, an optional billing address and an option
 <!-- bundle:start -->
 | Minified | Gzip | Brotli |
 | ---: | ---: | ---: |
-| 29,913 B | 11,493 B | 10,449 B |
+| 30,834 B | 11,861 B | 10,810 B |
 
 Production JavaScript for this entire example, excluding Solid and its web runtime.
 <!-- bundle:end -->

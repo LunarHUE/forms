@@ -28,7 +28,7 @@ The server in `api.ts` is a stand-in that logs each save to the console. It keep
 <!-- bundle:start -->
 | Minified | Gzip | Brotli |
 | ---: | ---: | ---: |
-| 28,106 B | 10,991 B | 9,986 B |
+| 28,084 B | 10,979 B | 9,971 B |
 
 Production JavaScript for this entire example, excluding Solid and its web runtime.
 <!-- bundle:end -->

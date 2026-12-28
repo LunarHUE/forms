@@ -1,8 +1,8 @@
 // Validate a whole form with a Valibot schema. The fields hold the schema's
 // input and `onSubmit` gets its output. The second argument of `v.optional` is
 // a default, and `defaultValues` supplies the rest.
-import { define, type InputOf, type OutputOf, pipe, withFields, withValidation } from "@lunarhue/forms-core";
-import { withValibot } from "@lunarhue/forms-core/valibot";
+import { define, type InputOf, merge, type OutputOf, pipe, withFields, withSchema, withValidation } from "@lunarhue/forms-core";
+import { valibotReader } from "@lunarhue/forms-core/valibot";
 import * as v from "valibot";
 
 const inviteSchema = v.object({
@@ -16,10 +16,10 @@ const inviteSchema = v.object({
   ),
 });
 
-const defineForm = pipe(define, withFields, withValidation, withValibot());
+const defineForm = pipe(define, withFields, withValidation, withSchema(valibotReader));
 
 export const invite = defineForm({
-  schema: inviteSchema,
+  fields: merge(inviteSchema),
   // The schema declares no default for `email`, so it is required here.
   defaultValues: { email: "" },
   // `values` is the schema's output, so `seats` is a number here.

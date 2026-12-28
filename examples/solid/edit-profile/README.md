@@ -24,7 +24,7 @@ Mount the editor once the profile is available. The form reads its initial props
 <!-- bundle:start -->
 | Minified | Gzip | Brotli |
 | ---: | ---: | ---: |
-| 25,025 B | 9,917 B | 8,972 B |
+| 24,992 B | 9,909 B | 8,972 B |
 
 Production JavaScript for this entire example, excluding Solid and its web runtime.
 <!-- bundle:end -->

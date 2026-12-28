@@ -2,11 +2,11 @@ import {
   define,
   field,
   fieldset,
+  type FieldsetHandle,
   fieldTiming,
   FormProvider,
   handleSubmit,
   pipe,
-  type StateHandle,
   submitWhen,
   useForm,
   useFormContext,
@@ -56,9 +56,7 @@ const checkout = defineForm({
 });
 
 /** Fits the handle of any fieldset with the fields of `address`, whatever else is in it. */
-interface AddressHandle {
-  readonly field: (key: keyof typeof address) => StateHandle<string>;
-}
+type AddressHandle = FieldsetHandle<typeof address>;
 
 function AddressFields({ address: group, section }: { readonly address: AddressHandle; readonly section: "shipping" | "billing" }) {
   const form = useFormContext();

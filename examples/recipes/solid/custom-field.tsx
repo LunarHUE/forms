@@ -5,20 +5,16 @@ import {
   define,
   errorId,
   field,
+  type FieldHandle,
   handleSubmit,
   pipe,
-  type StateHandle,
-  type TimedHandle,
   validate,
   withFields,
   withValidation,
 } from "@lunarhue/forms-solid";
 import { createUniqueId, Show } from "solid-js";
 
-// A form with timed checks also has `handleBlur` on its top-level fields, which can run the first check.
-type RatingHandle = StateHandle<number> & Partial<Pick<TimedHandle<number>, "handleBlur">>;
-
-function Rating(props: { readonly handle: RatingHandle; readonly legend: string }) {
+function Rating(props: { readonly handle: FieldHandle<number>; readonly legend: string }) {
   // The handle is read once, since this form never gives the component another one.
   const { handle } = props;
   const state = createFieldState(handle);
@@ -29,6 +25,7 @@ function Rating(props: { readonly handle: RatingHandle; readonly legend: string 
     const { currentTarget, relatedTarget } = event;
     // Focus only moved to another part of the group.
     if (relatedTarget instanceof Node && currentTarget.contains(relatedTarget)) return;
+    // Only a form with timed checks has `handleBlur`, which can run the first check.
     if (handle.handleBlur) handle.handleBlur();
     else handle.setTouched();
   };

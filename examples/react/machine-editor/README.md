@@ -6,7 +6,7 @@ An editor for a machine with disks, and partitions inside each disk. Use it to r
 
 - `withRows` and `each` track disks and partitions by `id`. `useRows` reads both levels, and a partition list stays with its disk when the disk moves.
 - `withHistory` undoes and redoes edits, moves and removals.
-- `withRebase` loads a newer server copy. Values you edited stay, and the others are updated. Disks and partitions are matched by `id`. When the two orders can't be merged, the whole list counts as one edit. New server values clear the undo steps.
+- `withRebase(rebaseRows)` loads a newer server copy. Values you edited stay, and the others are updated. Disks and partitions are matched by `id`. When the two orders can't be merged, the whole list counts as one edit. New server values clear the undo steps.
 - If the server changed something you edited too, the page shows both versions. The form is disabled until you pick one for each, so a save can't overwrite the server's change unnoticed.
 - Loading and saving never overlap. Each disables the other's button. A failed load leaves your edits alone, and you can try again.
 - `withReject` and `withRowErrors` put a server error on the partition it names, even if that row moved during the save. `reject` returns the errors it couldn't place. The save button lists those, for a row you removed, a field you edited during the save, or a problem that belongs to no field.
@@ -41,7 +41,7 @@ The check for conflicts runs only when you load. A save sends the whole machine,
 <!-- bundle:start -->
 | Minified | Gzip | Brotli |
 | ---: | ---: | ---: |
-| 48,744 B | 18,469 B | 16,823 B |
+| 49,245 B | 18,682 B | 17,028 B |
 
 Production JavaScript for this entire example, excluding React and React DOM.
 <!-- bundle:end -->

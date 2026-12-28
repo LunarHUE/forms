@@ -22,7 +22,7 @@ A settings page built from components that belong to the form. Use it to review 
 <!-- bundle:start -->
 | Minified | Gzip | Brotli |
 | ---: | ---: | ---: |
-| 30,669 B | 11,923 B | 10,830 B |
+| 31,634 B | 12,300 B | 11,170 B |
 
 Production JavaScript for this entire example, excluding Solid and its web runtime.
 <!-- bundle:end -->

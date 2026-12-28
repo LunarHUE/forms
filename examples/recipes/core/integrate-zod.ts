@@ -1,8 +1,8 @@
 // Validate a whole form with a Zod 4 schema. The fields hold the schema's input
 // and `onSubmit` gets its output. Defaults declared in the schema fill the form,
 // and `defaultValues` supplies the rest.
-import { define, type InputOf, type OutputOf, pipe, withFields, withValidation } from "@lunarhue/forms-core";
-import { withZod } from "@lunarhue/forms-core/zod";
+import { define, type InputOf, merge, type OutputOf, pipe, withFields, withSchema, withValidation } from "@lunarhue/forms-core";
+import { zodReader } from "@lunarhue/forms-core/zod";
 import { z } from "zod";
 
 const inviteSchema = z.object({
@@ -14,10 +14,10 @@ const inviteSchema = z.object({
   seats: z.string().regex(/^[1-9]\d*$/, "Enter a whole number above 0").transform(Number).prefault("1"),
 });
 
-const defineForm = pipe(define, withFields, withValidation, withZod());
+const defineForm = pipe(define, withFields, withValidation, withSchema(zodReader));
 
 export const invite = defineForm({
-  schema: inviteSchema,
+  fields: merge(inviteSchema),
   // The schema declares no default for `email`, so it is required here.
   defaultValues: { email: "" },
   // `values` is the schema's output, so `seats` is a number here.

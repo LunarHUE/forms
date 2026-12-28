@@ -22,7 +22,7 @@ A three-step sign-up with team fields that depend on an earlier answer. One form
 <!-- bundle:start -->
 | Minified | Gzip | Brotli |
 | ---: | ---: | ---: |
-| 27,715 B | 10,783 B | 9,814 B |
+| 28,669 B | 11,163 B | 10,177 B |
 
 Production JavaScript for this entire example, excluding Solid and its web runtime.
 <!-- bundle:end -->

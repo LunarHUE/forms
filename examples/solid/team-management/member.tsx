@@ -1,4 +1,4 @@
-import { createFieldState, type FieldView, type FormOf, type Row, type RowFieldHandle, textProps, type TextFieldView } from "@lunarhue/forms-solid";
+import { createFieldState, type FieldView, type FormOf, type Row, textProps, type TextFieldView } from "@lunarhue/forms-solid";
 import { For, Show } from "solid-js";
 import type { Role, team } from "./form.js";
 
@@ -22,7 +22,7 @@ function TextField(props: TextFieldProps) {
 
 const roles: readonly Role[] = ["admin", "editor", "viewer"];
 
-function RoleField(props: { readonly field: FieldView<RowFieldHandle<Role>> }) {
+function RoleField(props: { readonly field: FieldView<Role> }) {
   return (
     <div>
       <label for={props.field.id}>Role</label>

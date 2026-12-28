@@ -1,4 +1,4 @@
-import { type FieldView, type FormOf, type Row, type RowFieldHandle, textProps, type TextFieldView, useFieldState } from "@lunarhue/forms-react";
+import { type FieldView, type FormOf, type Row, textProps, type TextFieldView, useFieldState } from "@lunarhue/forms-react";
 import type { Role, team } from "./form.js";
 
 interface TextFieldProps {
@@ -20,7 +20,7 @@ function TextField({ field, label, type = "text" }: TextFieldProps) {
 
 const roles: readonly Role[] = ["admin", "editor", "viewer"];
 
-function RoleField({ field }: { readonly field: FieldView<RowFieldHandle<Role>> }) {
+function RoleField({ field }: { readonly field: FieldView<Role> }) {
   return (
     <div>
       <label htmlFor={field.id}>Role</label>

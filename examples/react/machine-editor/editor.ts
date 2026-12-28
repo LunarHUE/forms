@@ -1,6 +1,7 @@
 import {
   define,
   pipe,
+  rebaseRows,
   withBaselineOnSubmit,
   withFeatures,
   withFields,
@@ -41,4 +42,4 @@ const editor = defineForm(({ initial, save, reportUnapplied }: MachineProps) => 
   },
 }));
 
-export const machineEditor = withFeatures(editor, withHistory(), withRebase(), withBaselineOnSubmit());
+export const machineEditor = withFeatures(editor, withHistory(), withRebase(rebaseRows), withBaselineOnSubmit());

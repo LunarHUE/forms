@@ -31,7 +31,7 @@ Try these usernames:
 <!-- bundle:start -->
 | Minified | Gzip | Brotli |
 | ---: | ---: | ---: |
-| 29,956 B | 11,596 B | 10,576 B |
+| 30,955 B | 11,978 B | 10,933 B |
 
 Production JavaScript for this entire example, excluding React and React DOM.
 <!-- bundle:end -->
