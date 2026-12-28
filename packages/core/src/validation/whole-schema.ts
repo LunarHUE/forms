@@ -143,9 +143,9 @@ export function validateWhole(schema: StandardSchemaV1, fields: Fieldset, extras
   /** Adds the output of the extras to the schema's. The types allow neither error. */
   const merge = (output: unknown, checked: unknown): unknown => {
     if (Object.keys(extras).length === 0) return output;
-    if (!isPlainObject(output)) throw misuse("The schema's output has to be a plain object to add extraFields to it.");
+    if (!isPlainObject(output)) throw misuse("The schema's output has to be a plain object to add a field to it in merge.");
     const added = pick(checked, true);
-    for (const [key] of added) if (hasOwn(output, key)) throw misuse(`"${key}" in extraFields is also in the schema's output.`);
+    for (const [key] of added) if (hasOwn(output, key)) throw misuse(`"${key}" is a field that merge adds, and it is also in the schema's output.`);
     return { ...output, ...Object.fromEntries(added) };
   };
 
@@ -155,6 +155,11 @@ export function validateWhole(schema: StandardSchemaV1, fields: Fieldset, extras
     // The timings and forms compare the first segment with a field's name.
     return { source: "schema", issue, reads: names, path: path.length > 0 && names.includes(first) ? [first, ...path.slice(1)] : [formLevel, ...path] };
   };
+
+  interface BatchAnswer {
+    readonly answer: Answer | Promise<Answer>;
+    placement?: { issues: FieldsetIssue[]; refused: Refused };
+  }
 
   const validate = (checked: Fieldset, input: object, options: Options = {}): Result | Promise<Result> => {
     const { signal, keys, batch } = options;
@@ -183,10 +188,18 @@ export function validateWhole(schema: StandardSchemaV1, fields: Fieldset, extras
       return refused ? { status: "invalid", issues } : { status: "valid", output };
     };
 
-    const settle = (answer: Answer | undefined): Result | Promise<Result> => {
+    // Keep the placement with this parse. A reentrant edit can replace the
+    // batch's input while an earlier promise still has fields waiting on it.
+    const settle = (answer?: Answer, shared?: BatchAnswer): Result | Promise<Result> => {
       const failed = answer && "cause" in answer;
-      const issues = failed ? [] : answer?.issues?.map(placed) ?? [];
-      const result = checkOwn(checked, input, options, failed ? undefined : refusedBy(issues));
+      let placement = shared?.placement;
+      if (!placement) {
+        const issues = failed ? [] : answer?.issues?.map(placed) ?? [];
+        placement = { issues, refused: failed ? undefined : refusedBy(issues) };
+        if (shared) shared.placement = placement;
+      }
+      const { issues, refused } = placement;
+      const result = checkOwn(checked, input, options, refused);
       return result instanceof Promise ? result.then((settled) => finish(settled, answer, issues)) : finish(result, answer, issues);
     };
     // An extra field alone needs nothing from the schema.
@@ -194,16 +207,17 @@ export function validateWhole(schema: StandardSchemaV1, fields: Fieldset, extras
     // A listener may have written since the batch's first field.
     // Only this puts an answer in a batch.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    const answer = batch && batch.input === input ? (batch.answer as Answer | Promise<Answer>) : parse(input);
-    if (batch) Object.assign(batch, { input, answer });
-    if (!(answer instanceof Promise)) return settle(answer);
+    const shared: BatchAnswer = batch && batch.input === input ? (batch.answer as BatchAnswer) : { answer: parse(input) };
+    const { answer } = shared;
+    if (batch) Object.assign(batch, { input, answer: shared });
+    if (!(answer instanceof Promise)) return settle(answer, shared);
     // The caller has to know the signals now, to abort what hasn't started yet.
     const { signalFor } = options;
     const signals = signalFor && (keys ?? Object.keys(checked)).map((key) => signalFor(key));
     return answer.then((settled) => {
       // Every field was checked again meanwhile, so nothing needs the answer.
       if (signals?.length && signals.every(({ aborted }) => aborted)) return { status: "cancelled" };
-      return settle(settled);
+      return settle(settled, shared);
     });
   };
   // The definition's types say what the output is. The callers only pass it on.

@@ -11,8 +11,14 @@ import {
   type KeyedRows,
   pipe,
   type PropsOf,
+  type RebaseConflict,
+  type RebaseDecision,
+  type RebaseRows,
+  rebaseRows,
   type StoreBinding,
   type StorePatch,
+  withBaselineOnSubmit,
+  withFeature,
   withFeatures,
   withFields,
   withHistory,
@@ -65,6 +71,100 @@ describe("feature steps", () => {
     // @ts-expect-error withStoreRebase adds rebase
     const rebased = withRebase()(withStoreRebase(store)(profile));
     expectTypeOf([again, stored, rebased]).toBeArray();
+  });
+
+  it("leave out members that have no API", () => {
+    const { form } = withFeatures(profile, withStore(store), withPersist("profile"), withBaselineOnSubmit())["~mount"]();
+    expectTypeOf<keyof typeof form>().toEqualTypeOf<keyof HeadlessForm<Profile, number>>();
+    const { form: rebasing } = withFeatures(profile, withStoreRebase(store), withHistory(), withPersist("profile"))["~mount"]();
+    expectTypeOf<keyof typeof rebasing>().toEqualTypeOf<keyof HeadlessForm<Profile, number> | "history" | "rebase">();
+  });
+
+  it("refuse a feature that is already there without a member", () => {
+    const stored = withFeatures(profile, withStore(store), withPersist("profile"), withBaselineOnSubmit(), withHistory());
+    // @ts-expect-error the form has a store
+    withStore(store)(stored);
+    // @ts-expect-error the form has a store
+    withStoreRebase(store)(stored);
+    // @ts-expect-error the form is saved already
+    withPersist("other")(stored);
+    // @ts-expect-error a success already sets the baseline
+    withBaselineOnSubmit()(stored);
+    // @ts-expect-error persist is taken
+    withFeature(stored, "persist", () => 1);
+    // @ts-expect-error persist is taken
+    withFeature("persist", () => 1)(stored);
+    expectTypeOf(withRebase()(stored)["~mount"]().form.history).toEqualTypeOf<History>();
+  });
+});
+
+describe("a rebase step", () => {
+  const team = pipe(define, withFields, withRows)({ fields: { members: each({ name: field("") }) } });
+  type Team = InputOf<typeof team>;
+  type Resolve = (conflict: RebaseConflict) => RebaseDecision;
+  const members: StoreBinding<Team> = { get: () => ({ members: [] }), set: () => {}, subscribe: () => () => {} };
+
+  it("takes `rebaseRows` for a form with rows", () => {
+    const { form } = withFeatures(team, withRebase(rebaseRows), withHistory())["~mount"]();
+    expectTypeOf(form.rebase).toExtend<FormRebase<Team>>();
+    const { form: stored } = withFeatures(team, withStoreRebase(members, { rows: rebaseRows, resolve: ({ dirty }) => (dirty ? "keep" : "take") }))["~mount"]();
+    expectTypeOf(stored.rebase).toExtend<FormRebase<Team>>();
+    expectTypeOf(stored.rows("members")).toExtend<KeyedRows<{ name: string }>>();
+  });
+
+  it("is refused without it", () => {
+    // @ts-expect-error the form has rows
+    const plain = withRebase()(team);
+    // @ts-expect-error the form has rows
+    const stored = withStoreRebase(members)(team);
+    // @ts-expect-error the form has rows
+    const resolved = withStoreRebase(members, () => "take")(team);
+    // @ts-expect-error the form has rows
+    const options = withStoreRebase(members, { resolve: () => "take" })(team);
+    // @ts-expect-error the form still has rows after other steps
+    const featured = withFeatures(team, withHistory(), withRebase());
+    expectTypeOf([plain, stored, resolved, options, featured]).toBeArray();
+  });
+
+  it("refuses it for a form without rows", () => {
+    // @ts-expect-error the form has no rows
+    const plain = withRebase(rebaseRows)(profile);
+    // @ts-expect-error the form has no rows
+    const stored = withStoreRebase(store, { rows: rebaseRows })(profile);
+    expectTypeOf([plain, stored]).toBeArray();
+  });
+
+  it("takes a store's resolver alone or as an option", () => {
+    withStoreRebase(store, ({ path }) => (path.length > 1 ? "keep" : "take"))(profile);
+    withStoreRebase(store, { resolve: ({ path }) => (path.length > 1 ? "keep" : "take") })(profile);
+    withStoreRebase(store, {})(profile);
+    // @ts-expect-error rows are an option, not the resolver
+    withStoreRebase(store, rebaseRows);
+    // @ts-expect-error not a decision
+    withStoreRebase(store, { resolve: () => "merge" });
+    const maybe = (rows: RebaseRows | undefined, resolve: Resolve | undefined) => {
+      withStoreRebase(store, resolve)(profile);
+      withStoreRebase(store, { resolve })(profile);
+      // @ts-expect-error it has to be known whether there are rows
+      withStoreRebase(store, { rows });
+    };
+    expectTypeOf(maybe).toBeFunction();
+  });
+
+  it("types a store written in place, also from props", () => {
+    withStoreRebase({
+      get: (): Team => ({ members: [] }),
+      set(values, patches) {
+        expectTypeOf(values).toEqualTypeOf<Team>();
+        expectTypeOf(patches).toEqualTypeOf<readonly StorePatch<Team>[]>();
+      },
+      subscribe: () => () => {},
+    }, { rows: rebaseRows })(team);
+    const own = withStoreRebase((props: { store: StoreBinding<Team> }) => props.store, { rows: rebaseRows });
+    const owned = own(pipe(define, withFields, withRows)((_props: { store: StoreBinding<Team> }) => ({ fields: { members: each({ name: field("") }) } })));
+    expectTypeOf<PropsOf<typeof owned>>().toEqualTypeOf<{ store: StoreBinding<Team> }>();
+    // @ts-expect-error the form has no props
+    own(team);
   });
 });
 

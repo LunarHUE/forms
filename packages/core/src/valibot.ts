@@ -1,6 +1,6 @@
 import type { GenericSchema, GenericSchemaAsync } from "valibot";
-import { withLibrary, type SchemaLibrary } from "./define/library-schema.js";
-import type { DefaultOf, KeyedRead, SchemaStep } from "./define/with-schema.js";
+import { libraryReader, type SchemaLibrary } from "./define/library-schema.js";
+import type { KeyedRead, LibraryReader } from "./define/with-schema.js";
 
 /** A Valibot schema, sync or async. */
 export type ValibotSchema = GenericSchema | GenericSchemaAsync;
@@ -14,7 +14,7 @@ export type DeclaredValibotDefault = ValibotSchema & { readonly type: Wrapper } 
     | { readonly async: true; readonly default: string | number | bigint | boolean | symbol | null | readonly unknown[] | Date }
   );
 
-/** A schema that `withValibot` has a default for. `Custom` are those that `defaultOf` takes. */
+/** A schema that `valibotReader` has a default for. `Custom` are those that `defaultOf` takes. */
 export type ValibotWithDefault<Custom = never> =
   | Custom
   | DeclaredValibotDefault
@@ -29,13 +29,10 @@ export interface ValibotKeys<Custom = never> extends KeyedRead {
   readonly "~keys": KeysWithDefault<this["~schema"], Custom>;
 }
 
-export interface WithValibotOptions<Custom extends ValibotSchema> {
-  /**
-   * Gives a default to schemas that declare none. Annotate its parameter with
-   * the schemas it has one for. It is called with others too, so check the
-   * schema and return undefined for those.
-   */
-  readonly defaultOf?: DefaultOf<Custom> | undefined;
+/** The type of `valibotReader`. `withSchema` puts the schemas of its own `defaultOf` in `~custom`. */
+export interface ValibotReader extends LibraryReader<ValibotSchema> {
+  readonly "~known": ValibotWithDefault<this["~custom"]>;
+  readonly "~read": ValibotKeys<this["~custom"]>;
 }
 
 /** The members of a schema that this reads. Those besides `type` are only on some. */
@@ -43,6 +40,9 @@ interface Node {
   readonly type: string;
   readonly default?: unknown;
   readonly entries?: Readonly<Record<string, ValibotSchema>>;
+  readonly options?: readonly ValibotSchema[];
+  readonly pipe?: readonly unknown[];
+  readonly wrapped?: ValibotSchema;
 }
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion
@@ -70,17 +70,24 @@ const library: SchemaLibrary<ValibotSchema> = {
     const { type, entries } = nodeOf(schema);
     return objects.includes(type) ? entries : undefined;
   },
+  partsOf(schema) {
+    const { type, options, wrapped } = nodeOf(schema);
+    return type === "intersect" ? options : wrapped && [wrapped];
+  },
+  nextOf: (schema) => nodeOf(schema).pipe?.slice(1).flatMap((item) => library.parse(item) ?? [])[0],
 };
 
 /**
- * `withSchema` for Valibot schemas. It starts the form from the defaults that
- * the schemas declare, as the second argument of `optional`, `nullable` and
- * the like, so only the others are left for `defaultValues` or `fields`.
+ * The reader of Valibot schemas for `withSchema`. It starts the form from the
+ * defaults that the schemas declare, as the second argument of `optional`,
+ * `nullable` and the like, so only the others are left for `defaultValues` or
+ * a field. It lists the keys of an object or an intersection, so `merge` can add
+ * fields to one. Pass `keysOf` for a schema that it can't list.
  *
  * ```ts
- * const defineForm = pipe(define, withFields, withValidation, withValibot());
+ * const defineForm = pipe(define, withFields, withValidation, withSchema(valibotReader));
  * const invite = defineForm({
- *   schema: v.object({ email: v.pipe(v.string(), v.email()), role: v.optional(v.picklist(["admin", "user"]), "user") }),
+ *   fields: merge(v.object({ email: v.pipe(v.string(), v.email()), role: v.optional(v.picklist(["admin", "user"]), "user") })),
  *   defaultValues: { email: "" },
  * });
  * ```
@@ -90,14 +97,9 @@ const library: SchemaLibrary<ValibotSchema> = {
  * defaults of your own:
  *
  * ```ts
- * withValibot({ defaultOf: (schema: v.StringSchema<undefined>) => (schema.type === "string" ? { value: "" } : undefined) });
+ * withSchema(valibotReader, { defaultOf: (schema: v.StringSchema<undefined>) => (schema.type === "string" ? { value: "" } : undefined) });
  * ```
  */
-export function withValibot<Custom extends ValibotSchema = never>({ defaultOf }: WithValibotOptions<Custom> = {}): SchemaStep<
-  ValibotWithDefault<Custom>,
-  ValibotKeys<Custom>
-> {
-  // `library-schema.ts` can't name the types. `defaultOf` checks what it is given, as its comment asks.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return withLibrary(library, defaultOf as DefaultOf<ValibotSchema> | undefined) as SchemaStep<ValibotWithDefault<Custom>, ValibotKeys<Custom>>;
-}
+// The members that are only types don't exist.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion
+export const valibotReader = /* @__PURE__ */ libraryReader(library) as unknown as ValibotReader;

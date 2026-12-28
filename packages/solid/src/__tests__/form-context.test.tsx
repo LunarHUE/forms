@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { createForm, define, FormProvider, textProps, useFormContext } from "../index.js";
-import { get, mount, settle, typeText } from "./dom.js";
+import { createForm, define, field as defineField, fieldset, fieldTiming, type FormOf, FormProvider, type MountableDefinition, pipe, type PropsOf, type ResolveArgs, textProps, useFormContext, withFields, withSubmission, withTimedValidation } from "../index.js";
+import { get, getAs, mount, settle, typeText } from "./dom.js";
 import { Errored } from "./solid.js";
 
 const contact = define({ defaultValues: { name: "Ada" } });
@@ -57,6 +57,34 @@ it("gives the closest one", () => {
     </FormProvider>
   ));
   expect(names).toEqual(["Ada", "Eve"]);
+});
+
+function Reset() {
+  const form = useFormContext();
+  return <button type="button" onClick={() => form.reset()}>{form.status().status}</button>;
+}
+
+function provide<D extends MountableDefinition>(use: (form: FormOf<D>) => void, definition: D, ...props: ResolveArgs<PropsOf<D>>) {
+  const form = createForm(definition, ...props);
+  use(form);
+  return <FormProvider form={form}><Reset /></FormProvider>;
+}
+
+it("mounts a definition in a generic function, whose status and reset work without its types", async () => {
+  const post = pipe(define, withFields, withTimedValidation(fieldTiming()), withSubmission<{ action: "save" }>())({
+    fields: { author: fieldset({ name: defineField("Ada") }) },
+    onSubmit: (_values, { intent }) => intent.action,
+  });
+  let made: FormOf<typeof post> | undefined;
+  const { host } = mount(() => provide((form) => { made = form; }, post));
+  const button = () => getAs(host, "button", HTMLButtonElement);
+  made?.field("author").field("name").setValue("Grace");
+  await made?.submit({ action: "save" });
+  await settle();
+  expect(button().textContent).toBe("succeeded");
+  button().click();
+  await settle();
+  expect([button().textContent, made?.field("author").field("name").get().value]).toEqual(["idle", "Ada"]);
 });
 
 it("throws without a provider, and when the closest form has another definition", () => {

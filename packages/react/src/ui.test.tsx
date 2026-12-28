@@ -37,6 +37,9 @@ function Save({ form, children }: { readonly form: Submits; readonly children: s
   const { status } = useSubmitStatus(form);
   return <button type="button" disabled={status === "submitting"} onClick={() => void form.submit()}>{children}</button>;
 }
+function Undo({ form }: { readonly form: { readonly history: { undo(): void } } }) {
+  return <button type="button" onClick={() => form.history.undo()}>undo</button>;
+}
 
 const onSubmit = vi.fn<(values: object) => void>();
 const contact = pipe(define, withFields, withUI(createFormUI({ fields: { TextField, Check }, components: { Save } })))({
@@ -85,6 +88,21 @@ it("keeps them on a form with features and in the context", () => {
   fireEvent.change(input("name"), { target: { value: "Grace" } });
   fireEvent.click(screen.getByText("undo"));
   expect(input("name").value).toBe("Ada");
+});
+
+it("gives a component the feature it needs, whichever was added first", () => {
+  const undo = withUI({ components: { Undo } });
+  for (const definition of [undo(withHistory()(contact)), withHistory()(undo(contact))]) {
+    function Undoable() {
+      const form = useForm(definition);
+      return <><form.TextField name="name" label="name" /><form.Undo /></>;
+    }
+    const { unmount } = render(<Undoable />);
+    fireEvent.change(input("name"), { target: { value: "Grace" } });
+    fireEvent.click(screen.getByText("undo"));
+    expect(input("name").value).toBe("Ada");
+    unmount();
+  }
 });
 
 it("refuses a component with the name of a member of the form", () => {

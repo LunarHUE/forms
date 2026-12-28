@@ -6,6 +6,9 @@ import {
   each,
   errorId,
   field,
+  fieldset,
+  type FieldsetView,
+  type FieldView,
   fieldTiming,
   pipe,
   textProps,
@@ -199,4 +202,59 @@ it("is one component for the form's life, and works inside control flow", async 
   setShown(false);
   await settle();
   expect(values()).toEqual([]);
+});
+
+const Text = (props: { readonly field: FieldView<string> }) => <input {...textProps(props.field)} />;
+
+it("subscribes a fieldset's view to the group, and a child only where a Field reads it", async () => {
+  const address = fieldset({ street: field("Main"), city: field("Oslo") });
+  const customer = pipe(define, withFields)({ fields: { name: field("Ada"), address } });
+  const live = new Map<string, number>();
+  const watch = <H extends { readonly key: string; subscribe(this: void, listener: () => void): () => void }>(handle: H): H => ({
+    ...handle,
+    subscribe: (listener: () => void) => {
+      live.set(handle.key, (live.get(handle.key) ?? 0) + 1);
+      const stop = handle.subscribe(listener);
+      return () => {
+        live.set(handle.key, (live.get(handle.key) ?? 0) - 1);
+        stop();
+      };
+    },
+  });
+  const read = vi.fn<() => void>();
+  const Summary = (props: { readonly view: FieldsetView<typeof address> }) => {
+    const summary = () => {
+      read();
+      return `${props.view.field("street").key} ${props.view.value.city} ${props.view.dirty}`;
+    };
+    return <p>{summary()}</p>;
+  };
+  let editName: (() => void) | undefined;
+  const { host, dispose } = mount(() => {
+    const form = createForm(customer);
+    editName = () => { form.field("name").setValue("Grace"); };
+    const group = form.field("address");
+    const children = new Map<string, object>([["street", watch(group.field("street"))], ["city", watch(group.field("city"))]]);
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const spied = { ...watch(group), field: ((key: string) => children.get(key)) as typeof group.field };
+    return (
+      <div>
+        <form.Field field={spied}>{(view) => <Summary view={view} />}</form.Field>
+        <form.Field field={spied.field("city")}>{(view) => <Text field={view} />}</form.Field>
+      </div>
+    );
+  });
+  expect(Object.fromEntries(live)).toEqual({ address: 1, city: 1 });
+  const shown = () => getAs(host, "p", HTMLParagraphElement).textContent;
+  expect(shown()).toBe("street Oslo false");
+  const reads = read.mock.calls.length;
+  editName?.();
+  await settle();
+  expect(read.mock.calls.length).toBe(reads);
+  typeText(get(host, "input"), "Bergen");
+  await settle();
+  expect(shown()).toBe("street Bergen true");
+  dispose();
+  await settle();
+  expect(Object.fromEntries(live)).toEqual({ address: 0, city: 0 });
 });

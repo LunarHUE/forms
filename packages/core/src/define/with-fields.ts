@@ -1,11 +1,12 @@
 import { fieldsetDefaults, type DefaultsArgs, type Fieldset, type FieldsetInput } from "../fields/fieldset.js";
-import { isField, type Field, type FieldError } from "../fields/field.js";
+import { isField, type Field, type FieldError, type NeedsValidation } from "../fields/field.js";
 import type { FieldGroupBrand } from "../fields/fieldset.js";
 import type { TextHandle } from "../fields/mask.js";
 import type { FieldsetMembers } from "../fields/nested-handles.js";
 import { type Nesting, nestingOf } from "../fields/nesting.js";
 import { own } from "../internal/equality.js";
 import { misuse } from "../misuse.js";
+import type { IsUnion } from "../value.js";
 import type { DefinitionConfig, defineForm, DefinitionInstance, SubmitContext } from "./definition.js";
 import {
   configOption,
@@ -36,6 +37,30 @@ export type DeclaredGroups<F, Schema = never> = string extends keyof F ? unknown
     : FieldError<"Wrap nested fields in fieldset().">;
 };
 
+type NoValidation = FieldError<"Only validation runs this field's schema and checks. Add withValidation or withTimedValidation after withFields.">;
+
+/** Refuses fields that have a schema or a step for validation, in groups and rows too. For a form that never runs them. */
+export type CheckUnvalidated<F> = string extends keyof F ? unknown : {
+  readonly [K in keyof F]: K extends symbol ? unknown : [NeedsInside<F[K]>] extends [never]
+    ? unknown
+    : F[K] extends Field<unknown>
+      ? [NeedsValidation<F[K]>] extends [never] ? { readonly row: CheckGroup<CheckUnvalidated<RowOf<F[K]>>> } : NoValidation
+      : CheckGroup<CheckUnvalidated<F[K]>>;
+};
+
+/** `Checks`, which name the field. For a union of groups, the error itself, since each member would fit its own checks. */
+type CheckGroup<Checks> = true extends IsUnion<Checks> ? NoValidation : Checks;
+
+/** The fields of an array's rows. For a union, those of each member, where `infer` in a check of the whole could drop some. */
+type RowOf<N> = N extends { readonly "~each": true; readonly row: infer Row } ? Row : never;
+
+/** What a field or a group needs, at any depth. Never when it works without validation. */
+type NeedsInside<N> = N extends Field<unknown>
+  ? NeedsValidation<N> | NeedsInside<RowOf<N>>
+  : N extends unknown
+    ? string extends keyof N ? never : { [K in keyof N]-?: K extends symbol ? never : NeedsInside<N[K]> }[keyof N]
+    : never;
+
 /** A config whose input type comes from `fields`, not from `defaultValues`. */
 export type FieldsConfig<
   Options extends ConfigOption,
@@ -44,8 +69,10 @@ export type FieldsConfig<
   Result,
   Output = FieldsetInput<F>,
   Context = SubmitContext<FieldsetInput<F>, Props>,
+  /** `unknown` for a form that validates. */
+  Checks = CheckUnvalidated<NoInfer<F>>,
 > = {
-  readonly fields: F & DeclaredGroups<NoInfer<F>>;
+  readonly fields: F & DeclaredGroups<NoInfer<F>> & Checks;
 } & Pick<DefinitionConfig<FieldsetInput<F>, Output, Props, Result, Context>, "onSubmit"> &
   FieldsDefaults<NoInfer<F>> &
   OptionsFor<Options, FieldsetInput<F>, Output, Props, Result>;
@@ -64,12 +91,13 @@ export interface FieldsDefinition<Options extends ConfigOption, F extends Fields
 
 /** A define function that also takes `fields`. `Options` are its other custom options. */
 export interface FieldsDefine<Options extends ConfigOption> {
-  <F extends Fieldset, Props = undefined, Result = undefined>(
-    config: FieldsConfig<Options, F, Props, Result> | ((props: Props) => FieldsConfig<Options, F, Props, Result>),
-  ): FieldsDefinition<Options, F, Props, Result>;
   <Input, Props = undefined, Result = undefined>(
     config: ValuesConfig<Options, Input, Props, Result> | ((props: Props) => ValuesConfig<Options, Input, Props, Result>),
   ): ExtendedDefinition<Options, Input, Input, Props, Result>;
+  // Last, since TypeScript reports the errors of the last signature. The other one explains nothing about a field.
+  <F extends Fieldset, Props = undefined, Result = undefined>(
+    config: FieldsConfig<Options, F, Props, Result> | ((props: Props) => FieldsConfig<Options, F, Props, Result>),
+  ): FieldsDefinition<Options, F, Props, Result>;
   /** Only a type. It is never set at runtime. */
   readonly "~options"?: Options & FieldsOption;
   /** Only a type: the options without `fields`, whose type each form decides. */
@@ -134,6 +162,9 @@ const fieldsOption = /* @__PURE__ */ configOption<FieldsOption>("fields");
  * `defaultValues`. The form's input type and starting values come from the
  * declarations. `defaultValues` then holds only overrides, and is required when
  * a field has no default of its own. A config without `fields` works as before.
+ *
+ * It doesn't run schemas or checks, so TypeScript refuses a field that has them
+ * until `withValidation` or `withTimedValidation` follows. Defaults and masks work without.
  *
  * Wrap a nested group in `fieldset`. Its handle has a `field` of its own, as in
  * `form.field("address").field("city")`. A plain object there makes the mount

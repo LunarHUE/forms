@@ -19,7 +19,7 @@ declare const storage: StorageLike;
 describe("persist", () => {
   it("takes any mounted form and a key or options", () => {
     const { form } = mountDefinition(withPlan(definition, (plan, made) => pipe(plan, journal(), connection(), persist(made, "draft"))));
-    expectTypeOf(form.persist).toEqualTypeOf<void>();
+    expectTypeOf(form).not.toHaveProperty("persist");
     expectTypeOf(form.connection).toEqualTypeOf<Connection>();
     expectTypeOf(persist).parameters.toEqualTypeOf<[form: PersistForm, options: string | PersistOptions, fields?: object | undefined]>();
     mountDefinition(withPlan(definition, (plan, made) => pipe(plan, journal(), connection(), persist(made, { key: "draft", storage }))));
@@ -30,7 +30,7 @@ describe("persist", () => {
   it("fits forms with rows and timed checks", () => {
     const team = pipe(define, withFields, withRows, withTimedValidation(fieldTiming()))({ fields: { members: each({ id: field(0) }) }, onSubmit: () => {} });
     const { form } = mountDefinition(withPlan(team, (plan, made) => pipe(plan, journal(), connection(), persist(made, "draft"))));
-    expectTypeOf(form.persist).toEqualTypeOf<void>();
+    expectTypeOf(form).not.toHaveProperty("persist");
   });
 
   it("refuses something that isn't a form", () => {

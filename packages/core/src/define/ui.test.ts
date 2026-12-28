@@ -22,8 +22,10 @@ import {
   type InputOf,
 } from "../index.js";
 import { makeWithUI } from "./ui.js";
-import { withZod } from "../zod.js";
+import { zodReader } from "../zod.js";
 import { z } from "zod";
+import { merge } from "./merge.js";
+import { withSchema } from "./with-schema.js";
 
 const base = createFormUI({
   fields: { Text: (props: { field: { value: string }; label: string }) => props.label },
@@ -59,8 +61,8 @@ it("keeps UI off a shared definition and supports per-definition overrides", () 
 });
 
 it("preserves schema defaults and types", () => {
-  const make = pipe(define, withFields, withValidation, withZod(), withUI(base));
-  const definition = make({ schema: z.object({ name: z.string().default("Ada") }), ui: machine });
+  const make = pipe(define, withFields, withValidation, withSchema(zodReader), withUI(base));
+  const definition = make({ fields: merge(z.object({ name: z.string().default("Ada") })), ui: machine });
   expect(definition.resolve().defaultValues).toEqual({ name: "Ada" });
   expectTypeOf<InputOf<typeof definition>>().toEqualTypeOf<{ name: string | undefined }>();
 });

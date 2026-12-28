@@ -46,8 +46,17 @@ export interface StateHandle<T, E = FormError> extends MaskMembers {
   setErrors(errors: Many<E>): void;
 }
 
-/** Returns the handle of the field at `key`, the same one on every call. */
-export type FieldHandles<V, E = FormError> = <K extends FormKey<V>>(key: K) => StateHandle<V[K], E>;
+/** The handles of a form with the values `V`, by name. */
+type HandlesOf<V, E> = { readonly [K in FormKey<V>]: StateHandle<V[K], E> };
+
+/** Returns the handle of the field at `key`, the same one on every call. For a union of keys it is one of their handles. */
+export type FieldHandles<V, E = FormError> = (<K extends keyof HandlesOf<V, E>>(key: K) => HandlesOf<V, E>[K]) & {
+  /**
+   * Only a type. It is never set at runtime. TypeScript doesn't compare what a generic function returns for
+   * each key, so without this the `field` of any form would fit any other's.
+   */
+  readonly "~handles"?: HandlesOf<V, E>;
+};
 
 type Loose = FieldState<unknown, unknown>;
 

@@ -1,5 +1,5 @@
 import type { FormError } from "../errors.js";
-import { own } from "../internal/equality.js";
+import { own, valueAt } from "../internal/equality.js";
 import type { StateHandle } from "../internal/field-handle.js";
 import type { FormKey } from "../internal/form-state.js";
 import { memo } from "../internal/memo.js";
@@ -7,10 +7,10 @@ import { written } from "../internal/write.js";
 import type { Field } from "./field.js";
 import type { FieldsetInput } from "./fieldset.js";
 import { isNested, type Nesting } from "./nesting.js";
-import { errorsAt, type FieldScope, pathOf, type RootField, scopedHandle, userErrorsAt, valueAt } from "./scoped-handle.js";
+import { errorsAt, type FieldScope, pathOf, type RootField, scopedHandle, userErrorsAt } from "./scoped-handle.js";
 
 // The rows need only these, which come without the nesting.
-export { errorsAt, type FieldScope, pathOf, scopedHandle, userErrorsAt, valueAt } from "./scoped-handle.js";
+export { errorsAt, type FieldScope, pathOf, scopedHandle, userErrorsAt } from "./scoped-handle.js";
 
 /**
  * What the handle of `N` has besides a plain one's members. Nothing unless `N` is a declared fieldset.
@@ -23,11 +23,21 @@ export type NestedMembers<N, E = FormError, Extra = unknown> = N extends Field<u
       readonly field: FieldsetHandles<N, E, Extra>;
     };
 
+/** The handles in the fieldset `F` by name. */
+type HandlesOf<F, E, Extra> = { readonly [K in FormKey<FieldsetInput<F>>]: StateHandle<FieldsetInput<F>[K], E> & Extra & NestedMembers<F[K & keyof F], E, Extra> };
+
 /**
  * Returns the handle of the field at `key` of the fieldset `F`. A nested
  * fieldset's handle has `field` too. A field whose value is an object doesn't.
+ * For a union of keys it is one of their handles.
  */
-export type FieldsetHandles<F, E = FormError, Extra = unknown> = <K extends FormKey<FieldsetInput<F>>>(key: K) => StateHandle<FieldsetInput<F>[K], E> & Extra & NestedMembers<F[K], E, Extra>;
+export type FieldsetHandles<F, E = FormError, Extra = unknown> = (<K extends keyof HandlesOf<F, E, Extra>>(key: K) => HandlesOf<F, E, Extra>[K]) & {
+  /**
+   * Only a type. It is never set at runtime. TypeScript doesn't compare what a generic function returns for
+   * each key, so without this the `field` of any fieldset would fit any other's.
+   */
+  readonly "~handles"?: HandlesOf<F, E, Extra>;
+};
 
 /** The names in `F` that are fieldsets. None for a fieldset without known names. */
 export type GroupKey<F> = string extends keyof F ? never : { [K in keyof F & string]: F[K] extends Field<unknown> ? never : K }[keyof F & string];

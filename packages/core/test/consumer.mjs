@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import * as core from "@lunarhue/forms-core";
 
-const { define, each, field, pipe, validate, withFeatures, withFields, withHistory, withRows, withValidation } = core;
+const { define, each, field, merge, pipe, validate, withFeatures, withFields, withHistory, withRows, withSchema, withValidation } = core;
 
 // The CommonJS build has the same exports.
 const required = createRequire(import.meta.url)("@lunarhue/forms-core");
@@ -36,7 +36,7 @@ for (const api of [core, required]) {
   instance.dispose();
 }
 
-// Each schema step comes from its own entry, in both formats, and works with the root entry's steps.
+// Each reader comes from its own entry, in both formats, and works with the root entry's `withSchema` and `merge`.
 for (const load of [(entry) => import(entry), createRequire(import.meta.url)]) {
   const { parseForm, file, multiple, text } = await load("@lunarhue/forms-core/native");
   const parse = parseForm({ upload: file(), tags: multiple(), q: text() });
@@ -49,18 +49,24 @@ for (const load of [(entry) => import(entry), createRequire(import.meta.url)]) {
   data.append("tags", "text");
   assert.deepEqual(parse(data), { upload: data.get("upload"), tags: ["text"], q: "" });
 
-  const { withZod } = await load("@lunarhue/forms-core/zod");
-  const { withValibot } = await load("@lunarhue/forms-core/valibot");
+  const { zodReader } = await load("@lunarhue/forms-core/zod");
+  const { valibotReader } = await load("@lunarhue/forms-core/valibot");
   const { z } = await load("zod");
   const v = await load("valibot");
   const checked = pipe(define, withFields, withValidation);
-  const office = withZod()(checked)({ fields: { address: core.fieldset({ city: field("Oslo", z.string()) }) } });
+  const office = withSchema(zodReader)(checked)({ fields: { address: core.fieldset({ city: field("Oslo", z.string()) }) } });
   const mounted = office["~mount"]();
   assert.equal(mounted.form.field("address").field("city").get().value, "Oslo");
   mounted.dispose();
-  const zod = withZod()(checked)({ schema: z.object({ name: z.string(), role: z.string().default("user") }), defaultValues: { name: "Ada" } });
-  const valibot = withValibot()(checked)({ schema: v.object({ name: v.string(), role: v.optional(v.string(), "user") }), defaultValues: { name: "Ada" } });
-  for (const definition of [zod, valibot]) assert.deepEqual(definition.resolve().defaultValues, { name: "Ada", role: "user" });
+  const zod = withSchema(zodReader)(checked)({ fields: merge(z.object({ name: z.string(), role: z.string().default("user") }), { terms: field(true) }), defaultValues: { name: "Ada" }, onSubmit: (values) => values });
+  const valibot = withSchema(valibotReader)(checked)({ fields: merge(v.object({ name: v.string(), role: v.optional(v.string(), "user") }), { terms: field(true) }), defaultValues: { name: "Ada" }, onSubmit: (values) => values });
+  for (const definition of [zod, valibot]) {
+    const values = { name: "Ada", role: "user", terms: true };
+    assert.deepEqual(definition.resolve().defaultValues, values);
+    const instance = definition["~mount"]();
+    assert.deepEqual((await instance.form.submit()).result, values);
+    instance.dispose();
+  }
 }
 
 /** Mounts forms as the adapters do. */

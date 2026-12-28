@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { defineForm } from "../define/definition.js";
 import { pipe } from "../define/pipe.js";
 import { withFields } from "../define/with-fields.js";
+import { withValidation } from "../define/with-validation.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import { checkField } from "../validation/check.js";
 import { field, validate, type Field } from "./field.js";
@@ -117,7 +118,7 @@ describe("parseField", () => {
 });
 
 describe("in a form", () => {
-  const define = pipe(defineForm, withFields);
+  const define = pipe(defineForm, withFields, withValidation);
   const fields = { name: field("Ada"), order: fieldset({ quantity: field(schemaField(count), limit(3)), note: schemaField(trimmed, " hi ") }) };
 
   it("takes defaults from the field and from outside, untransformed", () => {

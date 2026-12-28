@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "vitest";
-import { field, validate, type DefaultField, type Field } from "../../fields/field.js";
+import { field, type DefaultField, type Field, type UncheckedField } from "../../fields/field.js";
 import { fieldset, type Fieldset } from "../../fields/fieldset.js";
 import { mountDefinition } from "../../fixtures/mount.js";
 import { define as publicDefine } from "../define.js";
@@ -34,14 +34,15 @@ declare const loose: Fieldset;
 declare const date: DefaultField<string, Date>;
 declare function save(name: string): Promise<{ id: number }>;
 
-const required = (value: string) => (value ? undefined : { message: "Required" });
+/** A step that adds nothing, for a field without a default. */
+const ofRole = <F extends Field<Role>>(target: F) => target;
 const limit = (max: number) => <F extends Field<string>>(target: F) => ({ ...target, maxLength: max });
 const summary = configOption<Summary>("summary");
 const audit = configOption<Audit>("audit");
 
-const address = fieldset({ street: field("", validate(required)), city: field("Oslo", limit(40)) });
+const address = fieldset({ street: field(""), city: field("Oslo", limit(40)) });
 const complete = { name: field(""), role: field(role), address };
-const incomplete = { name: field(""), role: field(validate((_value: Role) => undefined)), address };
+const incomplete = { name: field(""), role: field(ofRole), address };
 const define = pipe(defineForm, withFields);
 
 describe("a config with fields", () => {
@@ -101,7 +102,7 @@ describe("a config with fields", () => {
 
   it("keeps the declarations' own types", () => {
     const { fields } = define({ fields: { due: field(date, limit(10)), address } }).resolve();
-    expectTypeOf(fields).toEqualTypeOf<{ due: DefaultField<string, Date> & { maxLength: number }; address: typeof address }>();
+    expectTypeOf(fields).toEqualTypeOf<{ due: DefaultField<string, Date> & { maxLength: number } & UncheckedField; address: typeof address }>();
     expectTypeOf(fields.address.city.maxLength).toEqualTypeOf<number>();
   });
 

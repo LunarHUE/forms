@@ -118,7 +118,7 @@ describe("reject", () => {
     const reports: unknown[] = [];
     const { mount } = setup((_values, { reject }) => {
       form.field("body").setValue("newer");
-      const errors = { title: taken, body: taken, slug: taken };
+      const errors: Record<string, typeof taken> = { title: taken, body: taken, slug: taken };
       reports.push(reject(errors));
     });
     const { form } = mount();

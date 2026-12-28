@@ -75,3 +75,24 @@ it("takes ten steps, and more in another call", () => {
   expectTypeOf([form.a, form.e]).toEqualTypeOf<number[]>();
   expectTypeOf(form.d).toEqualTypeOf<"d">();
 });
+
+it("leaves out a feature whose setup returns nothing", () => {
+  const logged = withFeature(note, "log", (_form, onConnect) => { onConnect(() => () => {}); });
+  const { form } = logged["~mount"]();
+  expectTypeOf<keyof typeof form>().toEqualTypeOf<keyof HeadlessForm<{ title: string; stars: number }, number>>();
+  // @ts-expect-error already installed
+  withFeature(logged, "log", () => 0);
+  const { form: reusable } = withFeatures(note, withFeature("silent", () => undefined), withClear)["~mount"]();
+  expectTypeOf(reusable).not.toHaveProperty("silent");
+  expectTypeOf(reusable.clear).toEqualTypeOf<() => void>();
+});
+
+it("keeps a feature that may have an API", () => {
+  // oxlint-disable-next-line typescript/no-explicit-any
+  const loose = withFeature(note, "loose", (): any => 0)["~mount"]().form;
+  expectTypeOf(loose.loose).toBeAny();
+  const maybe = withFeature(note, "maybe", (): (() => void) | undefined => undefined)["~mount"]().form;
+  expectTypeOf(maybe.maybe).toEqualTypeOf<(() => void) | undefined>();
+  const unsure = withFeature(note, "unsure", (): unknown => 0)["~mount"]().form;
+  expectTypeOf(unsure.unsure).toBeUnknown();
+});

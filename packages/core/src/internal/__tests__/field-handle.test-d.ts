@@ -1,7 +1,7 @@
 import { expectTypeOf, it } from "vitest";
 import type { FormError } from "../../errors.js";
 import { equalValues } from "../equality.js";
-import { createFieldHandles } from "../field-handle.js";
+import { createFieldHandles, type FieldHandles, type StateHandle } from "../field-handle.js";
 import { createFormState } from "../form-state.js";
 
 interface Values {
@@ -62,4 +62,26 @@ it("takes the form's error type, one or a list", () => {
   expectTypeOf(field("name").get().errors).toEqualTypeOf<readonly string[]>();
   // @ts-expect-error Errors are strings here.
   field("name").setErrors({ message: "taken" });
+});
+
+it("compares two forms' fields key by key", () => {
+  type Fields = FieldHandles<{ name: string; age: number }>;
+  expectTypeOf<FieldHandles<{ name: string; age: number; note?: string }>>().toExtend<Fields>();
+  expectTypeOf<FieldHandles<{ name: number; age: number }>>().not.toExtend<Fields>();
+  expectTypeOf<FieldHandles<{ name: number; age: string }>>().not.toExtend<Fields>();
+  expectTypeOf<FieldHandles<{ name: "a" | "b"; age: number }>>().not.toExtend<Fields>();
+  expectTypeOf<FieldHandles<{ age: number }>>().not.toExtend<Fields>();
+  expectTypeOf<FieldHandles<{ name?: string; age: number }>>().not.toExtend<Fields>();
+  expectTypeOf<FieldHandles<{ name: string; age: number }, string>>().not.toExtend<Fields>();
+});
+
+it("returns one of the handles for a union of keys", () => {
+  const field = createFieldHandles(createFormState({ first: "", last: "", age: 0 }, equalValues));
+  const read = (key: "first" | "last" | "age", text: "first" | "last") => {
+    expectTypeOf(field(key).get().value).toEqualTypeOf<string | number>();
+    expectTypeOf(field(text)).toEqualTypeOf<StateHandle<string>>();
+    // @ts-expect-error It may be the age, which is a number.
+    field(key).setValue("a");
+  };
+  expectTypeOf(read).toBeFunction();
 });

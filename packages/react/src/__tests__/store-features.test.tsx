@@ -17,6 +17,7 @@ import {
   withHistory,
   withPersist,
   withRebase,
+  rebaseRows,
   withRows,
   withStore,
 } from "../index.js";
@@ -159,7 +160,7 @@ it("undoes a removed row and rebases a form with rows", () => {
       defaultValues: { members: [{ id: "a", name: "Ada" }, { id: "b", name: "Bob" }] },
     }),
     withHistory(),
-    withRebase(),
+    withRebase(rebaseRows),
   );
   function App() {
     const form = useForm(team);

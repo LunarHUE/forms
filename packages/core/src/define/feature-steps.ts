@@ -4,13 +4,13 @@ import { bind, bindRebase, type BindOptions } from "../features/bind.js";
 import type { FeatureError } from "../features/feature.js";
 import { type History, history } from "../features/history.js";
 import { persist, type PersistOptions } from "../features/persist.js";
-import { type Rebase, rebase } from "../features/rebase.js";
+import { type Rebase, type RebaseRows, rebase } from "../features/rebase.js";
 import type { RebaseConflict, RebaseDecision } from "../features/rebase-plan.js";
 import type { DeepReadonly } from "../value.js";
 import type { InputOf, PropsOf } from "./definition.js";
 import { pipe } from "./pipe.js";
 import { connected, journaled, type Plan } from "./plan-steps.js";
-import { type CheckFeature, type FeaturedDefinition, type InstallFeature, type MountableDefinition, type SetUpFeature, withFeature } from "./with-feature.js";
+import { type CheckFeature, type FormFrom, type FeaturedDefinition, type InstallFeature, type MountableDefinition, type SetUpFeature, withFeature } from "./with-feature.js";
 
 /**
  * Returns a definition whose forms also have the features that `steps` add.
@@ -54,9 +54,17 @@ export type StoreStep<V, Props> = <D extends MountableDefinition>(
   definition: D & CheckStore<D, V> & CheckProps<D, Props> & CheckFeature<"bind", D>,
 ) => FeaturedDefinition<D, { readonly bind: undefined }>;
 
-/** The step that `withStoreRebase` returns. */
-export type StoreRebaseStep<V, Props> = <D extends MountableDefinition>(
-  definition: D & CheckStore<D, V> & CheckProps<D, Props> & CheckFeature<"bind", D> & CheckFeature<"rebase", D>,
+/**
+ * `unknown` when the forms of `D` have rows exactly when the step got `rebaseRows`. A form with
+ * rows would lose their merging without it, and one without rows would bundle it for nothing.
+ */
+export type CheckRows<D extends MountableDefinition, Rows extends boolean> = "rows" extends keyof FormFrom<D>
+  ? Rows extends true ? unknown : FeatureError<"This form has rows. Give `rebaseRows` to the step.">
+  : Rows extends false ? unknown : FeatureError<"This form has no rows. Leave out `rebaseRows`.">;
+
+/** The step that `withStoreRebase` returns. `Rows` says whether it got `rebaseRows`. */
+export type StoreRebaseStep<V, Props, Rows extends boolean = false> = <D extends MountableDefinition>(
+  definition: D & CheckStore<D, V> & CheckProps<D, Props> & CheckFeature<"bind", D> & CheckFeature<"rebase", D> & CheckRows<D, Rows>,
 ) => FeaturedDefinition<D, { readonly bind: undefined; readonly rebase: Rebase<DeepReadonly<InputOf<D>>> }>;
 
 /** The step that `withHistory` returns. */
@@ -88,7 +96,7 @@ const boundTo =
     return { values: options.initial === "form" ? undefined : options.get(), install: (...args) => install(options, ...args) };
   };
 
-const rebased: InstallFeature = (plan, form, update) => rebase(form, update)(plan);
+const rebased = (rows: RebaseRows | undefined, ...[plan, form, update]: Parameters<InstallFeature>) => rebase(form, update, rows)(plan);
 
 /**
  * Keeps the values of each form in step with a store your app owns. `get`
@@ -127,20 +135,47 @@ export function withStore<V extends object, Props = unknown>(store: PerForm<Bind
   return (definition) => withFeature(definition, boundTo(store, (options, plan, form) => bind(form, options)(connected(plan))), true);
 }
 
+/** Decides each place where the form and a change of the store differ. */
+type ResolveRebase = (conflict: RebaseConflict) => RebaseDecision;
+
+/** The second argument of `withStoreRebase`. */
+export interface StoreRebaseOptions {
+  /** Decides each place where the form has another value. By default dirty ones stay and the rest is taken. */
+  readonly resolve?: ResolveRebase | undefined;
+  /** `rebaseRows`. A form with `withRows` needs it, and any other form refuses it. */
+  readonly rows?: RebaseRows | undefined;
+}
+
 /**
  * `withStore` that keeps unsaved edits. A change of the store becomes the
  * form's baseline, and `resolve` decides each place where the form has another
  * value. By default dirty ones stay and the rest is taken. What stays goes to
  * the store with the next edit. The form also has `rebase`, as from `withRebase`.
+ *
+ * ```ts
+ * withStoreRebase(store);
+ * withStoreRebase(store, resolve);
+ * // For a form with `withRows`. `resolve` is optional.
+ * withStoreRebase(store, { rows: rebaseRows, resolve });
+ * ```
  */
 export function withStoreRebase<V extends object, Props = unknown>(
   store: PerForm<BindOptions<V>, Props>,
-  resolve?: (conflict: RebaseConflict) => RebaseDecision,
-): StoreRebaseStep<V, Props> {
+  options: StoreRebaseOptions & { readonly rows: RebaseRows },
+): StoreRebaseStep<V, Props, true>;
+export function withStoreRebase<V extends object, Props = unknown>(
+  store: PerForm<BindOptions<V>, Props>,
+  options?: ResolveRebase | (StoreRebaseOptions & { readonly rows?: undefined }),
+): StoreRebaseStep<V, Props>;
+export function withStoreRebase<V extends object, Props = unknown>(
+  store: PerForm<BindOptions<V>, Props>,
+  given?: ResolveRebase | StoreRebaseOptions,
+): StoreRebaseStep<V, Props, boolean> {
+  const { resolve, rows }: StoreRebaseOptions = typeof given === "function" ? { resolve: given } : given ?? {};
   const setUp = boundTo(store, (options, plan, form, update) => {
     // Its `rebase` takes any object that has the form's keys.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    const ready = connected(rebased(plan, form, update)) as Plan<{ journal: OriginJournal; connection: Connection; rebase: Rebase<Record<string, unknown>> }>;
+    const ready = connected(rebased(rows, plan, form, update)) as Plan<{ journal: OriginJournal; connection: Connection; rebase: Rebase<Record<string, unknown>> }>;
     return bindRebase(form, options, resolve)(ready);
   });
   return (definition) => withFeature(definition, setUp, true);
@@ -194,8 +229,10 @@ export function withPersist<Props = unknown>(options: PerForm<string | PersistOp
  * form.rebase(fresh, ({ dirty }) => (dirty ? "keep" : "take"));
  * ```
  *
- * Objects are compared key by key. With `withRows`, so are the rows of an
- * `each` field, also of one directly in a row. Conflict paths have row IDs.
+ * Objects are compared key by key, and an array is one place. A form with
+ * `withRows` takes `withRebase(rebaseRows)`, and the type and the mount refuse
+ * it without. Then the rows of an `each` field are compared too, also of one
+ * directly in a row. Conflict paths have row IDs.
  * With `keyOf`, a row that one side added or removed is a conflict of its own,
  * whose value is undefined on the sides that don't have it.
  *
@@ -206,8 +243,13 @@ export function withPersist<Props = unknown>(options: PerForm<string | PersistOp
  * Everything changes in one commit, and nothing does when `resolve` throws.
  * When the baseline changes, `history` forgets its steps.
  */
-export function withRebase() {
-  return <D extends MountableDefinition>(
-    definition: D & CheckFeature<"rebase", D>,
-  ): FeaturedDefinition<D, { readonly rebase: Rebase<DeepReadonly<InputOf<D>>> }> => withFeature(definition, () => ({ install: rebased }));
+export function withRebase(): RebaseStep<false>;
+export function withRebase(rows: RebaseRows): RebaseStep<true>;
+export function withRebase(rows?: RebaseRows): RebaseStep<boolean> {
+  return (definition) => withFeature(definition, () => ({ install: (...args) => rebased(rows, ...args) }));
 }
+
+/** The step that `withRebase` returns. `Rows` says whether it got `rebaseRows`. */
+export type RebaseStep<Rows extends boolean> = <D extends MountableDefinition>(
+  definition: D & CheckFeature<"rebase", D> & CheckRows<D, Rows>,
+) => FeaturedDefinition<D, { readonly rebase: Rebase<DeepReadonly<InputOf<D>>> }>;

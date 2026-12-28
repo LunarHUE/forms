@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { define } from "../define/define.js";
 import { pipe } from "../define/pipe.js";
 import { withFields } from "../define/with-fields.js";
+import { withValidation } from "../define/with-validation.js";
 import { mountDefinition } from "../fixtures/mount.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import { defaultFactory } from "./default-factory.js";
@@ -121,12 +122,12 @@ describe("resolving", () => {
 
 it("gives each mounted form its own value, which a reset goes back to", async () => {
   const { address, make } = addressField();
-  const defineFields = pipe(define, withFields);
-  const customer = defineFields({ fields: { billing: address, shipping: address }, onSubmit: (values) => values.billing.city });
+  const defineFields = pipe(define, withFields, withValidation);
+  const customer = defineFields({ fields: { billing: address, shipping: address }, onSubmit: (_values, { input }) => input.billing.city });
   const order = defineFields(({ city }: { city: string }) => ({
     fields: { address },
     defaultValues: { address: { city, tags: [] } },
-    onSubmit: (values) => values.address.city,
+    onSubmit: (_values, { input }) => input.address.city,
   }));
   expect(make).not.toHaveBeenCalled();
   const a = mountDefinition(customer);

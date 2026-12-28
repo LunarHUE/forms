@@ -8,7 +8,7 @@ import { withValidation } from "../../define/with-validation.js";
 import { mountDefinition } from "../../fixtures/mount.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
 import { each } from "../each.js";
-import { type DefaultField, field, validate } from "../field.js";
+import { type CheckedField, type DefaultField, field, type UncheckedField, validate } from "../field.js";
 import { fieldset } from "../fieldset.js";
 import type { DefaultSchemaField } from "../schema.js";
 
@@ -20,10 +20,10 @@ const upper = mask((text) => text.toUpperCase());
 
 describe("mask", () => {
   it("keeps the type of the field", () => {
-    expectTypeOf(field("", upper)).toEqualTypeOf<DefaultField<string, string>>();
-    expectTypeOf(field("", mask(decimal))).toEqualTypeOf<DefaultField<string, string>>();
+    expectTypeOf(field("", upper)).toEqualTypeOf<DefaultField<string, string> & UncheckedField>();
+    expectTypeOf(field("", mask(decimal))).toEqualTypeOf<DefaultField<string, string> & UncheckedField>();
     expectTypeOf(field("", numeric, mask(decimal))).toEqualTypeOf<DefaultSchemaField<typeof numeric>>();
-    expectTypeOf(field("", numeric, mask(decimal), validate(required))).toEqualTypeOf<DefaultSchemaField<typeof numeric>>();
+    expectTypeOf(field("", numeric, mask(decimal), validate(required))).toEqualTypeOf<DefaultSchemaField<typeof numeric> & CheckedField>();
   });
 
   it("types inline functions", () => {

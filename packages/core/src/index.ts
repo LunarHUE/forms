@@ -4,7 +4,7 @@ export { pipe } from "./define/pipe.js";
 export { withEngine } from "./define/with-engine.js";
 export { withIntent, withSubmission, withReject } from "./define/with-submission.js";
 export { withRowErrors } from "./define/with-row-errors.js";
-export type { RowSubmissionContext } from "./define/output-submission.js";
+export type { RowReject, RowSubmissionContext } from "./define/output-submission.js";
 export type { RowErrorPath, RowErrorPlacement, SubmittedRowErrors, UnappliedRowErrors } from "./submission/place-rows.js";
 export { withAutosave } from "./define/with-autosave.js";
 export { withBaselineOnSubmit } from "./define/with-baseline-on-submit.js";
@@ -29,10 +29,11 @@ export type {
 } from "./define/with-submission.js";
 export { createSubmissionEngine } from "./submission/engine.js";
 export { latestWins } from "./submission/latest-wins.js";
-export type { ErrorPlacement, SubmittedErrors } from "./submission/place.js";
+export type { ErrorPlacement, Reject, SubmittedErrors } from "./submission/place.js";
 export { withFields } from "./define/with-fields.js";
 export { withRows } from "./define/with-rows.js";
 export { each } from "./fields/each.js";
+export { ownError } from "./fields/own-error.js";
 export { fieldset } from "./fields/fieldset.js";
 export { field, validate } from "./fields/field.js";
 export { mask } from "./fields/mask.js";
@@ -45,6 +46,7 @@ export { webSubmit } from "./submission/web.js";
 // steps that put checks on a field.
 export { fieldTiming } from "./define/field-timing.js";
 export { withSchema } from "./define/with-schema.js";
+export { merge } from "./define/merge.js";
 export { withTimedValidation, withValidation } from "./define/with-validation.js";
 export { schemaField } from "./fields/schema.js";
 export { submitWhen, validateWhen } from "./validation/conditions.js";
@@ -74,7 +76,7 @@ export type {
   SubmitContext,
 } from "./define/definition.js";
 export type { ConfigOption, ExtendedDefine, ExtendedDefinition, OptionStep } from "./define/extension.js";
-export type { HistoryStep, PerForm, PersistStep, StoreRebaseStep, StoreStep } from "./define/feature-steps.js";
+export type { HistoryStep, PerForm, PersistStep, RebaseStep, StoreRebaseOptions, StoreRebaseStep, StoreStep } from "./define/feature-steps.js";
 export type { BlurOf, FieldTimingSource, NestedBlur, TimedHandle, TimedHandles, TimedMembers } from "./define/field-timing.js";
 export type { HeadlessForm, SubmitStatus } from "./define/headless.js";
 export type { CheckFeature, FeaturedDefinition, FormFrom, MountableDefinition } from "./define/with-feature.js";
@@ -85,27 +87,35 @@ export type {
   DefaultOf,
   FormFields,
   FormOutput,
+  LibraryReader,
+  ListKeys,
+  ListsKeys,
+  Merged,
+  ReaderOptions,
   SchemaDefine,
   SchemaFields,
   SchemaFieldset,
   SchemaFormDefinition,
   SchemaFormMembers,
-  SchemaOptions,
+  SchemaReader,
   WholeTimedMembers,
 } from "./define/with-schema.js";
-export type { RowsMember, TimedDefine, TimedDefinition, ValidatedDefine, ValidatedDefinition, ValidatedKind } from "./define/with-validation.js";
+export type { RowsMember, TimedDefine, TimedDefinition, ValidatedDefine, ValidatedDefinition, ValidatedKind, ValidatedMembers } from "./define/with-validation.js";
 export { bindField } from "./features/bind-field.js";
 export type { BindableField, BindFieldOptions, FieldStore } from "./features/bind-field.js";
 export type { BindOptions as StoreBinding, BindPatch as StorePatch } from "./features/bind.js";
 export type { FeatureError } from "./features/feature.js";
 export type { History, HistoryStatus } from "./features/history.js";
 export type { PersistOptions, StorageLike } from "./features/persist.js";
-export type { Rebase as FormRebase, RebaseResult as FormRebaseResult } from "./features/rebase.js";
+export type { Rebase as FormRebase, RebaseResult as FormRebaseResult, RebaseRows } from "./features/rebase.js";
+export { rebaseRows } from "./features/rebase-rows.js";
 export type { RebaseConflict, RebaseDecision } from "./features/rebase-plan.js";
 export { defaultFactory, type DefaultFactory } from "./fields/default-factory.js";
 export type { EachField, EachOptions } from "./fields/each.js";
-export type { DefaultField, Field, FieldCheck } from "./fields/field.js";
-export type { FieldGroup, FieldGroupBrand, FieldsetDefaults, FieldsetInput, FieldsetOutput } from "./fields/fieldset.js";
+export type { CheckedField, DefaultField, Field, FieldCheck, FieldInput, UncheckedField } from "./fields/field.js";
+export type { FieldHandle, FieldsetHandle } from "./fields/field-handle.js";
+export type { FieldsView, ViewHandle, ViewHandles } from "./fields/form-view.js";
+export type { FieldGroup, FieldGroupBrand, Fieldset, FieldsetDefaults, FieldsetInput, FieldsetOutput } from "./fields/fieldset.js";
 export type { AppendRow, EachRows, FieldsetRows, KeyedRows, NestedRows, RowFieldHandle, RowFieldsetHandles, RowFieldState, RowNestedMembers } from "./fields/keyed-rows.js";
 export type { FieldsetHandles, FieldsetMembers, NestedMembers } from "./fields/nested-handles.js";
 export type { Row, RowList } from "./fields/rows.js";

@@ -56,9 +56,9 @@ When Node loads the adapter itself, as an unbundled server does, run it with
 import {
   define,
   field,
+  type FieldHandle,
   handleSubmit,
   pipe,
-  type StateHandle,
   useFieldState,
   useForm,
   useSubmitStatus,
@@ -71,7 +71,9 @@ import { useId } from "react";
 
 const required = validate((value: string) => (value ? undefined : { message: "Required" }));
 
-const signUp = pipe(define, withFields, withValidation)({
+const defineForm = pipe(define, withFields, withValidation);
+
+const signUp = defineForm({
   fields: {
     name: field("", required),
     email: field("", required),
@@ -80,7 +82,7 @@ const signUp = pipe(define, withFields, withValidation)({
 });
 
 interface TextFieldProps {
-  readonly handle: StateHandle<string>;
+  readonly handle: FieldHandle<string>;
   readonly label: string;
 }
 
@@ -119,7 +121,11 @@ export default function SignUpForm() {
 }
 ```
 
-Write `form.field("emial")` and the build fails.
+Write `form.field("emial")` and the build fails. It also fails if a field has a check and
+the definition has no `withValidation` or `withTimedValidation`.
+
+`FieldHandle<string>` fits a text field of a form, a group or a row. For a whole group, use
+`FieldsetHandle<typeof address>`.
 
 Keep the errors outside the `<label>`. A screen reader reads everything in the
 label as the field's name, and `aria-describedby` reads the errors after it.
@@ -218,8 +224,8 @@ belong in an element with the id `errorId("email")`, not `field.errorId`. Do thi
 for the second control if one `form.Field` has two, or use
 `optionId(field.id, option)` for a group of radios.
 
-If a page has several React roots, give each its own `identifierPrefix`, as
-`useId` needs.
+If a page has several React roots, give each its own `identifierPrefix`. Pass the
+same one to the server render and to `hydrateRoot`.
 
 React 16.8 and 17 have no `useId`. There the three ids are empty strings on the
 server and in the first render, and each `form.Field` renders once more when it
@@ -237,11 +243,15 @@ function TextField({ field, label }: { field: TextFieldView; label: string }) {
 }
 
 const ui = createFormUI({ fields: { TextField } });
-const contact = pipe(define, withFields, withUI(ui))({ fields: { email: field("") } });
+const defineForm = pipe(define, withFields, withUI(ui));
+const contact = defineForm({ fields: { email: field("") } });
 
 // In a component, with `const form = useForm(contact)`:
 <form.TextField name="email" label="Email" />
 ```
+
+`TextFieldView` fits text inputs. Type the `field` of another component as `FieldView<number>` or
+`FieldView<typeof rating>`, and that of a group as `FieldsetView<typeof address>`.
 
 A component can't have the name of a member of the form, such as `reset`. That
 throws `ui:name`.
@@ -251,7 +261,7 @@ throws `ui:name`.
 Wrap a part of the page in `<FormProvider form={form}>` to read the form below it
 without passing it down. `useFormContext(contact)` has the types of `contact` and
 throws if the closest form came from another definition. `useFormContext()` returns
-the closest form, whatever it is, and doesn't know its fields.
+the closest form as `AnyMountedForm`. You can read its fields, but not write them or call `submit`.
 
 ## Steps and features
 
@@ -261,11 +271,12 @@ and import one package. Add a step to a definition for what it needs:
 - `withRows` and `each` for lists with keyed rows.
 - `withValidation` checks on submit. `withTimedValidation` also checks on edits and blurs.
 - `withSchema` and `schemaField` take any [Standard Schema](https://standardschema.dev), such as one from Zod or Valibot.
-- `withFeatures` adds `withHistory`, `withPersist`, `withRebase`, `withStore` and `withStoreRebase`.
+- `withFeatures` adds `withHistory`, `withPersist`, `withRebase`, `withStore` and `withStoreRebase`. If the form has rows, use `withRebase(rebaseRows)` or `withStoreRebase(store, { rows: rebaseRows })`.
 
 ## More
 
 The [main README](https://github.com/LunarHUE/forms#readme) has a longer example, and
-[the docs](https://forms.lunarhue.dev/react/introduction) have a page and a demo per feature.
+[the docs](https://forms.lunarhue.dev/react/introduction) have a page per feature. Coming from 0.2? Follow the
+[migration guide](https://forms.lunarhue.dev/react/migration).
 
 MIT licensed.

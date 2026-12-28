@@ -3,6 +3,7 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { define, each, field, pipe, withFields, withRows, withStore, withStoreRebase, type StoreBinding } from "../../index.js";
 import { batchedStore, type Outside, syncStore } from "./fixtures/stores.js";
+import { rebaseRows } from "../../features/rebase-rows.js";
 
 interface Profile {
   name: string;
@@ -271,7 +272,7 @@ describe.each(stores)("$name", ({ outside }) => {
   it("keeps keyed rows on their items in both directions, with withStoreRebase", () => {
     const store = outside({ members: [{ id: 1, email: "a" }, { id: 2, email: "b" }] });
     const team = pipe(define, withFields, withRows)({ fields: { members: each({ id: field(0), email: field("") }, { keyOf: ({ id }) => id }) } });
-    const { form, connect, dispose } = withStoreRebase(store.binding)(team)["~mount"]();
+    const { form, connect, dispose } = withStoreRebase(store.binding, { rows: rebaseRows })(team)["~mount"]();
     onTestFinished(dispose);
     connect();
     store.settle();

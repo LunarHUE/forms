@@ -1,5 +1,4 @@
 import { describe, expectTypeOf, it } from "vitest";
-import type { FormError } from "../../errors.js";
 import { each } from "../../fields/each.js";
 import { field } from "../../fields/field.js";
 import { fieldset } from "../../fields/fieldset.js";
@@ -78,7 +77,7 @@ describe("withSubmission after withValidation", () => {
     expectTypeOf(form.submit()).toEqualTypeOf<Promise<Settled>>();
     expectTypeOf(form.status.get()).toEqualTypeOf<SubmitStatus<{ dates: Date[] }, SaveArguments>>();
     expectTypeOf(form.get().values.title).toEqualTypeOf<string>();
-    expectTypeOf(form.field("title").get().errors).toEqualTypeOf<readonly FormError[]>();
+    expectTypeOf(form.field("title").get().errors).toEqualTypeOf<readonly FieldsetError[]>();
     expectTypeOf(form).not.toHaveProperty("rows");
     expectTypeOf(dispose).toEqualTypeOf<(this: void) => void>();
     // @ts-expect-error The action is one of two literals.

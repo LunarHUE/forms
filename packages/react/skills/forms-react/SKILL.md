@@ -29,7 +29,9 @@ import { checkboxProps, define, field, handleSubmit, pipe, textProps, useForm, u
 
 const required = validate((value: string) => (value.trim() ? undefined : { message: "Required" }));
 
-const signUp = pipe(define, withFields, withValidation)({
+const defineForm = pipe(define, withFields, withValidation);
+
+const signUp = defineForm({
   fields: { email: field("", required), news: field(false) },
   onSubmit: async (values) => `Welcome, ${values.email}`,
 });
@@ -93,11 +95,13 @@ return useRows(members).map((row) => (
 ### 6. Share fields and components
 
 - `withUI(createFormUI({ fields: { TextField }, components: { SaveBar } }))` goes last in the `pipe` and gives `<form.TextField name="email" />`. Declare the components outside a render.
-- `useFormContext(signUp)` reads the closest `<FormProvider form={form}>` and types it by the definition. Passing the form as a prop works too.
+- `useFormContext(signUp)` reads the closest `<FormProvider form={form}>` and types it by the definition. Passing the form as a prop typed `FormOf<typeof signUp>` works too. Without a definition you get `AnyMountedForm`, whose fields you can read but not write, and whose `submit` you can't call.
+- Type a component by what it gets. `TextFieldView` and `CheckboxFieldView` fit the prop helpers. For other views use `FieldView<number>`, `FieldView<typeof rating>` or `FieldsetView<typeof address>`, as in `function Stars({ field }: { field: FieldView<number> })`. For handles use `FieldHandle<string>` and `FieldsetHandle<typeof address>`, which also fit rows.
+- `withUI` checks each component against the finished form, so a type error there names a component whose `form` or `field` doesn't fit.
 
 ### 7. Server rendering
 
-The hooks render on a server and hydrate with the form's initial values. `textProps` keeps text typed before hydration. In React Server Components, import this package only from `"use client"` modules. Persisted drafts appear after mount.
+The hooks render on a server and hydrate with the form's initial values. `textProps` keeps text typed before hydration. If a page has several roots, give each its own `identifierPrefix`, the same one in the server render and in `hydrateRoot`. In React Server Components, import this package only from `"use client"` modules. Persisted drafts appear after mount.
 
 ### 8. React 16.8 and 17
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { define } from "../define/define.js";
 import { pipe } from "../define/pipe.js";
 import { withFields } from "../define/with-fields.js";
+import { withValidation } from "../define/with-validation.js";
 import { mountDefinition } from "../fixtures/mount.js";
 import { checkField } from "../validation/check.js";
 import { each, type EachField } from "./each.js";
@@ -16,7 +17,7 @@ const notEmpty = (rows: readonly unknown[]) => (rows.length > 0 ? undefined : { 
 const phone = { number: field("", limit(20)), kind: field("home") };
 const member = { id: field(""), role: field(validate(required)), phones: each(phone) };
 const members = each(member, { keyOf: (row) => row.id });
-const defineFields = pipe(define, withFields);
+const defineFields = pipe(define, withFields, withValidation);
 
 const ada = { id: "a", role: "admin", phones: [] };
 

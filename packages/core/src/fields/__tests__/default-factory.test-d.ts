@@ -2,6 +2,7 @@ import { describe, expectTypeOf, it } from "vitest";
 import { defineForm, type InputOf } from "../../define/definition.js";
 import { pipe } from "../../define/pipe.js";
 import { withFields } from "../../define/with-fields.js";
+import { withValidation } from "../../define/with-validation.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
 import { defaultFactory } from "../default-factory.js";
 import { each } from "../each.js";
@@ -97,9 +98,9 @@ describe("in a fieldset", () => {
     field(each({ address }), defaultFactory(() => [{}]));
   });
 
-  it("composes with withFields", () => {
-    const define = pipe(defineForm, withFields);
-    const form = define({ fields: { address }, onSubmit: (values) => values.address.city });
+  it("composes with withFields and withValidation", () => {
+    const define = pipe(defineForm, withFields, withValidation);
+    const form = define({ fields: { address }, onSubmit: (_values, { input }) => input.address.city });
     expectTypeOf<InputOf<typeof form>>().toEqualTypeOf<{ address: Address }>();
     expectTypeOf<FieldsetOutput<{ address: typeof address }>>().toEqualTypeOf<{ address: Date }>();
     define({ fields, defaultValues: { nested: { role: "user" } } });

@@ -68,9 +68,6 @@ export const pathOf = (error: object): ErrorPath => {
   return Array.isArray(path) ? path : [];
 };
 
-/** The value at `key` of `group`, which may be missing or not an object. */
-export const valueAt = (group: unknown, key: string | number): unknown => (typeof group === "object" && group ? own(group, key) : undefined);
-
 /** Makes the handle of the field that `scope` is about. `node` is its declaration, which brings the nesting when it is a `fieldset()`. */
 export function scopedHandle(key: string, node: unknown, scope: FieldScope, form: FormAround) {
   const { root, cell, has, at, errorsIn, set } = scope;
@@ -103,6 +100,7 @@ export function scopedHandle(key: string, node: unknown, scope: FieldScope, form
 
   const handle = {
     key,
+    "~path": scope.path,
     get,
     "~initial": () => (scope.late ? get() : initial),
     subscribe: (listener: () => void) =>

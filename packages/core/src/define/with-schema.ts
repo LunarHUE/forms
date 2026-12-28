@@ -1,22 +1,21 @@
-import type { FormError } from "../errors.js";
 import type { DefaultFactory } from "../fields/default-factory.js";
 import type { EachField } from "../fields/each.js";
-import { type Field, type FieldError, type FieldInput, isField } from "../fields/field.js";
+import type { Field, FieldError, FieldInput } from "../fields/field.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
-import type { FieldsetHandles, FieldsetMembers } from "../fields/nested-handles.js";
-import { nest, nestingOf } from "../fields/nesting.js";
-import { isSchema, schemaField, type SchemaField } from "../fields/schema.js";
-import { hasOwn, isPlainObject, own } from "../internal/equality.js";
-import { misuse } from "../misuse.js";
+import type { FieldsetHandles } from "../fields/nested-handles.js";
+import type { SchemaField } from "../fields/schema.js";
+import { isPlainObject, own } from "../internal/equality.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
 import type { CheckSiblings, FieldsetResult } from "../validation/fieldset.js";
-import { formLevel, validateWhole } from "../validation/whole-schema.js";
 import type { IsUnion, LeafValue } from "../value.js";
 import type { DefinitionConfig, DefinitionInstance } from "./definition.js";
-import { type CheckFree, type ConfigOption, type ExtendedDefinition, type OptionError, type OptionsFor, refuseTaken } from "./extension.js";
+import type { ConfigOption, ExtendedDefinition, OptionError, OptionsFor } from "./extension.js";
 import type { BlurOf, TimedMembers } from "./field-timing.js";
+import { toFields } from "./schema-fields.js";
+import { type LooseReader, schemaStep } from "./schema-step.js";
 import type { DeclaredGroups, FieldsDefaults, FieldsOption } from "./with-fields.js";
-import type { RowsMember, ValidatedKind, WholeChecks } from "./with-validation.js";
+import type { FieldsetError } from "./with-output.js";
+import type { RowsMember, ValidatedKind, ValidatedMembers } from "./with-validation.js";
 
 /** Fields by name, where a Standard Schema can stand for the field that `schemaField` makes from it. */
 export interface SchemaFieldset {
@@ -31,15 +30,72 @@ export interface SchemaFieldset {
 export type DefaultOf<S extends StandardSchemaV1, Read extends ReadDefault = ReadDefault> = (this: void, schema: S) => Read;
 
 /** What `DefaultOf` returns. */
-type ReadDefault = { readonly value: unknown } | undefined;
+export type ReadDefault = { readonly value: unknown } | undefined;
 
-export interface SchemaOptions<S extends StandardSchemaV1, Read extends ReadDefault = ReadDefault> {
+/**
+ * Lists the names of the fields that a schema for the whole form takes.
+ * `names` are those of the fields in `merge`. Return undefined for a schema that
+ * it can't read. `merge` then throws, since it can't tell a field that it adds.
+ */
+export type ListKeys = (this: void, schema: StandardSchemaV1, names: readonly string[]) => readonly string[] | undefined;
+
+/**
+ * How `withSchema` reads what Standard Schema doesn't tell. Both members are
+ * optional. `zodReader` and `valibotReader` are readers of their libraries.
+ */
+export interface SchemaReader<S extends StandardSchemaV1 = StandardSchemaV1, Read extends ReadDefault = ReadDefault> {
   /**
    * Called for each schema whose default neither the form nor a field gives,
    * once per instance. Annotate its parameter with the schemas that have one.
    * For any other schema the config then has to give the default.
    */
   readonly defaultOf?: DefaultOf<S, Read> | undefined;
+  /** Called for the schema in `merge`. Without it, `merge` can't add fields that the schema lacks. */
+  readonly keysOf?: ListKeys | undefined;
+}
+
+/**
+ * The reader of one schema library. `withSchema` takes a `defaultOf` beside it,
+ * whose parameter is `~custom` here. Only `defaultOf` and `keysOf` exist at
+ * runtime. An interface that extends this one computes the rest from `this["~custom"]`.
+ */
+export interface LibraryReader<Base extends StandardSchemaV1 = StandardSchemaV1> {
+  readonly defaultOf: (this: void, schema: StandardSchemaV1, whole?: boolean, custom?: DefaultOf<never>) => ReadDefault;
+  readonly keysOf: ListKeys;
+  /** Only a type: what a custom `defaultOf` can take. */
+  readonly "~base": Base;
+  /** Only a type: the schemas that the custom `defaultOf` takes. */
+  readonly "~custom": unknown;
+  /** Only a type: the schemas that have a default. */
+  readonly "~known": unknown;
+  /** Only a type: what tells the keys of a whole form that have one. */
+  readonly "~read": ReadDefault;
+}
+
+/** What `withSchema` takes after a library's reader. */
+export interface ReaderOptions<Custom extends StandardSchemaV1> {
+  /**
+   * Gives a default to schemas that declare none. Annotate its parameter with
+   * the schemas it has one for. It is called with others too, so check the
+   * schema and return undefined for those.
+   */
+  readonly defaultOf?: DefaultOf<Custom> | undefined;
+  /** Lists the keys of schemas that the reader can't, or lists wrong. The reader lists those it returns undefined for. */
+  readonly keysOf?: ListKeys | undefined;
+}
+
+/** In the reads of a reader that has `keysOf`. Only a type. */
+export interface ListsKeys {
+  readonly value: never;
+  readonly "~lists": true;
+}
+
+/** What `merge` returns: a schema for the whole form, with fields that replace some of its own or add to them. */
+export interface Merged<S extends StandardSchemaV1 = StandardSchemaV1, F = {}> {
+  /** Internal. Makes the fields and checks of one instance. */
+  readonly "~merge": (config: object, reader: LooseReader) => object;
+  /** Only a type. */
+  readonly "~merged"?: { readonly schema: S; readonly fields: F };
 }
 
 type Flat<T> = { [K in keyof T]: T[K] };
@@ -90,18 +146,41 @@ type ReadKeys<S, Known, Read> = [Read] extends [KeyedRead]
     ? KeysOf<NonNullable<Read>["value" & keyof NonNullable<Read>]>
     : never;
 
-/** `N`, or a field that fits when `CheckOverride` refuses it, so that only the override is an error and not `defaultValues` too. */
+/** `N`, or a field that fits when `CheckMember` refuses it, so that only the override is an error and not `defaultValues` too. */
 type Override<N, Value> = N extends StandardSchemaV1
   ? Field<Value, Value> & DefaultFactory<Value>
   : [InputOfNode<N>] extends [Value]
     ? N
     : Field<Value, Value> & DefaultFactory<Value>;
 
-/** The fields of a form with a schema for all of them. A key that is optional in the schema is a field that may hold undefined. */
+/**
+ * The input that a form with this schema has. A loose object has only the keys that it names. An input of `unknown`,
+ * such as that of a preprocessed object, has the keys in `F`, whose fields then decide the types.
+ */
+type WholeInput<Input, F> = unknown extends Input ? { [K in keyof F]: unknown } : NamedKeys<Input>;
+
+/** `T` without an index signature. */
+type NamedKeys<T> = T extends unknown
+  ? string extends keyof T
+    ? { [K in keyof T as string extends K ? never : number extends K ? never : symbol extends K ? never : K]: T[K] }
+    : T
+  : never;
+
+/**
+ * What the field at `K` holds. The form always gives the schema every key, so an optional one
+ * holds undefined only if the schema takes it there, which an exact optional key doesn't.
+ */
+type HeldValue<Input, K extends keyof Input> = {} extends Pick<Input, K>
+  ? { [P in K]: undefined } extends Pick<Input, K>
+    ? Input[K]
+    : Exclude<Input[K], undefined>
+  : Input[K];
+
+/** The fields of a form with a schema for all of them. */
 type WholeFields<Input, F, Extra, Has> = Flat<
   {
     readonly [K in keyof Required<Input>]: K extends keyof Input
-      ? WholeField<K extends keyof F ? Override<F[K], Input[K]> : Field<Input[K], Input[K]>, K, Has>
+      ? WholeField<K extends keyof F ? Override<F[K], HeldValue<Input, K>> : Field<HeldValue<Input, K>, HeldValue<Input, K>>, K, Has>
       : never;
   } & Extra
 >;
@@ -111,21 +190,36 @@ type WholeField<N, K, Has> = [K] extends [Has] ? Defaulted<N> : N;
 /** The schema of the whole form. Undefined when `fields` declares everything. */
 type Whole = StandardSchemaV1 | undefined;
 
-/** Every field of the form, as the steps before `withSchema` get them. */
-export type FormFields<S extends Whole, F, X, Known, Read = ReadDefault> = Extract<
+/** What `fields` can be: a map of fields and schemas, or what `merge` made. */
+export type SchemaFieldsInput = SchemaFieldset | Merged<StandardSchemaV1, SchemaFieldset>;
+
+/** The schema in what `merge` made. Undefined for a map. */
+export type SchemaPart<M> = M extends Merged<infer S, infer _F> ? S : undefined;
+type InputKey<S extends StandardSchemaV1, F> = keyof WholeInput<StandardSchemaV1.InferInput<S>, F>;
+/** The fields in `merge` that replace one of the schema's. All of a map's. */
+type OverridesOf<M> = M extends Merged<infer S, infer F> ? { readonly [K in keyof F as K extends InputKey<S, F> ? K : never]: F[K] } : M;
+/** The fields in `merge` that the schema doesn't have. */
+type ExtrasOf<M> = M extends Merged<infer S, infer F> ? { readonly [K in keyof F as K extends InputKey<S, F> ? never : K]: F[K] } : {};
+
+type PartFields<S extends Whole, F, X, Known, Read> = Extract<
   S extends StandardSchemaV1
-    ? WholeFields<StandardSchemaV1.InferInput<S>, F, SchemaFields<X, Known>, ReadKeys<S, Known, Read>>
+    ? WholeFields<WholeInput<StandardSchemaV1.InferInput<S>, F>, F, SchemaFields<X, Known>, ReadKeys<S, Known, Read>>
     : SchemaFields<F, Known>,
   Fieldset
 >;
 
+/** Every field of the form, as the steps before `withSchema` get them. `M` is what the config has in `fields`. */
+export type FormFields<M, Known, Read = ReadDefault> = PartFields<SchemaPart<M>, OverridesOf<M>, ExtrasOf<M>, Known, Read>;
+
 /** The form's output with the extra fields in each member of the schema's. */
 type WithExtra<Output, X> = [keyof X] extends [never] ? Output : Output extends unknown ? Flat<Output & FieldsetOutput<X>> : never;
 
-/** What the form submits. */
-export type FormOutput<S extends Whole, F, X, Known> = S extends StandardSchemaV1
+type PartOutput<S extends Whole, F, X, Known> = S extends StandardSchemaV1
   ? WithExtra<StandardSchemaV1.InferOutput<S>, SchemaFields<X, Known>>
   : FieldsetOutput<SchemaFields<F, Known>>;
+
+/** What the form submits. */
+export type FormOutput<M, Known> = PartOutput<SchemaPart<M>, OverridesOf<M>, ExtrasOf<M>, Known>;
 
 /** `true` when `N` is or contains a field that a schema or `submitWhen` gives an output of its own. */
 type HasOwnOutput<N> =
@@ -135,72 +229,78 @@ type HasOwnOutput<N> =
       : N extends EachField<infer Row>
         ? HasOwnOutput<Row>
         : false
-    : true extends { [K in keyof N]: HasOwnOutput<N[K]> }[keyof N]
-      ? true
-      : false;
+    : // Collects names, since TypeScript never finishes `true extends` a map of `SchemaFieldset`, which contains itself.
+      [{ [K in keyof N]-?: true extends HasOwnOutput<N[K]> ? K : never }[keyof N]] extends [never]
+      ? false
+      : true;
 
 type InputOfNode<N> = N extends Field<unknown> ? FieldInput<N> : FieldsetInput<N>;
 
-/** Refuses what an override can't change. `unknown` for a field that fits the schema. */
-type CheckOverride<K, N, Input> = K extends keyof Input
+type AnyKey<T> = T extends unknown ? keyof T : never;
+
+/** Refuses what a field in `merge` can't be. `unknown` for one that fits the schema, or that the schema doesn't have. */
+type CheckMember<K, N, Input, Output> = K extends keyof Input
   ? N extends StandardSchemaV1
     ? FieldError<"The form's schema already validates this field.">
     : HasOwnOutput<N> extends true
       ? FieldError<"The form's schema makes this field's output, so it can't have a schema or submitWhen.">
-      : [InputOfNode<N>] extends [Input[K]]
+      : [InputOfNode<N>] extends [HeldValue<Input, K>]
         ? unknown
         : FieldError<"This field's value doesn't fit the form's schema.">
-  : FieldError<"The form's schema has no such field. Declare it in extraFields.">;
-
-type AnyKey<T> = T extends unknown ? keyof T : never;
-
-type CheckExtra<K, Input, Output> = K extends keyof Input
-  ? FieldError<"The form's schema has this field. Declare it in fields.">
   : [Output] extends [LeafValue | readonly unknown[]]
     ? FieldError<"The schema's output has to be an object to add a field to it.">
-    : K extends AnyKey<Output>
+    : K extends AnyKey<NamedKeys<Output>>
       ? FieldError<"The schema's output already has this key.">
       : unknown;
 
-/** `unknown` for a schema whose input is one object with known keys. */
-type CheckWhole<Input> =
-  true extends IsUnion<Input>
-    ? FieldError<"A union has no fixed fields. Use it as one field in fields.">
-    : [Input] extends [LeafValue | readonly unknown[]]
-      ? FieldError<"The schema of a form has to take an object.">
-      : string extends keyof Input
-        ? FieldError<"The schema of a form has to name its fields.">
-        : unknown;
+/** `unknown` for a schema whose input is one object with known keys, or whose keys `F` names. */
+export type CheckWhole<Input, F> =
+  unknown extends Input
+    ? [keyof F] extends [never]
+      ? FieldError<"The type of this schema's input is unknown. Declare every field of it in merge.">
+      : unknown
+    : true extends IsUnion<Input>
+      ? FieldError<"A union has no fixed fields. Use it as one field in fields.">
+      : [Input] extends [LeafValue | readonly unknown[]]
+        ? FieldError<"The schema of a form has to take an object.">
+        : string extends keyof Input
+          ? [keyof NamedKeys<Input>] extends [never]
+            ? FieldError<"The schema of a form has to name its fields.">
+            : unknown
+          : unknown;
 
-type CheckConfig<S extends Whole, F, X, Known, Read> = S extends StandardSchemaV1
-  ? {
-      readonly schema: CheckWhole<StandardSchemaV1.InferInput<S>>;
-      readonly fields?: { readonly [K in keyof F]: CheckOverride<K, F[K], StandardSchemaV1.InferInput<S>> } & Pick<
-        CheckSiblings<FormFields<S, F, X, Known, Read>>,
-        keyof F & keyof CheckSiblings<FormFields<S, F, X, Known, Read>>
-      >;
-      readonly extraFields?: {
-        readonly [K in keyof X]: CheckExtra<K, StandardSchemaV1.InferInput<S>, StandardSchemaV1.InferOutput<S>>;
-      } & Pick<CheckSiblings<FormFields<S, F, X, Known, Read>>, keyof X & keyof CheckSiblings<FormFields<S, F, X, Known, Read>>>;
-    }
-  : {
-      readonly fields: CheckSiblings<SchemaFields<F, Known>>;
-      readonly extraFields?: FieldError<"Without a schema for the form, every field goes in fields.">;
-    };
+/** What `merge` checks its fields against. It knows no reader, and needs none to tell the values. */
+export type CheckMerge<S extends StandardSchemaV1, F> = {
+  readonly [K in keyof F]: CheckMember<K, F[K], WholeInput<StandardSchemaV1.InferInput<S>, F>, StandardSchemaV1.InferOutput<S>>;
+} & Pick<CheckSiblings<FormFields<Merged<S, F>, never>>, keyof F & keyof CheckSiblings<FormFields<Merged<S, F>, never>>>;
+
+/**
+ * The schema's own fields, which `merge` adds to its parameter so that an editor
+ * suggests their names. It refuses nothing: `CheckMerge` checks the values.
+ */
+export type SuggestedFields<S extends StandardSchemaV1> = { readonly [K in keyof WholeInput<StandardSchemaV1.InferInput<S>, {}>]?: unknown };
+
+/** Whether the reader of a step can list a schema's keys, which `merge` needs to add a field. */
+type CanList<Read> = [Read] extends [KeyedRead] ? true : [Extract<Read, ListsKeys>] extends [never] ? false : true;
+
+type CheckFields<M, Known, Read> =
+  M extends Merged<StandardSchemaV1, unknown>
+    ? [Exclude<keyof M, keyof Merged>] extends [never]
+      ? [keyof ExtrasOf<M>] extends [never]
+        ? unknown
+        : CanList<Read> extends true
+          ? unknown
+          : FieldError<"Only a reader with keysOf can tell which fields a schema lacks. Pass one to withSchema, such as zodReader.">
+      : FieldError<"Add fields in merge(schema, fields), not beside it.">
+    : DeclaredGroups<M, StandardSchemaV1> & CheckSiblings<SchemaFields<M, Known>>;
 
 /** The config of a form after `withSchema`. */
-export type SchemaConfig<Options extends ConfigOption, Known, S extends Whole, F, X, Props, Result, Read = ReadDefault> = {
-  /** Validates the whole form and makes its output. The form's fields are the keys of its input. */
-  readonly schema?: S;
-  /** With `schema`, replaces some of its fields, for a default, checks or rows. Without it, declares every field. */
-  readonly fields?: F & DeclaredGroups<NoInfer<F>, StandardSchemaV1>;
-  /** Fields that `schema` doesn't have. It isn't given their values, and their output is added to its own. */
-  readonly extraFields?: X & DeclaredGroups<NoInfer<X>, StandardSchemaV1>;
-} & CheckConfig<S, F, X, Known, Read> &
-  // Without `NoInfer`, an annotated parameter of `onSubmit` is a place to infer the fields from.
-  Pick<DefinitionConfig<NoInfer<FieldsetInput<FormFields<S, F, X, Known, Read>>>, NoInfer<FormOutput<S, F, X, Known>>, Props, Result>, "onSubmit"> &
-  FieldsDefaults<NoInfer<FormFields<S, F, X, Known, Read>>> &
-  OptionsFor<Options, FieldsetInput<FormFields<S, F, X, Known, Read>>, FormOutput<S, F, X, Known>, Props, Result>;
+export type SchemaConfig<Options extends ConfigOption, Known, M, Props, Result, Read = ReadDefault> = {
+  /** A map that declares every field, where a schema stands for its field. Or `merge(schema, fields)`, for one schema that validates the whole form. */
+  readonly fields: M & CheckFields<NoInfer<M>, Known, Read>;
+} & Pick<DefinitionConfig<NoInfer<FieldsetInput<FormFields<M, Known, Read>>>, NoInfer<FormOutput<M, Known>>, Props, Result>, "onSubmit"> & // Without `NoInfer`, an annotated parameter of `onSubmit` is a place to infer the fields from.
+  FieldsDefaults<NoInfer<FormFields<M, Known, Read>>> &
+  OptionsFor<Options, FieldsetInput<FormFields<M, Known, Read>>, FormOutput<M, Known>, Props, Result>;
 
 /** The field that has the errors of the whole form. */
 type FormLevel = { readonly "": Field<undefined, undefined> };
@@ -215,14 +315,14 @@ export interface WholeTimedMembers<F extends Fieldset, Output> extends Pick<Time
 }
 
 /** What `withSchema` and the steps before it change on the mounted form. */
-export type SchemaFormMembers<Kind extends ValidatedKind, S extends Whole, F extends Fieldset, Output, E = FormError> = RowsMember<F, Kind["rows"], BlurOf<Kind["timed"]>> &
+export type SchemaFormMembers<Kind extends ValidatedKind, S extends Whole, F extends Fieldset, Output> = RowsMember<F, Kind["rows"], BlurOf<Kind["timed"]>> &
   (Kind["timed"] extends true
     ? S extends StandardSchemaV1
       ? WholeTimedMembers<F, Output>
       : TimedMembers<F>
     : S extends StandardSchemaV1
-      ? { readonly field: FieldsetHandles<F & FormLevel, E> }
-      : FieldsetMembers<F, E>);
+      ? { readonly field: FieldsetHandles<F & FormLevel, FieldsetError> }
+      : ValidatedMembers<F>);
 
 /** A definition made after `withSchema`. */
 export interface SchemaFormDefinition<Kind extends ValidatedKind, S extends Whole, F extends Fieldset, Output, Props, Result>
@@ -232,141 +332,24 @@ export interface SchemaFormDefinition<Kind extends ValidatedKind, S extends Whol
 }
 
 /** A define function that takes schemas as fields, or one schema for the whole form. */
-export type SchemaDefine<Kind extends ValidatedKind, Known, Read = ReadDefault> = <
-  S extends Whole = undefined,
-  F extends SchemaFieldset = {},
-  X extends SchemaFieldset = {},
-  Props = undefined,
-  Result = undefined,
->(
-  config:
-    | SchemaConfig<Kind["options"], Known, S, F, X, Props, Result, Read>
-    | ((props: Props) => SchemaConfig<Kind["options"], Known, S, F, X, Props, Result, Read>),
-) => SchemaFormDefinition<Kind, S, FormFields<S, F, X, Known, Read>, FormOutput<S, F, X, Known>, Props, Result>;
+export type SchemaDefine<Kind extends ValidatedKind, Known, Read = ReadDefault> = <M extends SchemaFieldsInput, Props = undefined, Result = undefined>(
+  config: SchemaConfig<Kind["options"], Known, M, Props, Result, Read> | ((props: Props) => SchemaConfig<Kind["options"], Known, M, Props, Result, Read>),
+) => SchemaFormDefinition<Kind, SchemaPart<M>, FormFields<M, Known, Read>, FormOutput<M, Known>, Props, Result>;
 
 /** `unknown` when `withValidation` or `withTimedValidation` made `D`. */
-type NeedsValidation<D> = "~validated" extends keyof D
+export type NeedsValidation<D> = "~validated" extends keyof D
   ? unknown
   : "optionNames" extends keyof D
     ? OptionError<"Add withValidation or withTimedValidation before this step.">
     : OptionError<"Use withSchema once, after validation and before submission.">;
 
 /** The step that `withSchema` returns. */
-export type SchemaStep<Known, Read> = <D extends object>(
-  define: D & NeedsValidation<D> & CheckFree<WholeOptions, KindOf<D>["options"]>,
-) => SchemaDefine<KindOf<D>, Known, Read>;
+export type SchemaStep<Known, Read> = <D extends object>(define: D & NeedsValidation<D>) => SchemaDefine<KindOf<D>, Known, Read>;
 
-type KindOf<D> = D extends { readonly "~validated": infer Kind extends ValidatedKind } ? Kind : ValidatedKind;
+export type KindOf<D> = D extends { readonly "~validated": infer Kind extends ValidatedKind } ? Kind : ValidatedKind;
 
-/** The options that this step adds. `withFields` already refused another `fields`. */
-interface WholeOptions extends ConfigOption {
-  readonly schema?: unknown;
-  readonly extraFields?: unknown;
-}
-
-interface LooseConfig extends WholeChecks {
-  readonly schema?: StandardSchemaV1 | undefined;
-  readonly fields?: SchemaFieldset | undefined;
-  readonly extraFields?: SchemaFieldset | undefined;
-  readonly defaultValues?: object | undefined;
-}
-
-type LooseDefaultOf = DefaultOf<StandardSchemaV1> | undefined;
-
-const hasDefault = (field: object) => hasOwn(field, "createDefault") || hasOwn(field, "defaultValue");
-
-/** Makes a field of every schema in `node`, and gives those without a default the one `defaultOf` reads. */
-function toFields(node: SchemaFieldset, defaultOf: LooseDefaultOf, path: readonly string[] = []): Fieldset {
-  const fields: Fieldset = Object.fromEntries(
-    Object.entries(node).map(([key, child]) => {
-      const at = [...path, key];
-      if (!isField(child) && !isSchema(child)) {
-        // `fieldsetDefaults` refuses what isn't an object either.
-        return [key, isPlainObject(child) ? toFields(child, defaultOf, at) : child];
-      }
-      const field = isField(child) ? child : schemaField(child);
-      const schema = own(field, "schema");
-      if (!defaultOf || !isSchema(schema) || hasDefault(field)) return [key, field];
-      const createDefault = () => {
-        const found = defaultOf(schema);
-        if (!found) throw misuse(`"${at.join(".")}" has no default. Declare one on the field or pass it in.`);
-        return found.value;
-      };
-      return [key, { ...field, createDefault }];
-    }),
-  );
-  // Converting schema leaves rebuilds the map. Carry over its group marker.
-  return nest(fields, nestingOf(node));
-}
-
-/** Throws for an override whose output would be lost, as its type says. */
-function refuseOutput(node: unknown, path: string): void {
-  if (!isPlainObject(node)) return;
-  if (isSchema(node) || (isField(node) && (isSchema(own(node, "schema")) || hasOwn(node, "~submitWhen")))) {
-    throw misuse(`The form's schema makes the output of "${path}", so its field can't have a schema or submitWhen.`);
-  }
-  const inside = isField(node) ? (own(node, "~each") === true ? own(node, "row") : undefined) : node;
-  for (const [key, child] of Object.entries(inside ?? {})) refuseOutput(child, `${path}.${key}`);
-}
-
-/** `given` with what `found` has for the fields that neither it nor their declaration has a default for. */
-function fill(fields: Fieldset, given: unknown, found: unknown): unknown {
-  if (!isPlainObject(given) || !isPlainObject(found)) return given;
-  const added = Object.entries(fields).flatMap(([key, node]) => {
-    if (!isField(node)) return hasOwn(found, key) ? [[key, fill(node, hasOwn(given, key) ? own(given, key) : {}, own(found, key))]] : [];
-    return hasOwn(given, key) || hasDefault(node) || !hasOwn(found, key) ? [] : [[key, own(found, key)]];
-  });
-  return { ...given, ...Object.fromEntries(added) };
-}
-
-/**
- * Makes the form throw for a field that isn't in `fields`. The types allow one
- * when `defaultOf` left out its key, which they can't tell. Its handle would
- * look fine but never show an error.
- */
-const refuseMissing = (fields: Fieldset) => <Form extends { readonly field: (key: never) => unknown }>(form: Form): Form => ({
-  ...form,
-  // A bound record may carry metadata outside the schema. Let the binding
-  // mirror those keys without offering unvalidated handles to callers.
-  "~storeField": form.field,
-  field(key: never) {
-    if (!hasOwn(fields, key)) throw misuse(`The form has no field "${String(key)}". Give it a default in defaultValues or fields, or return its key from defaultOf.`);
-    return form.field(key);
-  },
-});
-
-/** Turns a config with a schema for the whole form into one whose fields all are declared. */
-function wholeConfig({ schema, fields = {}, extraFields = {}, defaultValues = {}, ...rest }: LooseConfig & { readonly schema: StandardSchemaV1 }, defaultOf: LooseDefaultOf) {
-  const read = defaultOf?.(schema);
-  // A reader shared with individual fields may only supply scalar defaults.
-  const found = isPlainObject(read?.value) ? read.value : {};
-  // Standard Schema can't list a schema's keys, but the types ask for a default of each.
-  const given = Object.keys({ ...found, ...fields, ...defaultValues });
-  if (defaultOf && !given.length) throw misuse("The form's schema has no default. Pass defaultValues.");
-  const extras = toFields(extraFields, defaultOf);
-  for (const key of Object.keys(extras)) {
-    if (hasOwn(found, key) || hasOwn(fields, key)) throw misuse(`"${key}" is a field of the form's schema, so it can't be in extraFields.`);
-  }
-  refuseOutput(fields, "fields");
-  const names = given.filter((key) => !hasOwn(extras, key));
-  const plain: Field<unknown> = { "~field": true, checks: [] };
-  // `refuseOutput` left no schema in it.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const all: Fieldset = { ...Object.fromEntries(names.map((key) => [key, own(fields, key) ?? plain])), ...extras } as Fieldset;
-  // A refinement may read any field, so an edit to one can change the issues of all.
-  const every = Object.fromEntries(names.map((key) => [key, true]));
-  // Not enumerable, so that a group doesn't get a field of that name.
-  const dependent = (node: object): object => Object.defineProperty({ ...node }, "~dependsOn", { value: Object.assign({}, own(node, "~dependsOn"), every) });
-  // As above. The copies are still fields and groups.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const checked = { ...all, ...Object.fromEntries([...names, formLevel].map((key) => [key, dependent(own(all, key) ?? plain)])) } as Fieldset;
-  return {
-    ...rest,
-    fields: all,
-    defaultValues: fill(all, defaultValues, found),
-    "~checks": { fields: checked, validate: validateWhole(schema, all, extras), finish: refuseMissing(checked) },
-  };
-}
+type KnownOf<R, Custom> = (R & { readonly "~custom": Custom })["~known" & keyof R];
+type ReadOf<R, Custom> = Extract<(R & { readonly "~custom": Custom })["~read" & keyof R], ReadDefault>;
 
 /**
  * The step after `withValidation` or `withTimedValidation` that takes the
@@ -384,51 +367,45 @@ function wholeConfig({ schema, fields = {}, extraFields = {}, defaultValues = {}
  * });
  * ```
  *
- * **One schema for the form.** `schema` runs on the whole form, so its
- * refinements run, and `onSubmit` gets what it returns. `fields` replaces some
- * of its fields to give them a default, more checks or rows. They have no
- * schema, since the form's validates them. `extraFields` adds fields. The
- * schema doesn't get those, and their output is added to its own.
+ * A form that only does this ships no code for a schema of the whole form.
  *
- * ```ts
- * const signup = defineForm({
- *   schema: user.refine(samePassword, { path: ["again"], message: "Different" }),
- *   fields: { name: field("Ada", validateAsync(free)) },
- *   extraFields: { terms: field(false, validate(accepted)) },
- *   defaultValues: { email: "", password: "", again: "" },
- *   onSubmit: (values) => save(values),
- * });
- * ```
- *
- * An issue without a field, such as that of a refinement without a `path`, is
- * in the errors of `form.field("")`.
+ * **One schema for the form.** `merge(schema, fields)` in `fields` runs the
+ * schema on the whole form, so its refinements run, and `onSubmit` gets what it
+ * returns. See `merge`.
  *
  * **Defaults.** Standard Schema doesn't have them, so `defaultValues` or a
- * field gives each. Pass `defaultOf` to read them from the schemas. It runs for
- * every form instance, and only where the form and the field give none, except
- * that a schema for the whole form is always read. That one's value has to have
- * every key, undefined for one without a default. When its type tells the keys,
- * TypeScript asks for the others in `defaultValues`. When it doesn't, a key that
- * nothing gives isn't a field of the form, and `form.field` throws for it.
+ * field gives each. A reader reads them from the schemas. `zodReader` and
+ * `valibotReader` read what their schemas declare, and take a `defaultOf`
+ * for the others:
  *
  * ```ts
- * const withZod = () => withSchema({ defaultOf: (schema: z.ZodString | z.ZodBoolean) => ({ value: schema instanceof z.ZodString ? "" : false }) });
+ * withSchema(zodReader, { defaultOf: (schema: z.ZodString) => (schema instanceof z.ZodString ? { value: "" } : undefined) });
  * ```
+ *
+ * A reader of your own is `{ defaultOf, keysOf }`. `defaultOf` runs for every
+ * form instance, and only where the form and the field give no default, except
+ * that the schema in `merge` is always read. That one's value has to have every
+ * key, undefined for one without a default. When its type tells the keys,
+ * TypeScript asks for the others in `defaultValues`. When it doesn't, a key that
+ * nothing gives isn't a field of the form, and `form.field` throws for it.
  */
-export function withSchema<Known extends StandardSchemaV1 = never, Read extends ReadDefault = ReadDefault>({ defaultOf }: SchemaOptions<Known, Read> = {}): SchemaStep<Known, Read> {
-  // `FormFields` gives only the schemas in `Known` a default, so it gets no others unless a default is missing.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const read = defaultOf as LooseDefaultOf;
-  const resolve = (config: LooseConfig): object =>
-    config.schema ? wholeConfig({ ...config, schema: config.schema }, read) : { ...config, fields: toFields(config.fields ?? {}, read) };
-  const step =
-    (define: (config: (props: unknown) => object) => unknown) => {
-      refuseTaken(define, "schema");
-      refuseTaken(define, "extraFields");
-      return (config: LooseConfig | ((props: unknown) => LooseConfig)) =>
-        define((props) => resolve(typeof config === "function" ? config(props) : config));
-    };
-  // The types say how the steps before this one see the config.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return step as never;
+export function withSchema(): SchemaStep<never, ReadDefault>;
+export function withSchema<R extends LibraryReader, Custom extends R["~base"] = never>(reader: R, options?: ReaderOptions<Custom>): SchemaStep<KnownOf<R, Custom>, ReadOf<R, Custom>>;
+export function withSchema<Known extends StandardSchemaV1 = never, Read extends ReadDefault = ReadDefault>(
+  reader: SchemaReader<Known, Read> & { readonly keysOf: ListKeys },
+): SchemaStep<Known, Read | ListsKeys>;
+export function withSchema<Known extends StandardSchemaV1 = never, Read extends ReadDefault = ReadDefault>(reader: SchemaReader<Known, Read>): SchemaStep<Known, Read>;
+export function withSchema(reader: LooseReader = {}, { defaultOf: custom, keysOf: list }: { readonly defaultOf?: unknown; readonly keysOf?: ListKeys | undefined } = {}): unknown {
+  const { defaultOf, keysOf } = reader;
+  const made: LooseReader = {
+    defaultOf: custom && defaultOf ? (schema, whole) => defaultOf(schema, whole, custom) : defaultOf,
+    keysOf: list ? (schema, names) => list(schema, names) ?? keysOf?.(schema, names) : keysOf,
+  };
+  return schemaStep((config) => {
+    const { fields = {} } = config;
+    const whole: unknown = isPlainObject(fields) ? own(fields, "~merge") : undefined;
+    // Only `merge` makes it, and it brings the code for a schema of the whole form.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    return typeof whole === "function" ? (whole as Merged["~merge"])(config, made) : { ...config, fields: toFields(fields as SchemaFieldset, made.defaultOf) };
+  });
 }

@@ -154,21 +154,27 @@
       "name": "define + fields + submit validation + withSchema",
       "path": "dist/esm/index.js",
       "import": "{ define, field, validate, withFields, withSchema, withValidation }",
+      "limit": "6 kB"
+    },
+    {
+      "name": "define + fields + submit validation + withSchema + merge",
+      "path": "dist/esm/index.js",
+      "import": "{ define, field, merge, validate, withFields, withSchema, withValidation }",
       "limit": "7.5 kB"
     },
     {
-      "name": "define + fields + submit validation + withValibot",
+      "name": "define + fields + submit validation + withSchema + merge + valibotReader",
       "import": {
-        "dist/esm/index.js": "{ define, field, validate, withFields, withValidation }",
-        "dist/esm/valibot.js": "{ withValibot }"
+        "dist/esm/index.js": "{ define, field, merge, validate, withFields, withSchema, withValidation }",
+        "dist/esm/valibot.js": "{ valibotReader }"
       },
       "limit": "8 kB"
     },
     {
-      "name": "define + fields + submit validation + withZod",
+      "name": "define + fields + submit validation + withSchema + merge + zodReader",
       "import": {
-        "dist/esm/index.js": "{ define, field, validate, withFields, withValidation }",
-        "dist/esm/zod.js": "{ withZod }"
+        "dist/esm/index.js": "{ define, field, merge, validate, withFields, withSchema, withValidation }",
+        "dist/esm/zod.js": "{ zodReader }"
       },
       "limit": "8.25 kB"
     },
@@ -181,7 +187,7 @@
     {
       "name": "define + withRebase + keyed rows",
       "path": "dist/esm/index.js",
-      "import": "{ define, withRebase, withRows, withFields, each, field }",
+      "import": "{ define, rebaseRows, withRebase, withRows, withFields, each, field }",
       "limit": "9 kB"
     },
     {

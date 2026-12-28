@@ -7,6 +7,7 @@ import { pipe } from "./pipe.js";
 import { withBaselineOnSubmit } from "./with-baseline-on-submit.js";
 import { withFields } from "./with-fields.js";
 import { withRows } from "./with-rows.js";
+import { rebaseRows } from "../features/rebase-rows.js";
 
 const turns = async () => {
   for (let turn = 0; turn < 10; turn++) await Promise.resolve();
@@ -141,7 +142,7 @@ describe("withBaselineOnSubmit", () => {
         defaultValues: { members: [{ id: "a", name: "Ada" }] },
         onSubmit: () => new Promise<void>((done) => { end = done; }),
       }),
-      withRebase(),
+      withRebase(rebaseRows),
       withBaselineOnSubmit(),
     );
     const { form, connect } = team["~mount"]();

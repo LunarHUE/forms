@@ -10,6 +10,7 @@ import {
   withFields,
   fieldTiming,
   validate,
+  merge,
   withSchema,
   withTimedValidation,
   withValidation,
@@ -53,10 +54,8 @@ it.each([
   const sent = vi.fn<(output: { secret: string; terms: string }, input: unknown) => void>();
   // Both steps make a form with these members.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const signup = pipe(define, withFields, step as typeof withValidation, withSchema())((props: { readonly password: string }) => ({
-    schema: account,
-    fields: { again: field("") },
-    extraFields: { terms: field("", accepted) },
+  const signup = pipe(define, withFields, step as typeof withValidation, withSchema({ keysOf: () => ["name", "password", "again"] }))((props: { readonly password: string }) => ({
+    fields: merge(account, { again: field(""), terms: field("", accepted) }),
     defaultValues: { password: props.password },
     onSubmit: (values, { input }) => sent(values, input),
   }));

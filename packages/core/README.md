@@ -45,13 +45,19 @@ Use `fieldset` for a nested object and `each` for a list of rows. The top-level
 with `form.field("office").field("city")`. Use `field({ ... })` for an object
 that you edit as a single value.
 
+Fields with a schema or a check need `withValidation` or `withTimedValidation`, or TypeScript reports an error.
+Type a function that edits a field as `FieldHandle<string>` or `FieldHandle<typeof email>`, and one that edits
+a group as `FieldsetHandle<typeof address>`. Both also fit the fields of a row.
+
 | Export | What it does |
 | --- | --- |
 | `define`, `withEngine`, `configOption`, `pipe` | Make the define function: with the default submission engine, with your own, or with options of your own |
 | `withFields`, `field`, `fieldset`, `withRows`, `each` | Declare fields, nested objects and lists with keyed rows |
-| `withValidation`, `withTimedValidation`, `withSchema` | Check on submit, check while the user types, and use a Standard Schema for the whole form |
+| `withValidation`, `withTimedValidation`, `withSchema` | Check on submit, check while the user types, and take Standard Schemas in `fields` |
+| `merge` | Makes `fields` from one schema for the form, after `withSchema`. Its second argument changes the schema's fields and adds others |
 | `validate`, `validateWith`, `validateAsync`, `validateRows`, `validateWhen`, `submitWhen`, `schemaField`, `debounce` | Put checks and conditions on a field |
 | `withFeature`, `withFeatures`, `withHistory`, `withPersist`, `withRebase`, `withStore`, `withStoreRebase` | Add custom per-form APIs, undo, saved drafts, fresh server data and a store you own |
+| `rebaseRows` | Merges row by row in `withRebase(rebaseRows)` or `withStoreRebase(store, { rows: rebaseRows })`. A form with `withRows` needs it. |
 | `withSubmission`, `withReject` | Add typed submit arguments and server errors, or server errors alone |
 | `withRowErrors` | After either submission step, reject nested names such as `members.0.email` using submitted indexes. Use `keyOf` to follow reordered rows. |
 | `withAutosave`, `withBaselineOnSubmit` | Save edits after a delay and mark the submitted values clean on success |

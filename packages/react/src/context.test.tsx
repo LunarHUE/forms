@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { Component, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { expect, it, vi } from "vitest";
-import { define, field, FormProvider, pipe, textProps, useForm, useFormContext, withFields, withHistory } from "./index.js";
+import { define, field, fieldset, fieldTiming, type FormOf, FormProvider, type MountableDefinition, pipe, type PropsOf, type ResolveArgs, textProps, useForm, useFormContext, useSubmitStatus, withFields, withHistory, withSubmission, withTimedValidation } from "./index.js";
 
 const contact = pipe(define, withFields)({ fields: { name: field("Ada"), city: field("Oslo") } });
 const other = define({ defaultValues: { name: "Other" } });
@@ -46,6 +46,49 @@ it("uses the closest provider and finds a form with features by its definition",
   }
   render(<Page />);
   expect([screen.getByRole("status").textContent, screen.getByText("city").tagName]).toEqual(["Ada", "BUTTON"]);
+});
+
+function Reset() {
+  const form = useFormContext();
+  const { status } = useSubmitStatus(form);
+  return <button type="button" onClick={() => form.reset()}>{status}</button>;
+}
+
+/** The React Compiler refuses a hook call that spreads its arguments. */
+function useAnyForm<D extends MountableDefinition>(definition: D, args: ResolveArgs<PropsOf<D>>): FormOf<D> {
+  "use no memo";
+  return useForm(definition, ...args);
+}
+
+function Provide<D extends MountableDefinition>({ definition, args, children }: {
+  readonly definition: D;
+  readonly args: ResolveArgs<PropsOf<D>>;
+  readonly children: (form: FormOf<D>) => ReactNode;
+}) {
+  const form = useAnyForm(definition, args);
+  return <FormProvider form={form}>{children(form)}<Reset /></FormProvider>;
+}
+
+it("mounts a definition in a generic component, whose status and reset work without its types", async () => {
+  const post = pipe(define, withFields, withTimedValidation(fieldTiming()), withSubmission<{ action: "save" }>())({
+    fields: { author: fieldset({ name: field("Ada") }) },
+    onSubmit: (_values, { intent }) => intent.action,
+  });
+  render(
+    <Provide definition={post} args={[]}>
+      {(form) => (
+        <>
+          <form.Field field={form.field("author").field("name")}>{(name) => <input {...textProps(name)} aria-label="name" />}</form.Field>
+          <button type="button" onClick={() => void form.submit({ action: "save" })}>save</button>
+        </>
+      )}
+    </Provide>,
+  );
+  const input = screen.getByLabelText<HTMLInputElement>("name");
+  fireEvent.change(input, { target: { value: "Grace" } });
+  fireEvent.click(screen.getByText("save"));
+  fireEvent.click(await screen.findByText("succeeded"));
+  expect([input.value, screen.getByText("idle").tagName]).toEqual(["Ada", "BUTTON"]);
 });
 
 class Caught extends Component<{ readonly children: ReactNode }, { readonly message?: string }> {

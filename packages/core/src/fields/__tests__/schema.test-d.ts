@@ -2,8 +2,9 @@ import { describe, expectTypeOf, it } from "vitest";
 import { defineForm, type InputOf } from "../../define/definition.js";
 import { pipe } from "../../define/pipe.js";
 import { withFields } from "../../define/with-fields.js";
+import { withValidation } from "../../define/with-validation.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
-import { field, validate, type DefaultField, type Field, type FieldInput, type FieldOutput } from "../field.js";
+import { type CheckedField, field, validate, type DefaultField, type Field, type FieldInput, type FieldOutput } from "../field.js";
 import { fieldset, type FieldsetInput, type FieldsetOutput } from "../fieldset.js";
 import { parseField, schemaField, type DefaultSchemaField, type SchemaField } from "../schema.js";
 
@@ -68,7 +69,7 @@ it("keeps everything through field steps", () => {
   expectTypeOf(due.schema).toEqualTypeOf<TextSchema>();
   expectTypeOf(due.defaultValue).toEqualTypeOf<string>();
   expectTypeOf<FieldOutput<typeof due>>().toEqualTypeOf<Date>();
-  expectTypeOf(field(schemaField(date), validate(required))).toEqualTypeOf<SchemaField<TextSchema>>();
+  expectTypeOf(field(schemaField(date), validate(required))).toEqualTypeOf<SchemaField<TextSchema> & CheckedField>();
   // @ts-expect-error A check gets the string being edited, not the output.
   field(schemaField(date), validate((value: Date) => (value.getTime() ? undefined : { message: "Required" })));
 });
@@ -86,8 +87,8 @@ it("types the parsed output and may return a promise", () => {
   void parseField(field(""), "");
 });
 
-it("composes with withFields", () => {
-  const define = pipe(defineForm, withFields);
+it("composes with withFields and withValidation", () => {
+  const define = pipe(defineForm, withFields, withValidation);
   const fields = { name: field(""), event: fieldset({ due: field(schemaField(date), limit(10)), role: schemaField(roles, "user") }) };
   interface Input {
     name: string;
@@ -96,8 +97,7 @@ it("composes with withFields", () => {
   const form = define((props: { due: string }) => ({
     fields,
     defaultValues: { event: { due: props.due } },
-    // Submission isn't wired to schemas yet, so this is still the input.
-    onSubmit: (values) => expectTypeOf(values).toEqualTypeOf<Input>(),
+    onSubmit: (values) => expectTypeOf(values).toEqualTypeOf<{ name: string; event: { due: Date; role: Role } }>(),
   }));
   expectTypeOf<InputOf<typeof form>>().toEqualTypeOf<Input>();
   expectTypeOf<FieldsetInput<typeof fields>>().toEqualTypeOf<Input>();

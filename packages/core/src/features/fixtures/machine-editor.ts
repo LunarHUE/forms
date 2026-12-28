@@ -1,4 +1,5 @@
 import { withFeatures, withHistory, withRebase } from "../../define/feature-steps.js";
+import { rebaseRows } from "../rebase-rows.js";
 import { fieldTiming } from "../../define/field-timing.js";
 import { pipe } from "../../define/pipe.js";
 import { withAutosave } from "../../define/with-autosave.js";
@@ -93,7 +94,7 @@ const machineForm = define(({ machine }: MachineEditorProps) => ({
  * `disconnect` when it hides it, `receive` for each fresh server copy and `dispose` at the end.
  */
 export function mountMachineEditor(props: MachineEditorProps, { baseline = "published", wait = 800 }: MachineEditorOptions = {}) {
-  const editor = withFeatures(machineForm, withHistory(), withRebase(), withAutosave({ wait, args: { auto: true } }));
+  const editor = withFeatures(machineForm, withHistory(), withRebase(rebaseRows), withAutosave({ wait, args: { auto: true } }));
   // Both give a form of the same type, apart from a member that has no value.
   const { form, connect, disconnect, dispose } = baseline === "saved"
     ? mountDefinition(withFeatures(editor, withBaselineOnSubmit()), props)

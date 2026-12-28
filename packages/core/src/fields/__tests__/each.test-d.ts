@@ -2,6 +2,7 @@ import { describe, expectTypeOf, it } from "vitest";
 import { defineForm } from "../../define/definition.js";
 import { pipe } from "../../define/pipe.js";
 import { withFields } from "../../define/with-fields.js";
+import { withValidation } from "../../define/with-validation.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
 import { each, type EachField } from "../each.js";
 import { field, validate, type Field, type FieldInput, type FieldOutput } from "../field.js";
@@ -18,7 +19,7 @@ declare const loose: EachField;
 const shift = { start: schemaField(dateSchema, ""), note: field("", limit(40)) };
 const member = { id: field(0), role: field(validate(required)), joined: schemaField(dateSchema), shifts: each(shift) };
 const members = each(member, { keyOf: (row) => row.id });
-const define = pipe(defineForm, withFields);
+const define = pipe(defineForm, withFields, withValidation);
 
 interface Row<D> {
   id: number;
@@ -97,7 +98,7 @@ describe("defaults", () => {
     fieldsetDefaults({ members }, { members: [{ ...row, joined: new Date() }] });
   });
 
-  it("work through withFields", () => {
+  it("work through withFields and withValidation", () => {
     const form = define(({ first }: { first: MemberInput }) => ({
       fields: { staff: fieldset({ members }) },
       defaultValues: { staff: { members: [first] } },

@@ -1,6 +1,4 @@
-import { isPlainObject, own } from "../internal/equality.js";
 import type { StandardSchemaV1 } from "../standard-schema.js";
-import { withSchema } from "./with-schema.js";
 
 /** A default in a box, so that one of undefined differs from none. */
 export type Found = { readonly value: unknown } | undefined;
@@ -15,44 +13,49 @@ export interface SchemaLibrary<S> {
   readonly inputOf: (schema: S) => S | undefined;
   /** The schemas of an object's keys. Undefined for any other schema. */
   readonly entriesOf: (schema: S) => Readonly<Record<string, S>> | undefined;
+  /** The schemas that each take this one's whole input, so that together they have its keys. */
+  readonly partsOf: (schema: S) => readonly S[] | undefined;
+  /** The schema that takes what a transform makes of the input, for a pipe. */
+  readonly nextOf: (schema: S) => S | undefined;
 }
 
+type Custom<S> = ((schema: S) => Found) | undefined;
+
 /**
- * `withSchema` with a reader for one library. An object that declares no
- * default gets one made of its entries', if every entry has one. The schema of
- * the whole form gives the keys that have one, and the types ask for the rest.
+ * The runtime of a library's reader for `withSchema`. An object that declares
+ * no default gets one made of its entries', if every entry has one. The schema
+ * of the whole form gives the keys that have one, and the types ask for the rest.
  */
-export function withLibrary<S>({ parse, declared, inputOf, entriesOf }: SchemaLibrary<S>, defaultOf: ((schema: S) => Found) | undefined): object {
-  const compose = (schema: S, whole: boolean): Found => {
+export function libraryReader<S>({ parse, declared, inputOf, entriesOf, partsOf, nextOf }: SchemaLibrary<S>) {
+  const compose = (schema: S, whole: boolean, custom: Custom<S>): Found => {
     const input = inputOf(schema);
-    if (input) return whole ? compose(input, whole) : read(input);
+    if (input) return whole ? compose(input, whole, custom) : read(input, custom);
     const entries = entriesOf(schema);
     if (!entries) return undefined;
-    const found = Object.entries(entries).map(([key, entry]) => [key, read(entry)] as const);
+    const found = Object.entries(entries).map(([key, entry]) => [key, read(entry, custom)] as const);
     if (!whole && found.some(([, value]) => !value)) return undefined;
     return { value: Object.fromEntries(found.flatMap(([key, value]) => (value ? [[key, value.value]] : []))) };
   };
-  const read = (schema: S): Found => declared(schema) ?? defaultOf?.(schema) ?? compose(schema, false);
-
-  return (define: never) => {
-    // `withSchema` reads the form's schema right after it gets the config, and before any field's.
-    let root: unknown;
-    const step = withSchema({
-      defaultOf(given: StandardSchemaV1): Found {
-        const whole = given === root;
-        root = undefined;
-        const schema = parse(given);
-        return schema && (whole ? compose(schema, true) : read(schema));
-      },
-    });
-    // The types of `SchemaStep` checked both already.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    const inner = step(define) as unknown as (config: (props: unknown) => unknown) => unknown;
-    return (config: unknown) =>
-      inner((props) => {
-        const resolved: unknown = typeof config === "function" ? config(props) : config;
-        root = isPlainObject(resolved) ? own(resolved, "schema") : undefined;
-        return resolved;
-      });
+  const read = (schema: S, custom: Custom<S>): Found => declared(schema) ?? custom?.(schema) ?? compose(schema, false, custom);
+  const keysOf = (schema: S, names: readonly string[]): readonly string[] | undefined => {
+    const entries = entriesOf(schema);
+    if (entries) return Object.keys(entries);
+    const parts = partsOf(schema)?.map((part) => keysOf(part, names));
+    if (parts?.every((keys) => !!keys)) return parts.flat();
+    // A transform hides the keys of its input. Those after it only count when
+    // they have every name, since any other could be renamed or added.
+    const next = nextOf(schema);
+    const keys = next && keysOf(next, names);
+    return keys && names.every((name) => keys.includes(name)) ? keys : undefined;
+  };
+  return {
+    defaultOf(given: StandardSchemaV1, whole?: boolean, custom?: Custom<S>): Found {
+      const schema = parse(given);
+      return schema && (whole ? compose(schema, true, custom) : read(schema, custom));
+    },
+    keysOf(given: StandardSchemaV1, names: readonly string[]): readonly string[] | undefined {
+      const schema = parse(given);
+      return schema && keysOf(schema, names);
+    },
   };
 }

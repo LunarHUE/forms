@@ -10,6 +10,13 @@ interface Node {
   readonly literal: unknown;
 }
 
+/** What a project writes for `merge` to tell the fields that its Valibot schema lacks. */
+export function keysOf(schema: unknown): readonly string[] | undefined {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const { entries } = schema as Partial<Node>;
+  return entries && Object.keys(entries);
+}
+
 /** What a project writes for `withSchema` to read defaults from its Valibot schemas. Core has none. */
 export function defaultOf(schema: ValibotSchema): { readonly value: unknown } | undefined {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion

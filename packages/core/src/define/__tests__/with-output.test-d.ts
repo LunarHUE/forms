@@ -1,5 +1,4 @@
 import { describe, expectTypeOf, it } from "vitest";
-import type { FormError } from "../../errors.js";
 import { each } from "../../fields/each.js";
 import { field, validate, type Field } from "../../fields/field.js";
 import { fieldset } from "../../fields/fieldset.js";
@@ -14,6 +13,7 @@ import type { InputOf, OutputOf, PropsOf, ResultOf, SubmitContext } from "../def
 import { configOption, type ConfigOption } from "../extension.js";
 import { pipe } from "../pipe.js";
 import { withFields } from "../with-fields.js";
+import type { FieldsetError } from "../with-output.js";
 import { withValidation } from "../with-validation.js";
 
 interface Summary extends ConfigOption {
@@ -92,7 +92,7 @@ describe("a mounted form", () => {
     const { form, dispose } = mountDefinition(booking, { due: "" });
     expectTypeOf(form.field("event").get().value).toEqualTypeOf<{ readonly due: string }>();
     expectTypeOf(form.submit()).toEqualTypeOf<Promise<Settlement<undefined, { id: number }>>>();
-    expectTypeOf(form.field("name").get().errors).toEqualTypeOf<readonly FormError[]>();
+    expectTypeOf(form.field("name").get().errors).toEqualTypeOf<readonly FieldsetError[]>();
     expectTypeOf(form).not.toHaveProperty("update");
     expectTypeOf(dispose).toEqualTypeOf<(this: void) => void>();
     form.field("name").setErrors({ message: "Taken" });

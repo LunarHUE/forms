@@ -6,6 +6,7 @@ import { type Cell, type CheckPart, emptyList, type ErrorWriter, type FormStateS
 import { memo } from "../internal/memo.js";
 import type { Rollback, TransactionState } from "../internal/transaction.js";
 import { followed, type FollowedRows, keepFollowed, type RowsIn } from "../validation/follow-rows.js";
+import type { WrapRowWrites } from "../validation/row-writes.js";
 import type { DeepReadonly } from "../value.js";
 import { under } from "./cells.js";
 import type { EachField } from "./each.js";
@@ -80,8 +81,14 @@ export interface KeyedRows<T, Extra = unknown> {
 /** What a row field's handle has besides, when `N` is a declared fieldset. */
 export type RowNestedMembers<N, Extra = unknown> = N extends Field<unknown> ? unknown : { readonly field: RowFieldsetHandles<N, Extra> };
 
-/** Returns the handle of a field in a fieldset of a row, the same one on every call. It follows the row. */
-export type RowFieldsetHandles<F, Extra = unknown> = <K extends keyof FieldsetInput<F> & string>(this: void, key: K) => RowFieldHandle<FieldsetInput<F>[K]> & Extra & RowNestedMembers<F[K], Extra>;
+/** The handles in a fieldset of a row by name. */
+type RowHandlesOf<F, Extra> = { readonly [K in keyof FieldsetInput<F> & string]: RowFieldHandle<FieldsetInput<F>[K]> & Extra & RowNestedMembers<F[K & keyof F], Extra> };
+
+/** Returns the handle of a field in a fieldset of a row, the same one on every call. It follows the row. For a union of keys it is one of their handles. */
+export type RowFieldsetHandles<F, Extra = unknown> = (<K extends keyof RowHandlesOf<F, Extra>>(this: void, key: K) => RowHandlesOf<F, Extra>[K]) & {
+  /** Only a type, as in `FieldsetHandles`. */
+  readonly "~handles"?: RowHandlesOf<F, Extra>;
+};
 
 /** What the rows of `F` have besides `KeyedRows`, whose type has only the values. */
 export interface AppendRow<F extends Fieldset> {
@@ -89,6 +96,7 @@ export interface AppendRow<F extends Fieldset> {
    * Adds a row at the end, made from the defaults of its fields. `defaults`
    * replaces some of them, and is required when a field has none of its own.
    * A `defaultFactory` runs for each row. With `keyOf`, the key has to be new.
+   * With timed checks the row shows no issues at first, as `fieldTiming` says.
    */
   append(this: void, ...defaults: DefaultsArgs<F>): void;
 }
@@ -130,12 +138,16 @@ interface ArrayHandle extends Pick<RowFieldHandle<unknown>, "setValue" | "subscr
   readonly setValue: (this: void, value: unknown, options?: WriteOptions) => void;
   /** Where the array is in `state`, by default the form's current one. Only for one that is still there. */
   readonly "~path": (this: void, state?: Snapshot) => ErrorPath;
+  /** Only in a row. `setValue` for the rows inside the array, whose writes aren't an edit of the whole of it. */
+  readonly "~write"?: (this: void, value: unknown) => void;
 }
 
 /** A form's field, which takes what the internal handle does. */
 interface FormField extends Omit<ArrayHandle, "~path"> {
   readonly key: string;
   readonly "~blur"?: (this: void, part: CheckPart) => void;
+  /** Only with timed checks. Everything about new rows that wait for their checks is behind it, so other forms don't ship that. */
+  readonly "~rows"?: WrapRowWrites;
   readonly setErrors: (this: void, errors: readonly FormError[], writer?: ErrorWriter) => void;
   readonly get: (this: void) => { readonly touched: boolean };
   readonly setTouched: (this: void, touched: boolean, cells: readonly Cell[]) => void;
@@ -240,7 +252,7 @@ function createKeyedRows(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     each.keyOf as never,
     () => parent("values")?.[key],
-    array.setValue,
+    array["~write"] ?? array.setValue,
     (list, before, undo) => {
       if (!holdsRows) return;
       for (const [index, row] of list.rows.entries()) {
@@ -251,6 +263,7 @@ function createKeyedRows(
     },
   );
   const { get, first, write } = tracker;
+  const { insert, set } = root["~rows"]?.(each.row, tracker, array["~path"]) ?? write;
   const listIn = (member: "values" | "baseline", state?: Snapshot) => tracker.listOf(parent(member, state)?.[key]);
 
   /** The handles of one row's fields and the rows inside it. */
@@ -275,6 +288,10 @@ function createKeyedRows(
           return !whole || index === undefined || !Array.isArray(items) || !own(items, index);
         });
       };
+      const put = (value: unknown, store: typeof set) => {
+        const now = item("values");
+        if (now && !Object.is(now[name], value)) store(row, { ...now, [name]: value });
+      };
       return {
         ...scopedHandle(
           name,
@@ -295,16 +312,11 @@ function createKeyedRows(
             },
             // A row's fields take whole values.
             next: (_previous, value) => value,
-            set(change) {
-              const now = item("values");
-              if (!now) return;
-              const value = change(now[name]);
-              if (!Object.is(now[name], value)) write.set(row, { ...now, [name]: value });
-            },
+            set: (change) => { put(change(item("values")?.[name]), set); },
           },
           form,
         ),
-        "~path": path,
+        "~write": (value: unknown) => { put(value, write.set); },
       };
     });
     return { field, ...createItemRows(each.row, item, field, form, root) };
@@ -325,8 +337,10 @@ function createKeyedRows(
     append(defaults) {
       // `AppendRow` asked for every default that the row's fields lack.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      write.insert(get().items.length, fieldsetDefaults(each.row, defaults as DefaultsArgs<Fieldset>[0]));
+      insert(get().items.length, fieldsetDefaults(each.row, defaults as DefaultsArgs<Fieldset>[0]));
     },
     ...write,
+    insert,
+    set,
   };
 }

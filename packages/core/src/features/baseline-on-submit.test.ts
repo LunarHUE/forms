@@ -29,6 +29,7 @@ import { type AnyPatch, journal, type OriginJournal } from "./journal.js";
 import { persist } from "./persist.js";
 import { rebase } from "./rebase.js";
 import type { RebaseConflict } from "./rebase-plan.js";
+import { rebaseRows } from "./rebase-rows.js";
 
 interface Values {
   name: string;
@@ -467,7 +468,7 @@ describe.each([["with keys", true], ["without keys", false]])("rows %s", (_, key
         onSubmit: (values) => onSubmit(values),
       }),
       withHistory(),
-      withRebase(),
+      withRebase(rebaseRows),
       withBaselineOnSubmit(),
     ));
     const rows = form.rows("members");

@@ -3,17 +3,19 @@ import { z } from "zod";
 import * as mini from "zod/mini";
 import { mount } from "./__tests__/contracts/fixtures/mount.js";
 import { define, field, fieldTiming, pipe, validate, withFields, withSubmission, withTimedValidation, withValidation, type InputOf, type OutputOf } from "./index.js";
-import { withZod } from "./zod.js";
+import { zodReader } from "./zod.js";
+import { merge } from "./define/merge.js";
+import { withSchema } from "./define/with-schema.js";
 
 const checked = pipe(define, withFields, withValidation);
-const defineForm = pipe(checked, withZod());
+const defineForm = pipe(checked, withSchema(zodReader));
 const text = (schema: z.ZodString) => (schema instanceof z.ZodString ? { value: "" } : undefined);
-const defineText = pipe(checked, withZod({ defaultOf: text }));
+const defineText = pipe(checked, withSchema(zodReader, { defaultOf: text }));
 
 describe("a Zod object for the form", () => {
   it("starts from declared defaults, asks for the others and submits the output", async () => {
     const definition = defineForm({
-      schema: z.object({ email: z.string(), role: z.enum(["admin", "user"]).default("user"), seats: z.string().default("2").transform(Number) }),
+      fields: merge(z.object({ email: z.string(), role: z.enum(["admin", "user"]).default("user"), seats: z.string().default("2").transform(Number) })),
       defaultValues: { email: "a@b.c" },
       onSubmit: (values) => values,
     });
@@ -26,28 +28,41 @@ describe("a Zod object for the form", () => {
   it("needs no defaultValues when every key has a default, through refinements, transforms and readonly", () => {
     const schema = z.object({ a: z.string().default("x"), at: z.object({ city: z.string().default("Oslo") }) });
     const expected = { a: "x", at: { city: "Oslo" } };
-    expect(defineForm({ schema }).resolve().defaultValues).toStrictEqual(expected);
-    expect(defineForm({ schema: schema.refine(({ a }) => a !== "") }).resolve().defaultValues).toStrictEqual(expected);
-    expect(defineForm({ schema: schema.transform(({ a }) => ({ a })) }).resolve().defaultValues).toStrictEqual(expected);
-    expect(defineForm({ schema: schema.readonly() }).resolve().defaultValues).toStrictEqual(expected);
+    expect(defineForm({ fields: merge(schema) }).resolve().defaultValues).toStrictEqual(expected);
+    expect(defineForm({ fields: merge(schema.refine(({ a }) => a !== "")) }).resolve().defaultValues).toStrictEqual(expected);
+    expect(defineForm({ fields: merge(schema.transform(({ a }) => ({ a }))) }).resolve().defaultValues).toStrictEqual(expected);
+    expect(defineForm({ fields: merge(schema.readonly()) }).resolve().defaultValues).toStrictEqual(expected);
+  });
+
+  it("takes a preprocessed object with its fields declared, and a loose one", async () => {
+    const preprocessed = defineForm({
+      fields: merge(z.preprocess((value) => value, z.object({ name: z.string(), seats: z.string().transform(Number) })), { name: field("Ada"), seats: field("2") }),
+      onSubmit: (values) => values,
+    });
+    expectTypeOf<InputOf<typeof preprocessed>>().toEqualTypeOf<{ name: string; seats: string }>();
+    expectTypeOf<OutputOf<typeof preprocessed>>().toEqualTypeOf<{ name: string; seats: number }>();
+    expect(await mount(preprocessed).submit()).toMatchObject({ status: "succeeded", result: { name: "Ada", seats: 2 } });
+    const loose = defineForm({ fields: merge(z.looseObject({ name: z.string() })), defaultValues: { name: "Ada" }, onSubmit: (values) => values.name });
+    expectTypeOf<InputOf<typeof loose>>().toEqualTypeOf<{ name: string }>();
+    expect(await mount(loose).submit()).toMatchObject({ status: "succeeded", result: "Ada" });
   });
 
   it("lets the form and its fields override a declared default", () => {
     const schema = z.object({ a: z.string().default("a"), b: z.string().default("b"), c: z.string().default("c") });
-    expect(defineForm({ schema, fields: { b: field<string | undefined>("field") }, defaultValues: { c: undefined } }).resolve().defaultValues).toStrictEqual({ a: "a", b: "field", c: undefined });
+    expect(defineForm({ fields: merge(schema, { b: field<string | undefined>("field") }), defaultValues: { c: undefined } }).resolve().defaultValues).toStrictEqual({ a: "a", b: "field", c: undefined });
   });
 
   it("asks for a whole nested object when one of its keys has no default", () => {
     const schema = z.object({ at: z.object({ city: z.string().default("Oslo"), street: z.string() }) });
     // @ts-expect-error at has none
-    const missing = defineForm({ schema });
+    const missing = defineForm({ fields: merge(schema) });
     expect(() => missing.resolve()).toThrow("Pass defaultValues");
-    expect(defineForm({ schema, defaultValues: { at: { city: "Bergen", street: "" } } }).resolve().defaultValues).toStrictEqual({ at: { city: "Bergen", street: "" } });
+    expect(defineForm({ fields: merge(schema), defaultValues: { at: { city: "Bergen", street: "" } } }).resolve().defaultValues).toStrictEqual({ at: { city: "Bergen", street: "" } });
   });
 
   it("takes props, timed validation and submission", async () => {
-    const definition = pipe(define, withFields, withTimedValidation(fieldTiming({ on: "input" })), withZod(), withSubmission<{ action: string }>())((props: { name: string }) => ({
-      schema: z.object({ name: z.string().min(1, "Required"), role: z.string().default("user") }),
+    const definition = pipe(define, withFields, withTimedValidation(fieldTiming({ on: "input" })), withSchema(zodReader), withSubmission<{ action: string }>())((props: { name: string }) => ({
+      fields: merge(z.object({ name: z.string().min(1, "Required"), role: z.string().default("user") })),
       defaultValues: { name: props.name },
       submitDefaults: { action: "save" },
       onSubmit: (values, { intent }) => `${values.name} ${values.role} ${intent.action}`,
@@ -95,7 +110,7 @@ describe("Zod schemas as fields", () => {
   it("takes zod/mini schemas", () => {
     // oxlint-disable-next-line no-underscore-dangle
     const schema = mini.object({ a: mini._default(mini.string(), "x"), b: mini.prefault(mini.pipe(mini.string(), mini.transform(Number)), "1") });
-    expect(defineForm({ schema }).resolve().defaultValues).toStrictEqual({ a: "x", b: "1" });
+    expect(defineForm({ fields: merge(schema) }).resolve().defaultValues).toStrictEqual({ a: "x", b: "1" });
   });
 });
 
@@ -130,8 +145,8 @@ describe("defaultOf", () => {
   it("fills in for schemas that declare none, inside objects and pipes too", () => {
     const schema = z.object({ a: z.string(), b: z.string().default("b"), at: z.object({ city: z.string() }), n: z.string().transform(Number), age: z.number() });
     // @ts-expect-error age still has none
-    defineText({ schema });
-    const definition = defineText({ schema, defaultValues: { age: 1 }, extraFields: { note: z.string() } });
+    defineText({ fields: merge(schema) });
+    const definition = defineText({ fields: merge(schema, { note: z.string() }), defaultValues: { age: 1 },});
     expect(definition.resolve().defaultValues).toStrictEqual({ a: "", b: "b", at: { city: "" }, n: "", age: 1, note: "" });
   });
 
@@ -139,7 +154,7 @@ describe("defaultOf", () => {
     const seen: unknown[] = [];
     const schema = z.object({ a: z.string() });
     const defaultOf = (given: z.ZodString) => { seen.push(given); return { value: "" }; };
-    pipe(checked, withZod({ defaultOf }))({ schema }).resolve();
+    pipe(checked, withSchema(zodReader, { defaultOf }))({ fields: merge(schema) }).resolve();
     expect(seen).toEqual([schema.shape.a]);
   });
 });
@@ -147,17 +162,17 @@ describe("defaultOf", () => {
 // Only compiled.
 const invalid = () => {
   // @ts-expect-error withValidation is missing
-  pipe(define, withFields, withZod());
+  pipe(define, withFields, withSchema(zodReader));
   // @ts-expect-error withFields is missing
-  pipe(define, withZod());
+  pipe(define, withSchema(zodReader));
   // @ts-expect-error a and b have no default
-  defineForm({ schema: z.object({ a: z.string(), b: z.string().optional(), c: z.string().default("") }) });
+  defineForm({ fields: merge(z.object({ a: z.string(), b: z.string().optional(), c: z.string().default("") })) });
   // @ts-expect-error the default is the input
-  defineForm({ schema: z.object({ a: z.string().transform(Number) }), defaultValues: { a: 1 } });
+  defineForm({ fields: merge(z.object({ a: z.string().transform(Number) })), defaultValues: { a: 1 } });
   // @ts-expect-error no such key
-  defineForm({ schema: z.object({ a: z.string().default("") }), defaultValues: { b: 1 } });
+  defineForm({ fields: merge(z.object({ a: z.string().default("") })), defaultValues: { b: 1 } });
   // @ts-expect-error a union has no fixed fields
-  defineForm({ schema: z.union([z.object({ a: z.string() }), z.object({ b: z.string() })]) });
+  defineForm({ fields: merge(z.union([z.object({ a: z.string() }), z.object({ b: z.string() })])) });
 };
 
 it("refuses what doesn't fit at compile time", () => {

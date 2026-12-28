@@ -3,10 +3,10 @@ import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
 import { define, each, field, fieldTiming, pipe, validate, withFields, withRows, withSchema, withTimedValidation, withValidation } from "../../index.js";
 import { mount } from "./fixtures/mount.js";
-import { defaultOf } from "./fixtures/zod.js";
+import { defaultOf, keysOf } from "./fixtures/zod.js";
+import { merge } from "../../define/merge.js";
 
-const withZod = () => withSchema({ defaultOf });
-const defineForm = pipe(define, withFields, withValidation, withZod());
+const defineForm = pipe(define, withFields, withValidation, withSchema({ defaultOf, keysOf }));
 const required = validate((value: string) => (value ? undefined : { message: "Missing" }));
 
 const user = z.object({
@@ -41,9 +41,7 @@ describe("a map of Zod schemas", () => {
 describe("a Zod object for the form", () => {
   it("keeps its refinements and transforms, and reads its defaults", async () => {
     const definition = defineForm({
-      schema: matching.transform(({ name, age, tags }) => ({ label: `${name} ${age}`, next: age + 1, tags: tags.length })),
-      fields: { name: field("Ada") },
-      extraFields: { terms: field(false), code: z.string().trim() },
+      fields: merge(matching.transform(({ name, age, tags }) => ({ label: `${name} ${age}`, next: age + 1, tags: tags.length })), { name: field("Ada"), terms: field(false), code: z.string().trim() }),
       defaultValues: { age: "36", again: "y", code: " a " },
       onSubmit: (values) => {
         expectTypeOf(values).toEqualTypeOf<{ label: string; next: number; tags: number; terms: boolean; code: string }>();
@@ -60,9 +58,8 @@ describe("a Zod object for the form", () => {
 
   it("doesn't give a strict object the extra fields, and takes defaultValues without defaultOf", async () => {
     const strict = z.strictObject({ name: z.string() }).refine(({ name }) => name !== "root", "Reserved");
-    const form = mount(pipe(define, withFields, withValidation, withSchema())({
-      schema: strict,
-      extraFields: { note: field("n") },
+    const form = mount(pipe(define, withFields, withValidation, withSchema({ keysOf }))({
+      fields: merge(strict, { note: field("n") }),
       defaultValues: { name: "root" },
       onSubmit: (values) => values,
     }));
@@ -76,7 +73,7 @@ describe("a Zod object for the form", () => {
     // How often Zod then calls the refinement is up to Zod.
     const schema = z.object({ name: z.string().refine(async (name) => name !== "admin", "Taken") });
     const run = vi.spyOn(schema["~standard"], "validate");
-    const form = mount(defineForm({ schema, defaultValues: { name: "admin" } }));
+    const form = mount(defineForm({ fields: merge(schema), defaultValues: { name: "admin" } }));
     expect(await form.submit()).toMatchObject({ status: "invalid" });
     expect(form.field("name").get().errors).toEqual([{ message: "Taken", path: ["name"] }]);
     form.field("name").setValue("ada");
@@ -85,9 +82,8 @@ describe("a Zod object for the form", () => {
   });
 
   it("checks on edits and follows rows", async () => {
-    const definition = pipe(define, withFields, withRows, withTimedValidation(fieldTiming({ on: "input" })), withZod())({
-      schema: matching,
-      fields: { tags: each({ id: field(""), text: field("") }, { keyOf: ({ id }) => id }) },
+    const definition = pipe(define, withFields, withRows, withTimedValidation(fieldTiming({ on: "input" })), withSchema({ defaultOf, keysOf }))({
+      fields: merge(matching, { tags: each({ id: field(""), text: field("") }, { keyOf: ({ id }) => id }) }),
       defaultValues: { name: "Ada", age: "1", tags: [{ id: "a", text: "" }, { id: "b", text: "b" }] },
     });
     const form = mount(definition);
@@ -109,17 +105,15 @@ describe("a Zod object for the form", () => {
 // Only compiled.
 const invalid = () => {
   // @ts-expect-error the default is the schema's input
-  defineForm({ schema: user, defaultValues: { age: 1 } });
+  defineForm({ fields: merge(user), defaultValues: { age: 1 } });
   // @ts-expect-error the schema validates the name
-  defineForm({ schema: user, fields: { name: field("", user.shape.name) } });
-  // @ts-expect-error the schema has the name
-  defineForm({ schema: user, extraFields: { name: field("") } });
+  defineForm({ fields: merge(user, { name: field("", user.shape.name) }) });
   // @ts-expect-error a shape isn't a schema
-  defineForm({ schema: user.shape });
+  defineForm({ fields: merge(user.shape) });
   // @ts-expect-error without defaultOf the form gives the defaults
-  pipe(define, withFields, withValidation, withSchema())({ schema: user });
+  pipe(define, withFields, withValidation, withSchema())({ fields: merge(user) });
   // @ts-expect-error a union has no fixed fields
-  defineForm({ schema: z.union([z.object({ a: z.string() }), z.object({ b: z.string() })]) });
+  defineForm({ fields: merge(z.union([z.object({ a: z.string() }), z.object({ b: z.string() })])) });
 };
 
 it("refuses what doesn't fit at compile time", () => {

@@ -1,5 +1,5 @@
 import { rowReconciler, type RowReconciler } from "../validation/reconcile-rows.js";
-import type { DefaultField } from "./field.js";
+import type { DefaultField, UncheckedField } from "./field.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "./fieldset.js";
 
 /** An array field whose rows all have the fields of `row`. It is edited as an array of their inputs and submits their outputs. */
@@ -45,7 +45,7 @@ export interface EachOptions<T extends Fieldset> {
  * const team = defineTeam({ fields: { name: field(""), members: field(members, validate(notEmpty)) } });
  * ```
  */
-export function each<T extends Fieldset>(rowFields: T, options: EachOptions<NoInfer<T>> = {}): EachField<T> {
+export function each<T extends Fieldset>(rowFields: T, options: EachOptions<NoInfer<T>> = {}): EachField<T> & UncheckedField {
   const defaultValue: FieldsetInput<T>[] = [];
   // A getter that made a new array would turn into one shared array when a step spreads the field.
   Object.freeze(defaultValue);

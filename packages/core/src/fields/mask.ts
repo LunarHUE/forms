@@ -34,7 +34,7 @@ export interface TextHandle extends MaskMembers {
  * the field's only value, so a schema after the default still decides the output.
  *
  * ```ts
- * const decimal = { input: (text: string) => text.replaceAll(",", "."), blur: (text: string) => text.replace(/\.$/, "") };
+ * const decimal = { input: (text: string) => text, blur: (text: string) => (/\.\d$/.test(text) ? text + "0" : text) };
  * const price = defineForm({ fields: { amount: field("", numericSchema, mask(decimal)) } });
  * // A custom control:
  * const amount = form.field("amount");

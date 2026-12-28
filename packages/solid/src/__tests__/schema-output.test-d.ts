@@ -11,6 +11,7 @@ import {
   withFields,
   withRows,
   type ConfigOption,
+  type FieldsetError,
   type FieldState,
   type InputOf,
   type KeyedRows,
@@ -24,6 +25,7 @@ import {
   schemaField,
   type TimedHandle,
   validateAsync,
+  merge,
   withSchema,
   withTimedValidation,
   withValidation,
@@ -71,7 +73,7 @@ it("types the form, its fields and rows by the input, and onSubmit by the output
     const form = createForm(order, { title: "Lab" });
     expectTypeOf(form).toExtend<SolidHeadlessForm<Input, number>>();
     expectTypeOf(form.get).toEqualTypeOf<SolidHeadlessForm<Input, number>["get"]>();
-    expectTypeOf(createFieldState(form.field("due"))).toEqualTypeOf<() => FieldState<string>>();
+    expectTypeOf(createFieldState(form.field("due"))).toEqualTypeOf<() => FieldState<string, FieldsetError>>();
     form.field("due").setValue("2026-01-01");
     // @ts-expect-error due is edited as text
     form.field("due").setValue(new Date());
@@ -136,10 +138,10 @@ declare const signup: StandardSchemaV1<{ email: string; seats: string }, { email
 
 it("mounts forms with one schema and without rows", () => {
   const free = validateAsync(async (_value: string) => undefined);
-  const defineSignup = pipe(define, withFields, withValidation, withSchema());
-  const config = { schema: signup, fields: { email: field("", free) }, extraFields: { terms: field(false) }, defaultValues: { seats: "1" } };
+  const defineSignup = pipe(define, withFields, withValidation, withSchema({ keysOf: () => ["email", "seats"] }));
+  const config = { fields: merge(signup, { email: field("", free), terms: field(false) }), defaultValues: { seats: "1" } };
   const plain = defineSignup({ ...config, onSubmit: async (values) => values.seats });
-  const timed = pipe(define, withFields, withTimedValidation(fieldTiming()), withSchema())({ ...config, onSubmit: async (values) => values.terms });
+  const timed = pipe(define, withFields, withTimedValidation(fieldTiming()), withSchema({ keysOf: () => ["email", "seats"] }))({ ...config, onSubmit: async (values) => values.terms });
   const rowless = pipe(define, withFields, withTimedValidation(fieldTiming()))({ fields: { name: field("") } });
   type Values = { email: string; seats: string; terms: boolean };
   expectTypeOf<InputOf<typeof plain>>().toEqualTypeOf<Values>();
@@ -147,8 +149,8 @@ it("mounts forms with one schema and without rows", () => {
   const mounted = () => {
     const form = createForm(plain);
     expectTypeOf(form.submit).toEqualTypeOf<SolidHeadlessForm<Values, number>["submit"]>();
-    expectTypeOf(createFieldState(form.field("seats"))).toEqualTypeOf<() => FieldState<string>>();
-    expectTypeOf(createFieldState(form.field(""))).toEqualTypeOf<() => FieldState<undefined>>();
+    expectTypeOf(createFieldState(form.field("seats"))).toEqualTypeOf<() => FieldState<string, FieldsetError>>();
+    expectTypeOf(createFieldState(form.field(""))).toEqualTypeOf<() => FieldState<undefined, FieldsetError>>();
     // @ts-expect-error there is no such field
     form.field("other");
     // @ts-expect-error there was no withRows

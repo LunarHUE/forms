@@ -1,6 +1,6 @@
 import type { FormError } from "../errors.js";
-import { pathOf, type Snapshot, userErrorsAt, valueAt } from "../fields/scoped-handle.js";
-import { hasOwn, own, sameEntries } from "../internal/equality.js";
+import { pathOf, type Snapshot, userErrorsAt } from "../fields/scoped-handle.js";
+import { hasOwn, own, sameEntries, valueAt } from "../internal/equality.js";
 import type { findRow } from "../internal/find-row.js";
 import type { FieldsetPath } from "./fieldset.js";
 

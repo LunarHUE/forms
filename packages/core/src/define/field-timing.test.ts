@@ -731,10 +731,14 @@ describe("rows", () => {
     expect(paths()).toEqual(["members.1.email"]);
     expect(validated).toHaveBeenCalledTimes(2);
     rows.insert(0, worse);
-    expect(paths()).toEqual(["members.0.email", "members.2.email"]);
+    expect(paths()).toEqual(["members.2.email"]);
     rows.set(row0(), { ...worse, email: "c" });
     expect(paths()).toEqual(["members.2.email"]);
-    expect(commits).toHaveBeenCalledTimes(3);
+    rows.set(row0(), worse);
+    expect(paths()).toEqual(["members.2.email"]);
+    rows.field(row0(), "email").handleBlur();
+    expect(paths()).toEqual(["members.0.email", "members.2.email"]);
+    expect(commits).toHaveBeenCalledTimes(5);
     expect(rows.get().items).toBe(form.get().values.members);
   });
 

@@ -1,6 +1,7 @@
-import type { DefinedForm, DefinitionInstance, HeadlessForm, ResolveArgs } from "@lunarhue/forms-core";
+import type { DefinedForm, DefinitionInstance, HeadlessForm, MountableDefinition, PropsOf, ResolveArgs } from "@lunarhue/forms-core";
 import { useEffect, useLayoutEffect, useState } from "react";
-import { bindForm, type MountedForm } from "./mounted.js";
+import type { FormOf } from "./context.js";
+import { bindForm, type CheckMounted, type MountedForm } from "./mounted.js";
 import { problem, warn } from "./problem.js";
 
 /** What `useForm` keeps for the form it made. */
@@ -12,6 +13,12 @@ interface MadeForm {
   /** Every render makes its own definition, so none replaces the form. */
   readonly unstable?: boolean;
 }
+
+/**
+ * Refuses a definition whose type is known. The other signatures check those, and would be bypassed by one that
+ * takes any `D`. While `D` is a type parameter, TypeScript tries `any` for it, which leaves only `unknown`.
+ */
+type OnlyGeneric<D> = ([0] extends [1 & D] ? false : true) extends true ? never : unknown;
 
 /** The part of a definition with features that `useForm` reads its types from. Its `~mount` has the type of the whole form. */
 interface FeaturedMount<Props, Form extends object> {
@@ -50,7 +57,7 @@ export const useForm: {
    * component unmounts, and while an `Activity` hides it.
    */
   <Props, Form extends WithField, D = unknown>(
-    definition: FeaturedMount<Props, Form> & D,
+    definition: FeaturedMount<Props, Form> & D & CheckMounted<D>,
     ...props: ResolveArgs<NoInfer<Props>>
   ): MountedForm<Form, D>;
   /**
@@ -61,7 +68,7 @@ export const useForm: {
     // As below. `Members` has the form's own `field`, whose handles know more than those of `HeadlessForm`.
     definition: DefinedForm<V, O, Props, unknown> & Pick<DefinedForm<V, O, Props, Result>, "resolve"> & {
       readonly "~mount": (...props: readonly unknown[]) => { readonly form: Members };
-    } & D,
+    } & D & CheckMounted<D>,
     ...props: ResolveArgs<NoInfer<Props>>
   ): MountedForm<Omit<HeadlessForm<V, Awaited<Result>>, "field"> & Members, D>;
   /**
@@ -73,9 +80,14 @@ export const useForm: {
     // doesn't return. `unknown` keeps the check of the other types in `~types`.
     definition: DefinedForm<V, O, Props, unknown> & Pick<DefinedForm<V, O, Props, Result>, "resolve"> & {
       readonly "~mount": (...props: readonly unknown[]) => { readonly form: { readonly rows: Rows } };
-    } & D,
+    } & D & CheckMounted<D>,
     ...props: ResolveArgs<NoInfer<Props>>
   ): MountedForm<HeadlessForm<V, Awaited<Result>> & { readonly rows: Rows }, D>;
+  /**
+   * Takes the definition of a generic function or component, whose type is a parameter. The form is a
+   * `FormOf<D>`, which has the members of `AnyMountedForm` there and its own types for the caller.
+   */
+  <D extends MountableDefinition>(definition: D & OnlyGeneric<D>, ...props: ResolveArgs<PropsOf<D>>): FormOf<D>;
   /**
    * Takes a definition from `define` and the props its config
    * callback asks for, read on the first render only. The form's members don't
@@ -90,7 +102,7 @@ export const useForm: {
    */
   <V extends object, Props, Result, O = V, D = unknown>(
     // As above.
-    definition: DefinedForm<V, O, Props, unknown> & Pick<DefinedForm<V, O, Props, Result>, "resolve"> & D,
+    definition: DefinedForm<V, O, Props, unknown> & Pick<DefinedForm<V, O, Props, Result>, "resolve"> & D & CheckMounted<D>,
     ...props: ResolveArgs<NoInfer<Props>>
   ): MountedForm<HeadlessForm<V, Awaited<Result>>, D>;
 } = (definition: object, ...args: readonly unknown[]) => {

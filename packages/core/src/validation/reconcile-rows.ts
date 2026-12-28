@@ -1,9 +1,8 @@
-import { pathOf } from "../fields/scoped-handle.js";
 import type { FieldsetError } from "../define/with-output.js";
 import { under } from "../fields/cells.js";
 import type { Fieldset } from "../fields/fieldset.js";
 import type { TrackedRows } from "../fields/keyed-rows.js";
-import { sameEntries } from "../internal/equality.js";
+import { sameEntries, sameIssue } from "../internal/equality.js";
 import { findRow } from "../internal/find-row.js";
 import { listAt, type FormState } from "../internal/form-state.js";
 import { followed, followErrors } from "./follow-rows.js";
@@ -42,7 +41,7 @@ export const rowReconciler: RowReconciler = {
     const match =
       previous &&
       rowsOf(String(path[0]))?.get().rows[Number(path[1])] &&
-      under(previous).get(JSON.stringify(path))?.find((old) => !used?.has(old) && sameEntries(pathOf(old), path) && sameEntries(old, { ...error, path: pathOf(old) }));
+      under(previous).get(JSON.stringify(path))?.find((old) => !used?.has(old) && sameIssue(old, error));
     if (!match) return error;
     used?.add(match);
     return match;

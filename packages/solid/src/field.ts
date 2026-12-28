@@ -1,4 +1,18 @@
-import { errorId, type FieldsetError, type FieldsetHandles, type FieldState, type NestedBlur, type NestedMembers, type StateHandle, type TimedHandle, type TimedHandles } from "@lunarhue/forms-core";
+import {
+  errorId,
+  type FieldHandle,
+  type Fieldset,
+  type FieldsetError,
+  type FieldsetHandle,
+  type FieldsetHandles,
+  type FieldState,
+  type FormError,
+  type NestedBlur,
+  type NestedMembers,
+  type StateHandle,
+  type TimedHandle,
+  type TimedHandles,
+} from "@lunarhue/forms-core";
 import { createMemo } from "#solid";
 import { type createComponent, createUniqueId, untrack } from "solid-js";
 import { snapshotReader } from "./reader.js";
@@ -24,29 +38,62 @@ export interface FieldIds {
   readonly descriptionId: string;
 }
 
-/**
- * A field as `form.Field` passes it to its child. It has the members of its handle `H`, such as `setValue`, and
- * `value`, `errors`, `touched` and `dirty`, which are getters that Solid tracks. Don't destructure those. Its ids
- * stay the same, also when `form.Field` gets another name or handle.
- */
-export type FieldView<H extends ViewableHandle> = H &
+/** The view of a handle. */
+type HandleView<H extends ViewableHandle> = H &
   ReturnType<H["get"]> &
   FieldIds & {
     /** The handle itself. */
     readonly handle: H;
   };
 
+/**
+ * The view of a value or a declaration, and none for a handle. It is in an object, since TypeScript looks through
+ * the constraint of `T` only when that doesn't give `never`. `All` is `T` whole, as `T` itself is split when it is a union.
+ */
+type ValueView<T, All, E> = T extends ViewableHandle ? { readonly view: never } : { readonly view: HandleView<FieldHandle<All, E>> };
+
+/**
+ * A field as `form.Field` passes it to its child. It has the members of its handle, such as `setValue`, and
+ * `value`, `errors`, `touched` and `dirty`, which are getters that Solid tracks. Don't destructure those. Its ids
+ * stay the same, also when `form.Field` gets another name or handle.
+ *
+ * `T` is the field's value, its declaration or its handle. `E` is the type of the errors, which a handle already has.
+ *
+ * ```ts
+ * type Name = FieldView<string>;
+ * type Email = FieldView<typeof email>;
+ * type Role = FieldView<RowFieldHandle<Role>>;
+ * ```
+ */
+// Not one condition with both views. In a generic function TypeScript would take the view of a type parameter for
+// either of them. This way only that of the handle is left once the parameter extends a handle.
+export type FieldView<T, E = FormError> = ([T] extends [ViewableHandle] ? HandleView<T> : never) | ValueView<T, T, E>["view"];
+
+/** A select reads and writes one string from the union `T`. The explicit `value` lets TypeScript infer `T` from the field. */
+export type SelectFieldView<T extends string, E = FormError> = HandleView<FieldHandle<T, E>> & { readonly value: T };
+
+/**
+ * What the child of `form.Field` gets for the fieldset `F`, such as `FieldsetView<typeof address>`. It has the state
+ * of the whole group, and `field` returns the handle of a field in it. Pass that to a `form.Field` or
+ * `createFieldState` to track the field on its own. `E` is the type of the errors.
+ */
+export type FieldsetView<F extends Fieldset, E = FormError> = HandleView<FieldsetHandle<F, E>>;
+
 /** What a handle has besides when `K` is a fieldset of `F`. */
 type Nested<F, K, E, Extra = unknown> = K extends keyof F ? NestedMembers<F[K], E, Extra> : unknown;
+
+/** The errors of the handle `H`. */
+type ErrorsOf<H> = [H] extends [{ get(this: void): FieldState<unknown, infer E> }] ? E : never;
 
 /**
  * What a form's `field`, of the type `F`, returns for the name `K` of a value `T`. TypeScript can't
  * apply the type of a generic function to one key, so this takes the fieldset from the function's alias.
  */
 type HandleAt<F, K, T> = F extends (key: never) => infer H
-  ? H extends { readonly pending: unknown }
+  ? // In tuples, since it is the union of the handles of all fields.
+    [H] extends [{ readonly pending: unknown }]
     ? TimedHandle<T> & (F extends TimedHandles<infer Fields> ? Nested<Fields, K, FieldsetError, NestedBlur> : unknown)
-    : StateHandle<T> & (F extends FieldsetHandles<infer Fields, infer E> ? Nested<Fields, K, E> : unknown)
+    : StateHandle<T, ErrorsOf<H>> & (F extends FieldsetHandles<infer Fields, infer E> ? Nested<Fields, K, E> : unknown)
   : never;
 
 /**
@@ -63,12 +110,13 @@ export interface FieldComponent<V, F> {
   <K extends keyof V & string>(props: {
     readonly name: K;
     readonly field?: undefined;
-    readonly children: (field: FieldView<HandleAt<F, K, V[K]>>) => SolidElement;
+    readonly children: (field: HandleView<HandleAt<F, K, V[K]>>) => SolidElement;
   }): SolidElement;
   /** Takes a handle, such as that of a field in a row or a fieldset. */
   <H extends ViewableHandle>(props: {
     readonly field: H;
     readonly name?: undefined;
+    // The public type, so that a child in a generic function can name its parameter.
     readonly children: (field: FieldView<H>) => SolidElement;
   }): SolidElement;
 }
@@ -77,11 +125,11 @@ export interface FieldComponent<V, F> {
 export interface FieldProps {
   readonly name?: string | undefined;
   readonly field?: ViewableHandle | undefined;
-  readonly children: (field: FieldView<ViewableHandle>) => SolidElement;
+  readonly children: (field: HandleView<ViewableHandle>) => SolidElement;
 }
 
 /** Makes the view of `handle`, subscribed for the life of the current owner. */
-function createView(handle: ViewableHandle, id: string): FieldView<ViewableHandle> {
+function createView(handle: ViewableHandle, id: string): HandleView<ViewableHandle> {
   const state = snapshotReader(handle.get, handle["~initial"] ?? handle.get, handle.subscribe);
   return {
     ...handle,

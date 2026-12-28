@@ -16,6 +16,7 @@ import { withRowErrors } from "../with-row-errors.js";
 import { withSchema } from "../with-schema.js";
 import { withReject, withSubmission } from "../with-submission.js";
 import { withTimedValidation, withValidation } from "../with-validation.js";
+import { merge } from "../merge.js";
 
 // The submission steps on the public `define`, mounted as the adapters do.
 
@@ -91,7 +92,7 @@ describe("withSubmission on define", () => {
       },
     };
     const booking = pipe(define, withFields, withTimedValidation(fieldTiming()), withSchema(), saves)({
-      schema,
+      fields: merge(schema),
       defaultValues: { nights: "1" },
       submitDefaults,
       onSubmit: (values, { input, intent }) => [values.nights, input.nights, intent.action],

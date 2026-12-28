@@ -1,6 +1,7 @@
 import { describe, expectTypeOf, it } from "vitest";
 import { each } from "../../fields/each.js";
 import { field } from "../../fields/field.js";
+import { fieldset } from "../../fields/fieldset.js";
 import type { KeyedRows } from "../../fields/keyed-rows.js";
 import { schemaField } from "../../fields/schema.js";
 import { mountDefinition } from "../../fixtures/mount.js";
@@ -9,7 +10,7 @@ import type { Settlement } from "../../submission/engine.js";
 import type { FieldsetResult } from "../../validation/fieldset.js";
 import type { FieldPending } from "../../validation/fieldset-timing.js";
 import { define } from "../define.js";
-import { fieldTiming } from "../field-timing.js";
+import { fieldTiming, type TimedHandles } from "../field-timing.js";
 import { pipe } from "../pipe.js";
 import { withFields } from "../with-fields.js";
 import { withRows } from "../with-rows.js";
@@ -25,6 +26,19 @@ const timedRows = pipe(define, withFields, withRows, withTimedValidation(fieldTi
 type Validated<Output> = FieldsetResult<Output> | Promise<FieldsetResult<Output>>;
 
 describe("fieldTiming", () => {
+  it("compares two forms' fields key by key, also those in groups", () => {
+    const base = { name: field(""), place: fieldset({ lat: field(0) }) };
+    const more = { ...base, age: field(36) };
+    const number = { ...base, name: field(0) };
+    const deep = { ...base, place: fieldset({ lat: field("") }) };
+    const whole = { ...base, place: field({ lat: 0 }) };
+    expectTypeOf<TimedHandles<typeof more>>().toExtend<TimedHandles<typeof base>>();
+    expectTypeOf<TimedHandles<typeof base>>().not.toExtend<TimedHandles<typeof more>>();
+    expectTypeOf<TimedHandles<typeof number>>().not.toExtend<TimedHandles<typeof base>>();
+    expectTypeOf<TimedHandles<typeof deep>>().not.toExtend<TimedHandles<typeof base>>();
+    expectTypeOf<TimedHandles<typeof whole>>().not.toExtend<TimedHandles<typeof base>>();
+  });
+
   it("types validate by its scope", () => {
     const { form } = mountDefinition(timed, { name: "" });
     expectTypeOf(form.validate(["due"])).toEqualTypeOf<Validated<{ due: Date }>>();

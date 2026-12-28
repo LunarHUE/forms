@@ -1,6 +1,6 @@
 import type { $ZodObject, $ZodPipe, $ZodReadonly, $ZodType, $ZodTypes } from "zod/v4/core";
-import { withLibrary, type SchemaLibrary } from "./define/library-schema.js";
-import type { DefaultOf, KeyedRead, SchemaStep } from "./define/with-schema.js";
+import { libraryReader, type SchemaLibrary } from "./define/library-schema.js";
+import type { KeyedRead, LibraryReader } from "./define/with-schema.js";
 
 // These name only what a schema is made of. With Zod's own generic classes,
 // TypeScript would also compare the inputs and outputs of recursive schemas and
@@ -49,7 +49,7 @@ export type DeclaredZodDefault = Made<
   | { readonly type: "pipe"; readonly in: DeclaredZodDefault }
 >;
 
-/** A schema that `withZod` has a default for. `Custom` are those that `defaultOf` takes. */
+/** A schema that `zodReader` has a default for. `Custom` are those that `defaultOf` takes. */
 export type ZodWithDefault<Custom = never> =
   | Custom
   | DeclaredZodDefault
@@ -73,13 +73,10 @@ export interface ZodKeys<Custom = never> extends KeyedRead {
   readonly "~keys": KeysWithDefault<this["~schema"], Custom>;
 }
 
-export interface WithZodOptions<Custom extends $ZodType> {
-  /**
-   * Gives a default to schemas that declare none. Annotate its parameter with
-   * the schemas it has one for. It is called with others too, so check the
-   * schema and return undefined for those.
-   */
-  readonly defaultOf?: DefaultOf<Custom> | undefined;
+/** The type of `zodReader`. `withSchema` puts the schemas of its own `defaultOf` in `~custom`. */
+export interface ZodReader extends LibraryReader<$ZodType> {
+  readonly "~known": ZodWithDefault<this["~custom"]> & $ZodType;
+  readonly "~read": ZodKeys<this["~custom"]>;
 }
 
 type Def = $ZodTypes["_zod"]["def"];
@@ -172,17 +169,44 @@ const library: SchemaLibrary<$ZodType> = {
     const def = defOf(schema);
     return def.type === "object" ? def.shape : undefined;
   },
+  partsOf(schema) {
+    const def = defOf(schema);
+    switch (def.type) {
+      case "catch":
+      case "default":
+      case "nonoptional":
+      case "nullable":
+      case "optional":
+      case "prefault":
+      case "readonly":
+        return [def.innerType];
+      case "intersection":
+        return [def.left, def.right];
+      case "lazy":
+        return [def.getter()];
+      case "pipe":
+        return [def.in];
+      default:
+        return undefined;
+    }
+  },
+  nextOf(schema) {
+    const def = defOf(schema);
+    return def.type === "pipe" ? def.out : undefined;
+  },
 };
 
 /**
- * `withSchema` for Zod 4 schemas, from `zod` or `zod/mini`. It starts the form
- * from the defaults that the schemas declare with `.default()` or
- * `.prefault()`, so only the others are left for `defaultValues` or `fields`.
+ * The reader of Zod 4 schemas for `withSchema`, from `zod` or `zod/mini`. It
+ * starts the form from the defaults that the schemas declare with `.default()`
+ * or `.prefault()`, so only the others are left for `defaultValues` or a field.
+ * It lists the keys of an object, an intersection or a lazy schema, so `merge`
+ * can add fields to one. Pass `keysOf` for a schema that it can't list.
  *
  * ```ts
- * const defineForm = pipe(define, withFields, withValidation, withZod());
+ * const defineForm = pipe(define, withFields, withValidation, withSchema(zodReader));
  * const invite = defineForm({
- *   schema: z.object({ email: z.email(), role: z.enum(["admin", "user"]).default("user") }),
+ *   fields: merge(z.object({ email: z.email(), role: z.enum(["admin", "user"]).default("user") })),
  *   defaultValues: { email: "" },
  * });
  * ```
@@ -193,11 +217,9 @@ const library: SchemaLibrary<$ZodType> = {
  * `.prefault()` there. Pass `defaultOf` for defaults of your own:
  *
  * ```ts
- * withZod({ defaultOf: (schema: z.ZodString) => (schema instanceof z.ZodString ? { value: "" } : undefined) });
+ * withSchema(zodReader, { defaultOf: (schema: z.ZodString) => (schema instanceof z.ZodString ? { value: "" } : undefined) });
  * ```
  */
-export function withZod<Custom extends $ZodType = never>({ defaultOf }: WithZodOptions<Custom> = {}): SchemaStep<ZodWithDefault<Custom> & $ZodType, ZodKeys<Custom>> {
-  // `library-schema.ts` can't name the types. `defaultOf` checks what it is given, as its comment asks.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return withLibrary(library, defaultOf as DefaultOf<$ZodType> | undefined) as SchemaStep<ZodWithDefault<Custom> & $ZodType, ZodKeys<Custom>>;
-}
+// The members that are only types don't exist.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion
+export const zodReader = /* @__PURE__ */ libraryReader(library) as unknown as ZodReader;

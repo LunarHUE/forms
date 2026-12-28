@@ -26,7 +26,7 @@ declare const numbers: BindOptions<{ name: number; tags: string[] }>;
 describe("bind", () => {
   it("fits forms with and without fields, and adds no API", () => {
     const { form } = mountDefinition(withPlan(definition, (plan, made) => pipe(plan, journal(), connection(), bind(made, store))));
-    expectTypeOf(form.bind).toEqualTypeOf<undefined>();
+    expectTypeOf(form).not.toHaveProperty("bind");
     mountDefinition(withPlan(
       pipe(define, withFields, withValidation)({ fields: { name: field("") } }),
       (plan, made) =>
@@ -80,13 +80,13 @@ describe("bind", () => {
       definition,
       (plan, made, update) => pipe(plan, journal(), connection(), rebase(made, update), bindRebase(made, store, () => "take")),
     ));
-    expectTypeOf(form.bind).toEqualTypeOf<undefined>();
+    expectTypeOf(form).not.toHaveProperty("bind");
   });
 
   it("takes substitutes that have only what it uses", () => {
     const ownJournal = feature({ name: "journal", setup: (): OriginJournal => ({ subscribe: () => () => {}, runAs: (_, fn) => fn() }) });
     const ownConnection = feature({ name: "connection", setup: (): Pick<Connection, "add"> => ({ add: (start) => start() }) });
     const { form } = mountDefinition(withPlan(definition, (plan, made) => pipe(plan, ownJournal(), ownConnection(), bind(made, store))));
-    expectTypeOf(form.bind).toEqualTypeOf<undefined>();
+    expectTypeOf(form).not.toHaveProperty("bind");
   });
 });

@@ -151,9 +151,9 @@
       "limit": "6.5 kB"
     },
     {
-      "name": "solid, define + fields + submit validation + withSchema",
+      "name": "solid, define + fields + submit validation + withSchema + merge",
       "import": {
-        "dist/esm/index.js": "{ define, field, withFields, createForm, createFieldState, createTextRef, validate, withSchema, withValidation }"
+        "dist/esm/index.js": "{ define, field, merge, withFields, createForm, createFieldState, createTextRef, validate, withSchema, withValidation }"
       },
       "limit": "8 kB"
     }

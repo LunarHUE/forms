@@ -18,6 +18,10 @@ function Reset(props: { readonly form: Pick<AnyMountedForm, "reset">; readonly c
 
 const Save = () => <b>Save</b>;
 
+const Undo = (props: { readonly form: { readonly history: { undo(): void } } }) => (
+  <button type="button" onClick={() => props.form.history.undo()}>undo</button>
+);
+
 const defineApp = pipe(define, withFields, withUI({ fields: { TextField }, components: { Reset } }));
 
 it("renders the components of a definition with a reactive field, props and the form", async () => {
@@ -52,6 +56,24 @@ it("attaches them once for each form, also with features and a UI of the definit
     return <div><one.TextField name="name" label="" /><one.Save /></div>;
   });
   expect([get(host, "input").value, host.textContent]).toEqual(["Ada", "Save"]);
+});
+
+it("gives a component the feature it needs, whichever was added first", async () => {
+  const undo = withUI({ components: { Undo } });
+  const contact = defineApp({ fields: { name: field("Ada") } });
+  for (const definition of [undo(withHistory()(contact)), withHistory()(undo(contact))]) {
+    const { host } = mount(() => {
+      const form = createForm(definition);
+      return <div><form.TextField name="name" label="" /><form.Undo /></div>;
+    });
+    typeText(get(host, "input"), "Grace");
+    // oxlint-disable-next-line no-await-in-loop
+    await settle();
+    getAs(host, "button", HTMLButtonElement).click();
+    // oxlint-disable-next-line no-await-in-loop
+    await settle();
+    expect(get(host, "input").value).toBe("Ada");
+  }
 });
 
 it("refuses a name that the form already has", () => {

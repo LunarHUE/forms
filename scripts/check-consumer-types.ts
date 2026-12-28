@@ -1,9 +1,13 @@
-// Checks that a consumer who depends only on an adapter can type-check the
+// Checks that a consumer who depends only on one package can type-check the
 // declarations tsc writes for its own code. Strict installs (pnpm, Bun
 // isolated) don't let that consumer resolve @lunarhue/forms-core, so every
 // type its declarations name has to come from the adapter. The adapters
 // bundle core's declarations into their own for that (see typesBuild in
 // tsdown.base.ts). Solid's two entries must have the same types.
+//
+// Core's declarations aren't bundled. A type that core doesn't export sits in
+// a file its consumers can't import, so emit fails for them with TS2883 where
+// an adapter's bundle passes. Handlers that reject are checked against core too.
 //
 // For each consumer, it links the built packages and their peers into a
 // project outside the repo, emits declarations for a small module with
@@ -75,16 +79,15 @@ export const timedOrder = defineTimed((props: { readonly total: string }) => ({
 declare const account: StandardSchemaV1<{ name: string; seats: string }, { name: string; seats: number }>;
 export const schemaOverride = field("1", count);
 export const defineSchema = pipe(define, withFields, withValidation, withSchema());
-export const defineKnown = pipe(define, summary, withFields, withRows, withTimedValidation(timing), withSchema({ defaultOf: (_schema: typeof count) => ({ value: "1" }) }));
+export const defineKnown = pipe(define, summary, withFields, withRows, withTimedValidation(timing), withSchema({ keysOf: (_schema: StandardSchemaV1) => ["name", "seats"], defaultOf: (_schema: typeof count) => ({ value: "1" }) }));
 export const mapped = defineSchema({ fields: { schemaOverride, count, token: required(field("")) }, defaultValues: { count: "" } });
 export const whole = defineKnown({
-  schema: account,
-  fields: { name: username },
-  extraFields: { count, lines },
+  fields: merge(account, { name: username, count, lines }),
   defaultValues: { seats: "1" },
   summary: (values) => values.name,
   onSubmit: async (values) => values.seats + values.count,
 });
+export const merged = merge(account, { name: username });
 export const useMapped = () => ${hook}(mapped);
 export const useWhole = () => ${hook}(whole);
 export const useFormErrors = () => ${fieldHook}(useWhole().field(""));
@@ -120,6 +123,10 @@ export const withValues = <D extends MountableDefinition>(definition: D & CheckF
 export const customOrder = withFeatures(saving, storeStep, withHistory(), withPersist("draft"), withRebase(), withClearSku, withValues);
 export const useCustom = () => ${hook}(customOrder, { store: saved });
 export const useCustomSku = () => useCustom().values().sku;
+export const rebasedLines = withFeatures(timedOrder, withRebase(rebaseRows));
+export const rowsStep = withRebase(rebaseRows);
+export declare const savedLines: StoreBinding<InputOf<typeof timedOrder>>;
+export const storedLines = withStoreRebase(savedLines, { rows: rebaseRows })(timedOrder);
 export const undoableOrder = withFeatures(timedOrder, withHistory(10));
 export const useUndoable = () => ${hook}(undoableOrder, { total: "1" });
 export const useUndoableLines = () => useUndoable().rows("lines");
@@ -164,6 +171,7 @@ import {
   fieldset,
   fieldTiming,
   handleSubmit,
+  merge,
   ${hook},
   ${fieldHook},
   ${pendingHook},
@@ -171,6 +179,7 @@ import {
   ${rowsHook},
   ${webSubmit},
   pipe,
+  rebaseRows,
   schemaField,
   submitWhen,
   textProps,
@@ -290,9 +299,9 @@ export const teamSubmission = defineTeamUI({
 export const useTeamSubmission = () => ${hook}(teamSubmission).submit({ action: "publish" });
 export const useTeamErrorPath = () => ${hook}(teamSubmission).field("members").get().errors[0]?.path;
 export const defineAccount = pipe(define, withFields, withValidation, withSchema({ defaultOf: (_schema: typeof account) => ({ value: { name: "" } }) }), withSubmission<SaveIntent>());
-export const editAccount = defineAccount({ schema: account, defaultValues: { seats: "1" } });
+export const editAccount = defineAccount({ fields: merge(account), defaultValues: { seats: "1" } });
 // @ts-expect-error A submission step must preserve the missing default for seats.
-defineAccount({ schema: account });
+defineAccount({ fields: merge(account) });
 export const definePost = pipe(withEngine(latestWins(createSubmissionEngine)), withFields, withValidation, withSubmission<SaveIntent>());
 export const post = definePost({
   fields: { title: field("") },
@@ -312,6 +321,100 @@ export const useClearTitle = () => useEditor().clearTitle;
 export const useSavePost = () => useEditor().submit({ action: "publish" });
 ${validated(hook, fieldHook, pendingHook)}${featured(hook)}${resolved}`;
 
+// Every kind of handler that returns `reject(...)`, whose report is part of the definition's type.
+const rejections = (entry: string) => `
+import {
+  define,
+  each,
+  field,
+  pipe,
+  withFeatures,
+  withFields,
+  withHistory,
+  withReject,
+  withRowErrors,
+  withRows,
+  withSchema,
+  withSubmission,
+  withValidation,
+  type RowSubmissionContext,
+  type SubmissionContext,
+  type SubmittedErrors,
+  type SubmittedRowErrors,
+} from "${entry}";
+
+const taken = { message: "Taken" };
+export interface CodedError { readonly message: string; readonly code: number }
+declare const coded: CodedError;
+export interface SaveIntent { action: "draft" | "publish" }
+export interface Login { email: string }
+const fields = { title: field(""), members: each({ email: field("") }) };
+
+export const defineLogin = pipe(define, withReject);
+export const always = defineLogin({ defaultValues: { email: "" }, onSubmit: (_, { reject }) => reject({ email: taken }) });
+export const login = defineLogin({
+  defaultValues: { email: "" },
+  onSubmit: async ({ email }, { reject }) => {
+    if (!email) return reject({ email: taken });
+    return email.length;
+  },
+});
+export const withoutErrors = defineLogin({ defaultValues: { email: "" }, onSubmit: async ({ email }, { reject }) => (email ? undefined : reject()) });
+export const withCode = defineLogin((props: { readonly email: string }) => ({
+  defaultValues: { email: props.email },
+  onSubmit: async ({ email }, { reject }) => (email ? email : reject({ email: coded })),
+}));
+export const undoable = withFeatures(login, withHistory());
+export const resolvedLogin = login.resolve();
+export const submitLogin = resolvedLogin.onSubmit;
+export const fieldsForm = pipe(define, withFields, withSubmission<SaveIntent>())({ fields, onSubmit: async (values, { reject }) => values.title || reject({ title: taken }) });
+export const schemaForm = pipe(define, withFields, withValidation, withSchema(), withReject)({ fields, onSubmit: async (values, { reject }) => values.title || reject({ title: taken }) });
+export const team = pipe(define, withFields, withRows, withValidation, withSubmission<SaveIntent>(), withRowErrors)({
+  fields,
+  onSubmit: async (values, { reject }) => {
+    if (!values.title) return reject({ "members.0.email": taken });
+    if (values.title === "taken") return reject({ title: coded });
+    return values.title;
+  },
+});
+export const submitTeam = team.resolve().onSubmit;
+
+// Handlers and helpers outside a definition.
+export const handleLogin = ({ email }: Login, { reject }: SubmissionContext<Login, undefined, undefined>) => (email ? email.length : reject({ email: taken }));
+export const handleRows = ({ email }: Login, { reject }: RowSubmissionContext<Login, undefined, undefined>) => (email ? email.length : reject({ email: taken }));
+export const rejectOf = ({ reject }: SubmissionContext<Login, undefined, undefined>) => reject;
+export const rowRejectOf = ({ reject }: RowSubmissionContext<Login, undefined, undefined>) => reject;
+export const refuse = <V extends object>({ reject }: SubmissionContext<V, undefined, undefined>, errors: SubmittedErrors<V>) => reject(errors);
+export const refuseRows = <V extends object>({ reject }: RowSubmissionContext<V, undefined, undefined>, errors: SubmittedRowErrors<V>) => reject(errors);
+`;
+
+// The reader of a library, whose types are in the declarations of a define function that uses it.
+const readers = (entry: string) => `
+import { define, field, merge, pipe, validate, withFields, withReject, withSchema, withValidation, type StandardSchemaV1 } from "${entry}";
+import { zodReader } from "@lunarhue/forms-core/zod";
+import { valibotReader } from "@lunarhue/forms-core/valibot";
+import * as v from "valibot";
+import { z } from "zod";
+
+const accepted = validate((value: boolean) => (value ? undefined : { message: "Accept the terms" }));
+export const userSchema = z.object({ username: z.string().default("guest"), email: z.email(), seats: z.string().transform(Number) }).refine(({ username }) => username !== "root");
+export const defineForm = pipe(define, withFields, withValidation, withSchema(zodReader));
+export const defineText = pipe(define, withFields, withValidation, withSchema(zodReader, {
+  defaultOf: (schema: z.ZodString) => (schema instanceof z.ZodString ? { value: "" } : undefined),
+  keysOf: (_schema: StandardSchemaV1, names: readonly string[]) => names,
+}));
+export const defineReject = pipe(define, withFields, withValidation, withSchema(valibotReader), withReject);
+export const userFields = merge(userSchema, { email: field(""), acceptTerms: field(false, accepted) });
+export const registration = defineForm({ fields: userFields, defaultValues: { seats: "1" }, onSubmit: (values) => values.seats + Number(values.acceptTerms) });
+export const note = defineText({ fields: merge(z.object({ note: z.string() })) });
+export const login = defineReject({
+  fields: merge(v.object({ email: v.string(), role: v.optional(v.string(), "user") }), { remember: field(false) }),
+  defaultValues: { email: "" },
+  onSubmit: (values, { reject }) => (values.remember ? values.role : reject({ email: { message: "Taken" } })),
+});
+export const submitRegistration = registration.resolve().onSubmit;
+`;
+
 // `./v1` has the main entry's types, so a definition or form of one entry fits the other.
 const sameTypes = `
 import type * as Main from "@lunarhue/forms-solid";
@@ -324,6 +427,8 @@ export const sameTypes: Same<typeof Main, typeof V1> = true;
 const ours = (name: string) => ({ [`@lunarhue/forms-${name}`]: `packages/${name}` });
 const react = { ...ours("react"), react: "packages/react/node_modules/react", "@types/react": "packages/react/node_modules/@types/react" };
 const solid = { ...ours("solid"), "solid-js": "packages/solid/node_modules/solid-js", "@solidjs/web": "packages/solid/node_modules/@solidjs/web" };
+
+const libraries = { valibot: "packages/core/node_modules/valibot", zod: "packages/core/node_modules/zod" };
 
 const reactNames: Names = {
   hook: "useForm",
@@ -346,6 +451,12 @@ const consumers: readonly Consumer[] = [
   { name: "react", source: everything("@lunarhue/forms-react", reactNames), links: react },
   { name: "solid", source: everything("@lunarhue/forms-solid", solidNames), links: solid },
   { name: "solid/v1", source: everything("@lunarhue/forms-solid/v1", solidNames) + sameTypes, links: solid },
+  { name: "core, rejections", source: rejections("@lunarhue/forms-core"), links: ours("core") },
+  { name: "core, readers", source: readers("@lunarhue/forms-core"), links: { ...ours("core"), ...libraries } },
+  { name: "react, readers", source: readers("@lunarhue/forms-react"), links: { ...react, ...ours("core"), ...libraries } },
+  { name: "solid, readers", source: readers("@lunarhue/forms-solid"), links: { ...solid, ...ours("core"), ...libraries } },
+  { name: "react, rejections", source: rejections("@lunarhue/forms-react"), links: react },
+  { name: "solid, rejections", source: rejections("@lunarhue/forms-solid"), links: solid },
 ];
 
 const compilerOptions = {

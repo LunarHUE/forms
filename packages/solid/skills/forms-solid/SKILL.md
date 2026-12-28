@@ -33,7 +33,9 @@ import { Show } from "solid-js";
 
 const required = validate((value: string) => (value.trim() ? undefined : { message: "Required" }));
 
-const signUp = pipe(define, withFields, withValidation)({
+const defineForm = pipe(define, withFields, withValidation);
+
+const signUp = defineForm({
   fields: { email: field("", required), news: field(false) },
   onSubmit: async (values) => `Welcome, ${values.email}`,
 });
@@ -116,11 +118,13 @@ A row object stays the same through edits and moves, so `<For>` keeps its elemen
 ### 7. Share fields and components
 
 - `withUI(createFormUI({ fields: { TextField }, components: { SaveBar } }))` goes last in the `pipe` and gives `<form.TextField name="email" />`. Such a component reads `props.field.value`, without destructuring `props`.
-- `useFormContext(signUp)` reads the closest `<FormProvider form={form}>` and types it by the definition. Passing the form as a prop works too.
+- `useFormContext(signUp)` reads the closest `<FormProvider form={form}>` and types it by the definition. Passing the form as a prop typed `FormOf<typeof signUp>` works too. Without a definition you get `AnyMountedForm`, whose fields you can read but not write, and whose `submit` you can't call.
+- Type a component by what it gets. `TextFieldView` and `CheckboxFieldView` fit the prop helpers. For other views use `FieldView<number>`, `FieldView<typeof rating>` or `FieldsetView<typeof address>`, as in `function Stars(props: { field: FieldView<number> })`. For handles use `FieldHandle<string>` and `FieldsetHandle<typeof address>`, which also fit rows.
+- `withUI` checks each component against the finished form, so a type error there names a component whose `form` or `field` doesn't fit.
 
 ### 8. Server rendering
 
-The server renders the form's initial values, and hydration starts from them. `textProps` keeps text typed before hydration. If a page hydrates several roots, give each its own `renderId`. Persisted drafts appear after mount.
+The server renders the form's initial values, and hydration starts from them. `textProps` keeps text typed before hydration. If a page hydrates several roots, give each its own `renderId`, the same one in the server render and in `hydrate`. Persisted drafts appear after mount.
 
 ## Common errors
 

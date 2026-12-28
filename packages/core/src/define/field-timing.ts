@@ -4,6 +4,7 @@ import type { StateHandle } from "../internal/field-handle.js";
 import type { CheckPart, FormKey, FormState } from "../internal/form-state.js";
 import type { CheckSiblings, validateFieldset } from "../validation/fieldset.js";
 import { createFieldsetTiming, type FieldPending, type FieldsetTiming, type FieldsetTimingOptions } from "../validation/fieldset-timing.js";
+import { wrapRowWrites } from "../validation/row-writes.js";
 import { markChecked, partsOf } from "../validation/timing.js";
 import type { HeadlessForm } from "./headless.js";
 import type { FieldsetError } from "./with-output.js";
@@ -28,7 +29,14 @@ export interface NestedBlur {
 /** `NestedBlur` when `Timed`, and nothing otherwise. */
 export type BlurOf<Timed extends boolean> = Timed extends true ? NestedBlur : unknown;
 
-export type TimedHandles<F extends Fieldset> = <K extends FormKey<FieldsetInput<F>>>(key: K) => TimedHandle<FieldsetInput<F>[K]> & NestedMembers<F[K], FieldsetError, NestedBlur>;
+/** The handles of a form with timed checks, by name. */
+type TimedHandlesOf<F extends Fieldset> = { readonly [K in FormKey<FieldsetInput<F>>]: TimedHandle<FieldsetInput<F>[K]> & NestedMembers<F[K], FieldsetError, NestedBlur> };
+
+/** Returns the handle of the field at `key` of a form with timed checks. For a union of keys it is one of their handles. */
+export type TimedHandles<F extends Fieldset> = (<K extends keyof TimedHandlesOf<F>>(key: K) => TimedHandlesOf<F>[K]) & {
+  /** Only a type, as in `FieldHandles`. */
+  readonly "~handles"?: TimedHandlesOf<F>;
+};
 
 /** What a timing changes on a form. */
 export interface TimedMembers<F extends Fieldset> extends Pick<FieldsetTiming<F>, "validate"> {
@@ -90,6 +98,11 @@ export type FieldTimingSource = <F extends Fieldset>(
  * don't run, until they are blurred too. A blur of the top-level field, a
  * `validate` or a submit checks all of it, and so does every edit from then
  * on. With `on: "input"`, an edit inside a fieldset or a row checks all of it.
+ *
+ * A row from `append` or `insert` shows no issues at first, even when its array
+ * already had its first check. Its fields wait one by one for a blur, or for
+ * an edit unless `on` is `"blur"`. The next `validate` or submit checks them all.
+ * The array's own checks and the other rows go on as before.
  *
  * `form.validate(keys)` checks some top-level fields, such as a wizard
  * step's, and returns their output. It doesn't submit.
@@ -177,8 +190,9 @@ export function fieldTiming(options?: FieldsetTimingOptions): FieldTimingSource 
           if (!handle) {
             const handleBlur = () => { (off ? state.setTouched : timing.blur)(key); };
             // For the handles in the field, which touch themselves.
-            const blurPart = (part: CheckPart) => { if (!off) timing.blur(key, part); };
-            handles.set(key, (handle = { ...form.field(key), handleBlur, "~blur": blurPart, pending: timing.pending(key) }));
+            const blurPart = (part: CheckPart, edited?: boolean) => { if (!off) timing.blur(key, part, edited); };
+            const rows = wrapRowWrites(timing.run, blurPart);
+            handles.set(key, (handle = { ...form.field(key), handleBlur, "~blur": blurPart, "~rows": rows, pending: timing.pending(key) }));
           }
           // The map has under each key the handle that was made for it.
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion

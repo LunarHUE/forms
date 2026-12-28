@@ -5,6 +5,7 @@ import { fieldTiming } from "../define/field-timing.js";
 import { pipe } from "../define/pipe.js";
 import { withFields } from "../define/with-fields.js";
 import { withRowErrors } from "../define/with-row-errors.js";
+import { rebaseRows } from "./rebase-rows.js";
 import { withRows } from "../define/with-rows.js";
 import { withReject } from "../define/with-submission.js";
 import { withTimedValidation, withValidation } from "../define/with-validation.js";
@@ -63,7 +64,7 @@ function team({ keyed = true, members = start }: { keyed?: boolean; members?: Me
       onSubmit: (_, { reject }) => { reject({ "members.0.email": { message: "Taken" }, "members.1.email": { message: "Taken" } }); },
     }),
     withHistory(),
-    withRebase(),
+    withRebase(rebaseRows),
   ));
   const rows = form.rows("members");
   const rowAt = (index: number): Row => {
@@ -286,7 +287,7 @@ function machine(disks: Disk[], nestedKeys = true) {
       onSubmit: () => {},
     }),
     withHistory(),
-    withRebase(),
+    withRebase(rebaseRows),
   ));
   const rows = form.rows("disks");
   const diskRow = (id: string) => findRow(rows.get(), id);
@@ -494,7 +495,7 @@ it("leaves a kept rejection to the next successful submit", async () => {
       defaultValues: { members: start },
       onSubmit: (_, { reject }) => { if (refuse) reject({ "members.0.email": { message: "Taken" }, "members.1.email": { message: "Taken" } }); },
     }),
-    withRebase(),
+    withRebase(rebaseRows),
   ));
   await form.submit();
   form.rebase({ members: [member(1, "new"), b, c] }, take);
@@ -580,7 +581,7 @@ describe("timed checks", () => {
         fields: { members: each({ id: field(0), email: field("", validate(required)) }, { keyOf: ({ id }) => id }), title: field("") },
         defaultValues: { members: [member(1, ""), b, member(3, "")] },
       }),
-      withRebase(),
+      withRebase(rebaseRows),
     ));
     const members = form.field("members");
     const paths = () => members.get().errors.map(({ path }) => path?.join("."));
@@ -702,7 +703,7 @@ describe("teardown", () => {
               };
             },
           };
-          return pipe(plan, rebase(counted, update), broken());
+          return pipe(plan, rebase(counted, update, rebaseRows), broken());
         },
       ));
     };

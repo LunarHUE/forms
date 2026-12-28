@@ -1,7 +1,7 @@
 import type { FieldsetError } from "../define/with-output.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
-import { own } from "../internal/equality.js";
-import type { CheckMark, CheckPart } from "../internal/form-state.js";
+import { sameAt, sameEntries, sameIssue } from "../internal/equality.js";
+import { listAt, type CheckMark, type CheckPart } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
 import { createTransactionState } from "../internal/transaction.js";
 import type { ValidateTiming } from "../validator.js";
@@ -18,6 +18,7 @@ import {
   type ScopedOutput,
 } from "./fieldset.js";
 import { toError } from "./fieldset-issues.js";
+import { nextParts, partFinder } from "./part-checks.js";
 import type { CheckWaits } from "./validate-async.js";
 import { createTimedWrites, markChecked, partsOf, type TimedForm, type TimedWrites } from "./timing.js";
 
@@ -59,8 +60,12 @@ export interface FieldsetTiming<T extends Fieldset> extends Omit<TimedWrites<Fie
    * Marks the field touched. With `on: "blur"`, also gives it its first check. With `part`, a field inside
    * it, only that one gets its first check, and it isn't marked touched here. Until a blur without `part`,
    * a `validate` or a submit, the field's checks then run and show issues only for such parts.
+   *
+   * A `part` that `waits` is a row about to be added, and nothing is blurred. Its fields then wait for
+   * their own first checks. A blur of one gives it that under every `on`. So does an edit of one, which
+   * calls this first with `edited`, unless `on` is `"blur"`. A `validate` or a submit ends the waiting.
    */
-  blur(this: void, key: keyof T & string, part?: CheckPart): void;
+  blur(this: void, key: keyof T & string, part?: CheckPart, edited?: boolean): void;
   /**
    * The form's own `update`, for several values in one write. It then checks
    * each field once that `edit` with `edited: false` would check for any of
@@ -95,25 +100,6 @@ export interface FieldsetTiming<T extends Fieldset> extends Omit<TimedWrites<Fie
    * failure, no field is pending, and `validate` returns `cancelled`.
    */
   dispose(this: void): void;
-}
-
-/** An id for each start of `path`, from the empty one to the whole. */
-const startsOf = (path: FieldsetPath): readonly string[] => {
-  let id = "";
-  return [id, ...path.map((segment) => (id += JSON.stringify(String(segment))))];
-};
-
-/**
- * Returns a function that tells whether a path is in one of `parts`. It returns undefined
- * for one that is neither in a part nor around one, whose checks can't say anything about them.
- */
-function partFinder(parts: readonly CheckPart[]): (path: FieldsetPath) => boolean | undefined {
-  const ids = new Map<string | undefined, boolean>();
-  for (const part of parts) startsOf(part.path()).forEach((id, at, { length }) => ids.set(id, ids.get(id) === true || at === length - 1));
-  return (path) => {
-    const starts = startsOf(path);
-    return starts.some((id) => ids.get(id)) || ids.get(starts[path.length]);
-  };
 }
 
 /**
@@ -250,7 +236,7 @@ export function createFieldsetTiming<T extends Fieldset>(
   /** The fields whose value isn't the one in `old`. */
   const changedSince = (old: object): Key[] => {
     const values: object = form.get().values;
-    return Object.keys(fieldset).filter((key) => !Object.is(own(values, key), own(old, key)));
+    return Object.keys(fieldset).filter((key) => !sameAt(values, old, key));
   };
 
   /** Validates `keys`, which have been marked as checked, and writes their issues. After an edit, a check may wait first. */
@@ -299,10 +285,13 @@ export function createFieldsetTiming<T extends Fieldset>(
           else if (failed) continue;
           else if (checked.current?.get(key) === mark) settledKeys.push(key);
           const issues = outdated ? [] : found.filter(({ path }) => path[0] === key && find(path));
-          const previous = form.get().issues[key];
+          // Validation owns the issues list. Inherited keys such as constructor have none.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+          const previous = listAt(form.get().issues, key) as readonly FieldsetError[];
           const used = new Set<FieldsetError>();
           // Rechecking a sibling must not wake a cell whose issues stayed the same, so `place` may give the old one.
           const next = issues.map((issue) => place(toError(issue), previous, used));
+          if (sameEntries(previous, next, sameIssue)) continue;
           setIssues<Record<string, unknown>>(form, key, next);
         }
         // Without its mark, a field says that nothing newer than its issues is on the way.
@@ -357,15 +346,22 @@ export function createFieldsetTiming<T extends Fieldset>(
         checkEach(affected(changedSince(values)).filter((key) => checked.current?.has(key) === true), true);
       });
     },
-    blur(key, part) {
+    blur(key, part, edited) {
       run(() => {
         const parts = partsOf(checked.current, key);
         if (!part) {
-          if (parts.length > 0) forget([key]);
+          // Under another `on` a blur checks nothing, so the new rows go on waiting.
+          if (parts.length > 0 && on === "blur") forget([key]);
           writes.blur(key);
-        } else if (on === "blur" && (parts.length > 0 ? !partFinder(parts)(part.path()) : !checked.current?.has(key))) {
-          markChecked(form, [part, key]);
-          checkEach([key]);
+        } else {
+          const next = nextParts(part, parts, on, checked.current?.has(key) === true, edited);
+          if (next) {
+            forget([key]);
+            markChecked(form, [key, ...next]);
+          }
+          // The write that follows checks, and only a blur ends delays.
+          if (edited || part.waits) return;
+          if (next) checkEach([key]);
         }
         const names = affected([key]);
         // An edit checks its fields one by one, so all the waits of a check are of the same field.

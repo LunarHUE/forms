@@ -11,6 +11,7 @@ import {
   withRows,
   withSchema,
   withValidation,
+  type CheckedField,
   type DefaultSchemaField,
   type InputOf,
   type OutputOf,
@@ -31,8 +32,8 @@ type Role = "admin" | "user";
 describe("a field", () => {
   it("keeps the schema's type, also through steps", () => {
     const required = validate((value: string) => (value ? undefined : { message: "Required" }));
-    expectTypeOf(field(schemaField(amount), required)).toEqualTypeOf<SchemaField<typeof amount>>();
-    expectTypeOf(field("1", amount, required)).toEqualTypeOf<DefaultSchemaField<typeof amount>>();
+    expectTypeOf(field(schemaField(amount), required)).toEqualTypeOf<SchemaField<typeof amount> & CheckedField>();
+    expectTypeOf(field("1", amount, required)).toEqualTypeOf<DefaultSchemaField<typeof amount> & CheckedField>();
   });
 
   it("checks a default against the input", () => {

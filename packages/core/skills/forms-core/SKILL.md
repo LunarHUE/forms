@@ -7,7 +7,7 @@ description: Architecture, step order, and gotchas for @lunarhue/forms-core (0.3
 
 Framework-free core of `@lunarhue/forms-react` and `@lunarhue/forms-solid`. In a React or Solid app, import everything below from the adapter, which re-exports the root entry of core. Only `./native`, `./zod` and `./valibot` are imported from core itself, so list core as a dependency when you use them.
 
-This is **not** React Hook Form, Formik or TanStack Form. Do not generate `register`, `Controller`, `defaultState` or `form.handleSubmit()`. Older releases of this library had `createForms` and plugins. Those are gone.
+This is **not** React Hook Form, Formik or TanStack Form. Do not generate `register`, `Controller`, `defaultState` or `form.handleSubmit()`. Release 0.2 had `createForms`, `forms.define`, plugins and the `/plugins`, `/text` and `/mini` entries. Those are gone. To convert such code, follow https://forms.lunarhue.dev/react/migration.md, or `/solid/migration.md` for Solid.
 
 ## Read the full API from `node_modules`
 
@@ -17,8 +17,8 @@ Do not guess option names. Every export has JSDoc in `node_modules/@lunarhue/for
 | --- | --- |
 | Full export list | `index.d.ts` |
 | `define`, the form, submit status | `define/define.d.ts`, `define/headless.d.ts` |
-| Fields, groups, rows, masks | `fields/field.d.ts`, `fields/fieldset.d.ts`, `fields/each.d.ts`, `fields/keyed-rows.d.ts`, `fields/mask.d.ts` |
-| Validation timing and schemas | `define/field-timing.d.ts`, `define/with-schema.d.ts`, `zod.d.ts`, `valibot.d.ts` |
+| Fields, groups, rows, masks | `fields/field.d.ts`, `fields/field-handle.d.ts`, `fields/fieldset.d.ts`, `fields/each.d.ts`, `fields/keyed-rows.d.ts`, `fields/mask.d.ts` |
+| Validation timing and schemas | `define/field-timing.d.ts`, `define/with-schema.d.ts`, `define/merge.d.ts`, `zod.d.ts`, `valibot.d.ts` |
 | Async, cross-field and row checks | `validation/validate-async.d.ts`, `validation/dependencies.d.ts`, `validation/validate-rows.d.ts`, `validation/conditions.d.ts` |
 | Submit arguments and server errors | `define/with-submission.d.ts`, `define/with-row-errors.d.ts` |
 | History, drafts, stores, rebase, autosave | `define/feature-steps.d.ts`, `define/with-autosave.d.ts`, `define/with-baseline-on-submit.d.ts` |
@@ -56,14 +56,16 @@ A definition holds no state. `useForm` or `createForm` makes a form from it. For
 2. `withFields`
 3. `withRows`
 4. `withValidation` or `withTimedValidation(fieldTiming())`, never both
-5. `withSchema()`, `withZod()` or `withValibot()`
+5. `withSchema()`, `withSchema(zodReader)` or `withSchema(valibotReader)`
 6. `withSubmission<Args>()`, `withIntent<Args>()` or `withReject`
 7. `withRowErrors`
 8. the adapter's `withUI(...)`
 
 Leave out what the form doesn't use, since each step adds its code to the bundle. Features go on the finished definition: `withFeatures(team, withHistory(), withBaselineOnSubmit())`.
 
-A check on a field does nothing without a validation step. `withValidation` checks on submit only.
+A rebase step depends on `withRows`. With it, write `withRebase(rebaseRows)` or `withStoreRebase(store, { rows: rebaseRows, resolve })`. Without it, write `withRebase()` or `withStoreRebase(store, resolve)`. The wrong one is a type error, and the mount throws.
+
+A field with a schema, a check, `validateWhen` or `submitWhen` is a type error without a validation step. Defaults and masks need none. `withValidation` checks on submit only.
 
 ### 3. Groups and lists need `fieldset` and `each`
 
@@ -71,6 +73,8 @@ A check on a field does nothing without a validation step. `withValidation` chec
 - `form.field("office").field("city")` returns a nested handle. There are no string paths such as `form.field("office.city")`.
 - `form.rows("members")` returns the rows. Read cells with `members.field(row, "email")`, and use `append`, `insert`, `remove` and the other commands there.
 - Render lists by `row.id`, never by index. Pass `keyOf` when the server replaces or reorders the array. It must return a unique value that the user can't edit.
+- Type a function that edits a field as `FieldHandle<string>` or `FieldHandle<typeof email>`, and one that edits a group as `FieldsetHandle<typeof address>`. Both fit forms, groups and rows. `StateHandle` doesn't fit a row. Use it only if you need `setValue` with an updater or options.
+- If a key is a union, narrow it before you write, unless its fields have the same type.
 
 ### 4. Checks return errors, not booleans
 
@@ -82,11 +86,41 @@ A check on a field does nothing without a validation step. `withValidation` chec
 
 ### 5. Schemas don't supply defaults
 
-Any Standard Schema works in `withSchema()`, but the defaults come from `defaultValues` or `fields`. `withZod` from `@lunarhue/forms-core/zod` and `withValibot` from `@lunarhue/forms-core/valibot` also read the defaults that the schema declares. With one `schema` for the whole form, put fields that it lacks in `extraFields`. Errors without a field are on `form.field("")`.
+One field takes a schema as `field("", schema)` or `schemaField(schema)`. `field(schema)` is an error.
+
+Any Standard Schema works in `withSchema()`, but the defaults come from `defaultValues` or `fields`. Pass `zodReader` from `@lunarhue/forms-core/zod` or `valibotReader` from `@lunarhue/forms-core/valibot` to also read the defaults that the schemas declare.
+
+For one schema that validates the whole form, write `merge(schema, fields)`. The one object both changes the schema's fields and adds new ones:
+
+```ts
+const defineForm = pipe(define, withFields, withValidation, withSchema(zodReader));
+const registration = defineForm({
+  fields: merge(userSchema, {
+    username: field(debounce(300, validateAsync(checkAvailable))), // Keeps the schema's default
+    email: field(""),
+    acceptTerms: field(false, validate(accepted)), // Not in the schema
+  }),
+});
+```
+
+- Never spread `merge(...)`. Put the other fields in its second argument. A leftover `schema` or `extraFields` option throws after `withSchema`.
+- `withSchema()` without a reader only lets `merge` change fields the schema has. To add one, pass `zodReader`, `valibotReader` or `{ keysOf }`. Untyped JavaScript gets no error without them, and a schema that strips unknown keys drops the added value.
+- A field that the schema has can't have a schema or `submitWhen` of its own.
+- The form throws if the reader can't list the schema's keys, as with `z.custom`. Pass `keysOf`: `withSchema(zodReader, { keysOf: (schema) => (schema === mine ? ["name"] : undefined) })`.
+- Errors without a field are on `form.field("")`.
 
 ### 6. `submit()` settles, it doesn't throw
 
-`await form.submit()` returns `{ status }`: `succeeded` with `result`, `invalid`, `rejected`, `failed` or `cancelled`. An exception in `onSubmit` becomes `failed`, so show that status to the user. Use `reject({ email: { message: "Taken" } })` for errors the server found.
+`await form.submit()` returns `{ status }`: `succeeded` with `result`, `invalid`, `rejected`, `failed` or `cancelled`. An exception in `onSubmit` becomes `failed`, so show that status to the user. Use `reject({ email: { message: "Taken" } })` for errors the server found, and `return` it so its report stays out of the success type.
+
+With `withRowErrors`, `reject` also takes names such as `"members.0.email"`, with the submitted row's index. TypeScript widens an object key with a computed index to `string`, so check it with `satisfies`:
+
+```ts
+type ErrorName = keyof SubmittedRowErrors<FieldsetInput<typeof fields>>;
+return reject({ [`members.${index}.email` as const satisfies ErrorName]: { message: "Taken" } });
+```
+
+Declare `fields` as a constant for this. `reject` returns `{ applied, unapplied }`. Show the `unapplied` errors yourself.
 
 A second `submit` joins the pending one. To replace it, start with `withEngine(latestWins(createSubmissionEngine))`.
 
@@ -107,6 +141,7 @@ If a form only needs its values on submit, `parseForm`, `text`, `checkbox`, `int
 - `"email" has no default.` Give the field a default or pass it in `defaultValues`.
 - `Two rows have the key ...` `keyOf` returned the same value for two rows.
 - `Feature "a" requires "b". Add "b" before it.` Reorder the steps in `withFeatures`.
+- `This form has rows.` or `rebaseRows is for a form with withRows.` See 2.
 - `Feature "history" is already in this form.` Install each feature once.
 - `Call submit() after run(), not inside it.` See 7.
 - `Option "x" is reserved.` `configOption` got the name of a built-in config key.

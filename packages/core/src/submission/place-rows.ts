@@ -1,13 +1,12 @@
 import type { FormError, Many } from "../errors.js";
 import { errorList } from "../internal/write.js";
 import type { Fieldset, FieldsetInput } from "../fields/fieldset.js";
-import { valueAt } from "../fields/scoped-handle.js";
-import { hasOwn } from "../internal/equality.js";
+import { hasOwn, valueAt } from "../internal/equality.js";
 import { follow, keepFollowed } from "../validation/follow-rows.js";
 import { createRowFinder } from "../internal/find-row.js";
 import type { FormKey, FormState } from "../internal/form-state.js";
 import type { DeepReadonly, KeysOf, LeafValue } from "../value.js";
-import { placeErrors, type SubmittedErrors } from "./place.js";
+import { placeErrors, type CheckErrors, type SubmittedErrors } from "./place.js";
 
 /** Property names and row indexes from the root of the form, as in a validation issue. */
 export type RowErrorPath = readonly (string | number)[];
@@ -51,6 +50,15 @@ type NestedName<V> = { [K in FormKey<V>]-?: `${K}.${NameIn<V[K]>}` }[FormKey<V>]
  */
 export type SubmittedRowErrors<V, E = PathError> = SubmittedErrors<V, E> & {
   readonly [Name in NestedName<V>]?: Many<E> | undefined;
+};
+
+/**
+ * What `Errors` has to be for a `reject` that takes nested names. It is checked key by key, since
+ * an interface isn't assignable to the index signatures that rows have in `SubmittedRowErrors`.
+ */
+export type CheckedRowErrors<Errors, V, E> = SubmittedErrors<V, E> & CheckErrors<Errors, SubmittedRowErrors<V, E>, CheckEntries<Errors, NestedName<V>, E>>;
+type CheckEntries<Errors, Name, E> = {
+  readonly [K in keyof Errors as string extends K ? K : K extends Name ? K : never]?: Many<E> | undefined;
 };
 
 /** Errors that weren't put on the form. `name` is always the one that was given. */

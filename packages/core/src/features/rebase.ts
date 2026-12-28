@@ -1,17 +1,12 @@
-import { compareRows, createBaselineRows, type RowTree } from "../fields/baseline-rows.js";
-import { mergeRows } from "../fields/merge-rows.js";
-import { indexOfRow, type Row, type RowList } from "../fields/rows.js";
-import { valueAt } from "../fields/scoped-handle.js";
-import { equalValues, own, sameEntries } from "../internal/equality.js";
+import type { RowTree } from "../fields/baseline-rows.js";
+import { equalValues, own } from "../internal/equality.js";
 import { listAt, putList, type FormState } from "../internal/form-state.js";
-import { memo } from "../internal/memo.js";
 import { misuse } from "../misuse.js";
 import type { Path } from "../path.js";
-import { followed } from "../validation/follow-rows.js";
 import { feature, type FeatureStep } from "./feature.js";
 import type { AnySnapshot } from "./journal.js";
 import type { NoFeatures, OnCleanup } from "./plan.js";
-import { planRebase, type RebaseConflict, type RebaseDecision, type RebasePlan } from "./rebase-plan.js";
+import { planRebase, type MergeArray, type RebaseConflict, type RebaseDecision, type RebasePlan } from "./rebase-plan.js";
 
 /** What `rebase` needs of the form it writes to. Any form from the mount functions fits. */
 export interface RebaseForm<S extends AnySnapshot> {
@@ -19,9 +14,32 @@ export interface RebaseForm<S extends AnySnapshot> {
   run<T>(this: void, fn: () => T): T;
   subscribe(this: void, listener: (state: S, previous: S) => void): () => void;
   beforeWrite(this: void, hook: (next: S, current: S) => void): () => void;
-  /** From `withRows`. Without it, each array is one conflict. The key is `never`, since a form's own keys are narrower than any wide type here. */
+  /** From `withRows`. `rebaseRows` reads it. The key is `never`, since a form's own keys are narrower than any wide type here. */
   rows?(this: void, key: never): object;
 }
+
+/** The form as a row strategy reads it. */
+export interface RowsForm extends Pick<FormState<Record<string, unknown>, unknown>, "get" | "beforeWrite"> {
+  readonly rows?: (key: string) => RowTree | undefined;
+}
+
+/** The row-by-row part of one form's rebases. `rebase` plans, asks and writes. This only knows the rows. */
+export interface RowRebase {
+  /**
+   * The row ids of `path`, which has indexes into `before`, as a conflict has them, and `error`
+   * at the indexes of the same rows in `after`.
+   */
+  readonly follow: (this: void, error: unknown, path: Path, before: unknown, after: unknown) => readonly [ids: Path, error: unknown];
+  /** Starts one rebase. `commit` runs `write` with the rows of the arrays that `mergeArray` made. */
+  readonly start: (this: void) => { readonly mergeArray: MergeArray; readonly commit: (this: void, write: () => void) => void };
+}
+
+/**
+ * Makes a form's rebases merge the rows of its `each` fields. `rebaseRows` is the one there is.
+ * It runs once for each form, when the feature is set up, since the baseline's rows have to be
+ * known before the first edit.
+ */
+export type RebaseRows = (this: void, form: RowsForm, onCleanup: OnCleanup) => RowRebase;
 
 /** What a rebase did. */
 export type RebaseResult = Pick<RebasePlan<unknown>, "taken" | "kept">;
@@ -37,70 +55,22 @@ export type RebaseResult = Pick<RebasePlan<unknown>, "taken" | "kept">;
 export type Rebase<Values> = (this: void, incoming: Values, resolve: (conflict: RebaseConflict) => RebaseDecision) => RebaseResult;
 
 type LooseState = FormState<Record<string, unknown>, unknown>;
-type RowsState = FormState<Record<string, unknown[]>, unknown>;
-
-interface LooseForm extends Pick<LooseState, "get" | "run"> {
-  readonly rows?: (key: string) => RowTree | undefined;
-}
 
 /** True when one path is the other or leads to it. */
 const overlap = (a: Path, b: Path): boolean => a.every((segment, index) => index >= b.length || String(segment) === String(b[index]));
 
-function createRebase<S extends AnySnapshot>(given: RebaseForm<S>, update: (change: Partial<S>) => void, onCleanup: OnCleanup): Rebase<S["values"]> {
+function createRebase<S extends AnySnapshot>(given: RebaseForm<S>, update: (change: Partial<S>) => void, onCleanup: OnCleanup, strategy?: RebaseRows): Rebase<S["values"]> {
   // The same form behind loose types. The keys and values below come from it, or from `incoming`, which has its type.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const form = given as unknown as LooseForm;
+  const form = given as unknown as RowsForm & Pick<LooseState, "run">;
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const write = update as unknown as LooseState["update"];
+  // Without this, an upgrade would turn each array of rows into one conflict and nobody would notice.
+  if (!strategy && form.rows) throw misuse("This form has rows. Give `rebaseRows` to its rebase step.");
+  const rows = strategy?.(form, onCleanup);
 
   let disposed = false;
   onCleanup(() => { disposed = true; });
-
-  /** Forgets the arrays that a rebase made, unless the form has them. */
-  const undos: (() => void)[] = [];
-  // Now, since rows without `keyOf` can't be matched after an edit.
-  for (const key of Object.keys(form.get().values)) {
-    const tree = form.rows?.(key);
-    if (!tree) continue;
-    // Only an `each` field has rows, and its value is an array.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    onCleanup(createBaselineRows(given as unknown as RowsState, key, tree["~tracker"], tree.rows).dispose);
-  }
-  // From here on a rollback of the form forgets them.
-  onCleanup(given.beforeWrite((_next, _previous, undo?: (() => void)[]) => { undo?.push(...undos.splice(0)); }));
-
-  const rowsById = memo(new WeakMap<readonly Row[], ReadonlyMap<string, Row>>(), (rows) => new Map(rows.map((row) => [row.id, row])));
-
-  /** The rows of the current array at `path`, which has row ids. Undefined when it isn't an `each` field directly in the form or in a row. */
-  const treeAt = ([key, ...rest]: Path): RowTree | undefined => {
-    let tree = form.rows?.(String(key));
-    for (let at = 0; tree && at < rest.length; at += 2) {
-      const [id, name] = [rest[at], rest[at + 1]];
-      const row = rowsById(tree["~tracker"].get().rows).get(String(id));
-      tree = row && name !== undefined ? tree.rows(row, String(name)) : undefined;
-    }
-    return tree;
-  };
-
-  /** `path`, which has indexes into `before`, with the row ids that a conflict has, and with the indexes of the same rows in `after`. */
-  const follow = (path: Path, before: unknown, after: unknown): { readonly ids: Path; readonly to: Path } => {
-    const [ids, to] = [[...path], [...path]];
-    let rowsOf = form.rows;
-    for (let at = 0; rowsOf && at + 1 < path.length; at += 2) {
-      const [name, index] = [String(path[at]), Number(path[at + 1])];
-      const tracker = rowsOf(name);
-      const [from, next] = [before, after].map((item) => tracker?.["~tracker"].listOf(valueAt(item, name)));
-      const row = from?.rows[index];
-      if (!tracker || !from || !row) break;
-      ids[at + 1] = row.id;
-      const now = next ? indexOfRow(next.rows, row) : -1;
-      if (!next || now < 0) break;
-      to[at + 1] = now;
-      [before, after] = [from.items[index], next.items[now]];
-      rowsOf = (inner) => tracker.rows(row, inner);
-    }
-    return { ids, to };
-  };
 
   /**
    * The errors for `planned`, each at the new index of its row. Those of `keys` go when they are
@@ -113,13 +83,9 @@ function createRebase<S extends AnySnapshot>(given: RebaseForm<S>, update: (chan
       const move = (error: unknown): unknown[] => {
         const path = typeof error === "object" && error !== null ? own(error, "path") : undefined;
         const at: Path = Array.isArray(path) && path.length > 0 ? path : [key];
-        const { ids, to } = follow(at, values, planned);
-        if (taken.some((other) => overlap(ids, other))) return [];
-        if (typeof error !== "object" || !error || sameEntries(to, at)) return [error];
-        const copy = { ...error, path: to };
-        // The handles of rows know their errors by this.
-        if (followed.has(error)) followed.add(copy);
-        return [copy];
+        // Without rows nothing moves, and a path has no indexes of rows to name.
+        const [ids, moved] = rows ? rows.follow(error, at, values, planned) : [at, error];
+        return taken.some((other) => overlap(ids, other)) ? [] : [moved];
       };
       const [all, found] = [listAt(errors, key), listAt(issues, key)];
       const left = found.flatMap(move);
@@ -134,37 +100,13 @@ function createRebase<S extends AnySnapshot>(given: RebaseForm<S>, update: (chan
     return form.run(() => {
       const before = form.get();
       const { values, baseline } = before;
-      const merged: { readonly tree: RowTree; readonly list: RowList<unknown> }[] = [];
-      const { values: planned, taken, kept } = planRebase<object>(
-        {
-          current: values,
-          baseline,
-          incoming,
-          equals: equalValues,
-          mergeArray: mergeRows(
-            (path, items) => {
-              const tracker = treeAt(path)?.["~tracker"];
-              const [old, now] = [tracker?.listOf(items.baseline), tracker?.listOf(items.current)];
-              return tracker && old && now && compareRows(tracker, old, now, items.incoming);
-            },
-            (path, items, rows) => {
-              const tree = treeAt(path);
-              if (tree) merged.push({ tree, list: { items, rows } });
-            },
-          ),
-        },
-        resolve,
-      );
+      const merging = rows?.start();
+      const { values: planned, taken, kept } = planRebase<object>({ current: values, baseline, incoming, equals: equalValues, mergeArray: merging?.mergeArray }, resolve);
       if (form.get() !== before) throw misuse("A rebase's resolve function must not write to the form.");
 
       const changed = Object.keys({ ...values, ...planned }).filter((key) => !Object.is(own(values, key), own(planned, key)));
-      try {
-        // Before the write, which would match the rows by key and give new ones to those that came back or arrived.
-        for (const { tree: { "~tracker": { track, replace } }, list: { items, rows } } of merged) {
-          // The copy makes it check the keys, which a resolved value can repeat.
-          track(items, undos, replace({ items: [...items], rows }, items));
-        }
-        // One write, so that a timed check never sees a part of the new values.
+      // One write, so that a timed check never sees a part of the new values.
+      const commit = () => {
         write({
           ...errorsFor(planned, changed, taken),
           // Made from the form's own values, which are such a record.
@@ -184,9 +126,9 @@ function createRebase<S extends AnySnapshot>(given: RebaseForm<S>, update: (chan
               .map((key) => [key, true]),
           ),
         });
-      } finally {
-        for (const undo of undos.splice(0)) undo();
-      }
+      };
+      if (merging) merging.commit(commit);
+      else commit();
       return { taken, kept };
     });
   };
@@ -195,8 +137,9 @@ function createRebase<S extends AnySnapshot>(given: RebaseForm<S>, update: (chan
 /**
  * Moves the baseline without losing edits. Install with `withRebase()`.
  *
- * Objects are compared key by key. When the form has `rows`, so are the items
- * of an `each` field, at the top level or directly in a row at any depth. Rows
+ * Objects are compared key by key. With `rows`, which is `rebaseRows`, so are the items
+ * of an `each` field, at the top level or directly in a row at any depth. A form
+ * that has rows needs it, and throws without. Rows
  * are matched as `keyOf` says, and without it only while nobody moved, added or
  * removed one. A row that only one side added or removed is one conflict:
  *
@@ -236,5 +179,6 @@ function createRebase<S extends AnySnapshot>(given: RebaseForm<S>, update: (chan
 export const rebase = <S extends AnySnapshot>(
   form: RebaseForm<S>,
   update: (change: Partial<S>) => void,
+  rows?: RebaseRows,
 ): FeatureStep<"rebase", NoFeatures, Rebase<S["values"]>> =>
-  feature({ name: "rebase", setup: ({ onCleanup }) => createRebase(form, update, onCleanup) })();
+  feature({ name: "rebase", setup: ({ onCleanup }) => createRebase(form, update, onCleanup, rows) })();

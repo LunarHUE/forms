@@ -23,6 +23,8 @@ import {
   withValidation,
 } from "../index.js";
 import { createSubmissionEngine } from "../submission/engine.js";
+import { rebaseRows } from "../features/rebase-rows.js";
+import { merge } from "./merge.js";
 
 // The public steps on definitions of `define`, mounted as the adapters do.
 
@@ -76,7 +78,7 @@ describe("withStore", () => {
       "~standard": { version: 1, vendor: "test", validate: () => ({ value: grace }) },
     };
     const store = createStore(ada);
-    const definition = pipe(define, withFields, withValidation, withSchema())({ schema, defaultValues: ada });
+    const definition = pipe(define, withFields, withValidation, withSchema())({ fields: merge(schema), defaultValues: ada });
     const { form } = connect(withStore(store.binding)(definition)["~mount"]());
     const record = { ...grace, id: "2" };
     store.change(record);
@@ -259,7 +261,7 @@ describe("withStoreRebase", () => {
       fields: { members: each({ id: field(""), name: field(""), city: field("") }, { keyOf: ({ id }) => id }) },
       defaultValues: start,
     });
-    const { form } = connect(withStoreRebase({ ...store.binding, set: () => {} })(team)["~mount"]());
+    const { form } = connect(withStoreRebase({ ...store.binding, set: () => {} }, { rows: rebaseRows })(team)["~mount"]());
     const rows = form.rows("members");
     const [row] = rows.get().rows;
     if (!row) throw new Error("No member.");
@@ -387,7 +389,7 @@ describe("withRebase", () => {
       fields: { title: field(""), members: each({ id: field(""), name: field("") }, { keyOf: ({ id }) => id }) },
       defaultValues: { members: [{ id: "a", name: "Ada" }, { id: "b", name: "Bob" }] },
     });
-    const { form } = connect(withFeatures(team, withRebase(), withHistory())["~mount"]());
+    const { form } = connect(withFeatures(team, withRebase(rebaseRows), withHistory())["~mount"]());
     const rows = form.rows("members");
     const [a, b] = rows.get().rows;
     if (!a || !b) throw new Error("No rows.");

@@ -55,16 +55,28 @@ export type FormFrom<D extends MountableDefinition> = D extends { readonly "~mou
       ("field" extends keyof Form ? Omit<HeadlessForm<InputOf<D>, ResultOf<D>>, "field"> : HeadlessForm<InputOf<D>, ResultOf<D>>) & Form
   : HeadlessForm<InputOf<D>, ResultOf<D>>;
 
-/** `D` whose forms also have `Added`. */
+/** The features in `Added` whose setup returns nothing. An `any` could be something, so it isn't one of them. */
+type HiddenIn<Added> = { [K in keyof Added]-?: 0 extends 1 & Added[K] ? never : [Added[K]] extends [void] ? K : never }[keyof Added];
+
+/** The features of `D` that its form's type leaves out. */
+type HiddenOf<D> = D extends { readonly "~features": { readonly "~hidden": infer Name extends PropertyKey } } ? Name : never;
+
+/**
+ * `D` whose forms also have `Added`. A feature that returns nothing isn't a
+ * member of the form's type, so completion doesn't offer it. Its name is still taken.
+ */
 export type FeaturedDefinition<D extends MountableDefinition, Added extends object> = Omit<D, "~mount" | "~features"> & {
   /** Internal. The adapters tell by it that `~mount` has the type of the whole form. */
-  readonly "~features": object;
+  readonly "~features": {
+    /** Only a type, never set. The names that `form` leaves out, for `CheckFeature`. */
+    readonly "~hidden": HiddenOf<D> | HiddenIn<Added>;
+  };
   /** Internal, as in `Definition`. */
-  readonly "~mount": (...props: readonly unknown[]) => DefinitionInstance & { readonly form: FormFrom<D> & Added };
+  readonly "~mount": (...props: readonly unknown[]) => DefinitionInstance & { readonly form: FormFrom<D> & Omit<Added, HiddenIn<Added>> };
 };
 
 /** `unknown` when the forms of `D` have no `Name` yet. */
-export type CheckFeature<Name extends string, D extends MountableDefinition> = CheckFree<Name, object, FormFrom<D>>;
+export type CheckFeature<Name extends string, D extends MountableDefinition> = CheckFree<Name, object, FormFrom<D> & Record<HiddenOf<D>, unknown>>;
 
 /** Makes one instance with its own features. */
 function mountWith({ mount, setups }: FeatureSteps, props: unknown): DefinitionInstance {

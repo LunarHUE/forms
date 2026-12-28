@@ -2,17 +2,19 @@ import * as v from "valibot";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { mount } from "./__tests__/contracts/fixtures/mount.js";
 import { define, field, pipe, withFields, withValidation, type InputOf, type OutputOf } from "./index.js";
-import { withValibot } from "./valibot.js";
+import { valibotReader } from "./valibot.js";
+import { merge } from "./define/merge.js";
+import { withSchema } from "./define/with-schema.js";
 
 const checked = pipe(define, withFields, withValidation);
-const defineForm = pipe(checked, withValibot());
+const defineForm = pipe(checked, withSchema(valibotReader));
 const text = (schema: v.StringSchema<undefined>) => (schema.type === "string" ? { value: "" } : undefined);
-const defineText = pipe(checked, withValibot({ defaultOf: text }));
+const defineText = pipe(checked, withSchema(valibotReader, { defaultOf: text }));
 
 describe("a Valibot object for the form", () => {
   it("starts from declared defaults, asks for the others and submits the output", async () => {
     const definition = defineForm({
-      schema: v.object({ email: v.string(), role: v.optional(v.picklist(["admin", "user"]), "user"), seats: v.pipe(v.optional(v.string(), "2"), v.transform(Number)) }),
+      fields: merge(v.object({ email: v.string(), role: v.optional(v.picklist(["admin", "user"]), "user"), seats: v.pipe(v.optional(v.string(), "2"), v.transform(Number)) })),
       defaultValues: { email: "a@b.c" },
       onSubmit: (values) => values,
     });
@@ -25,18 +27,18 @@ describe("a Valibot object for the form", () => {
   it("needs no defaultValues when every key has a default, for each kind of object and in a pipe", () => {
     const entries = { a: v.optional(v.string(), "x"), at: v.object({ city: v.optional(v.string(), "Oslo") }) };
     const expected = { a: "x", at: { city: "Oslo" } };
-    expect(defineForm({ schema: v.object(entries) }).resolve().defaultValues).toStrictEqual(expected);
-    expect(defineForm({ schema: v.strictObject(entries) }).resolve().defaultValues).toStrictEqual(expected);
-    expect(defineForm({ schema: v.pipe(v.object(entries), v.check(({ a }) => a !== "")) }).resolve().defaultValues).toStrictEqual(expected);
-    expect(defineForm({ schema: v.pipeAsync(v.objectAsync(entries), v.checkAsync(async ({ a }) => a !== "")) }).resolve().defaultValues).toStrictEqual(expected);
+    expect(defineForm({ fields: merge(v.object(entries)) }).resolve().defaultValues).toStrictEqual(expected);
+    expect(defineForm({ fields: merge(v.strictObject(entries)) }).resolve().defaultValues).toStrictEqual(expected);
+    expect(defineForm({ fields: merge(v.pipe(v.object(entries), v.check(({ a }) => a !== ""))) }).resolve().defaultValues).toStrictEqual(expected);
+    expect(defineForm({ fields: merge(v.pipeAsync(v.objectAsync(entries), v.checkAsync(async ({ a }) => a !== ""))) }).resolve().defaultValues).toStrictEqual(expected);
   });
 
   it("asks for a whole nested object when one of its keys has no default", () => {
     const schema = v.object({ at: v.object({ city: v.optional(v.string(), "Oslo"), street: v.string() }) });
     // @ts-expect-error at has none
-    const missing = defineForm({ schema });
+    const missing = defineForm({ fields: merge(schema) });
     expect(() => missing.resolve()).toThrow("Pass defaultValues");
-    expect(defineForm({ schema, defaultValues: { at: { city: "", street: "" } } }).resolve().defaultValues).toStrictEqual({ at: { city: "", street: "" } });
+    expect(defineForm({ fields: merge(schema), defaultValues: { at: { city: "", street: "" } } }).resolve().defaultValues).toStrictEqual({ at: { city: "", street: "" } });
   });
 });
 
@@ -80,8 +82,8 @@ describe("defaultOf", () => {
   it("fills in for schemas that declare none, inside objects too", () => {
     const schema = v.object({ a: v.string(), b: v.optional(v.string(), "b"), at: v.object({ city: v.string() }), age: v.number() });
     // @ts-expect-error age still has none
-    defineText({ schema });
-    const definition = defineText({ schema, defaultValues: { age: 1 }, extraFields: { note: v.string() } });
+    defineText({ fields: merge(schema) });
+    const definition = defineText({ fields: merge(schema, { note: v.string() }), defaultValues: { age: 1 },});
     expect(definition.resolve().defaultValues).toStrictEqual({ a: "", b: "b", at: { city: "" }, age: 1, note: "" });
   });
 });
@@ -89,13 +91,13 @@ describe("defaultOf", () => {
 // Only compiled.
 const invalid = () => {
   // @ts-expect-error withValidation is missing
-  pipe(define, withFields, withValibot());
+  pipe(define, withFields, withSchema(valibotReader));
   // @ts-expect-error withFields is missing
-  pipe(define, withValibot());
+  pipe(define, withSchema(valibotReader));
   // @ts-expect-error a and b have no default
-  defineForm({ schema: v.object({ a: v.string(), b: v.optional(v.string()), c: v.optional(v.string(), "") }) });
+  defineForm({ fields: merge(v.object({ a: v.string(), b: v.optional(v.string()), c: v.optional(v.string(), "") })) });
   // @ts-expect-error the default is the input
-  defineForm({ schema: v.object({ a: v.pipe(v.string(), v.transform(Number)) }), defaultValues: { a: 1 } });
+  defineForm({ fields: merge(v.object({ a: v.pipe(v.string(), v.transform(Number)) })), defaultValues: { a: 1 } });
 };
 
 it("refuses what doesn't fit at compile time", () => {

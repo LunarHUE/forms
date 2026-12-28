@@ -1,5 +1,5 @@
 import type { FormError } from "../errors.js";
-import { validate, type Field } from "../fields/field.js";
+import { type CheckedField, validate, type Field } from "../fields/field.js";
 import { hasOwn, own } from "../internal/equality.js";
 import { misuse } from "../misuse.js";
 import type { PathMaxDepth } from "../path.js";
@@ -71,7 +71,7 @@ function assertRows(rows: unknown, path: readonly PropertyKey[]): void {
  */
 export function validateRows<Row extends object>(
   check: (rows: Row[]) => ValidatorResult<RowError<NoInfer<Row>>>,
-): <F extends Field<Row[]> & { readonly "~each": true }>(field: F) => F {
+): <F extends Field<Row[]> & { readonly "~each": true }>(field: F) => F & CheckedField {
   const addressed = (rows: Row[]) => {
     const result = check(rows);
     // `concat` takes one error or a list of them.

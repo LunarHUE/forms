@@ -23,7 +23,7 @@ export type OutputConfig<
   Props,
   Result,
   Context = SubmitContext<FieldsetInput<F>, Props>,
-> = FieldsConfig<Options, F, Props, Result, FieldsetOutput<F>, Context> & {
+> = FieldsConfig<Options, F, Props, Result, FieldsetOutput<F>, Context, unknown> & {
   readonly fields: CheckSiblings<F>;
 };
 

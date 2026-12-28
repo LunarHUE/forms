@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from "vitest";
-import { each } from "../../fields/each.js";
-import { field, validate, type FieldInput, type FieldOutput } from "../../fields/field.js";
+import { each, type EachField } from "../../fields/each.js";
+import { type CheckedField, field, validate, type FieldInput, type FieldOutput } from "../../fields/field.js";
 import { schemaField } from "../../fields/schema.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
 import type { SyncField } from "../check.js";
@@ -13,6 +13,8 @@ declare const count: StandardSchemaV1<string, number>;
 const phone = { value: field("") };
 const member = { id: field(0), email: field(""), role: field("user"), address: { city: field(""), zip: field("") }, phones: each(phone) };
 const members = each(member, { keyOf: ({ id }) => id });
+/** The fields after a check, which takes the mark of an unchecked field off. */
+type CheckedMembers = EachField<typeof member> & CheckedField;
 
 describe("RowPath", () => {
   it("names the rows, their fields, groups and nested rows", () => {
@@ -45,7 +47,7 @@ describe("validateRows", () => {
       return rows.map((_row, index) => ({ message: "Taken", path: [index, "email"] as const }));
     });
     const checked = field(members, validate((rows: unknown[]) => (rows.length > 0 ? undefined : { message: "Empty" })), step);
-    expectTypeOf(checked).toEqualTypeOf<typeof members>();
+    expectTypeOf(checked).toEqualTypeOf<CheckedMembers>();
     expectTypeOf<FieldInput<typeof checked>>().toEqualTypeOf<FieldInput<typeof members>>();
     expectTypeOf<FieldOutput<typeof checked>>().toEqualTypeOf<FieldOutput<typeof members>>();
     expectTypeOf(checked).toExtend<SyncField>();
@@ -57,7 +59,7 @@ describe("validateRows", () => {
       rows.flatMap(({ email }, index) => (email === "" ? [{ message: "Empty", path: [index, "email"] }] : []))));
     field(members, validateRows<Pick<Member, "address">>(() => ({ message: "Far", path: [0, "address", "city"] })));
     field(members, validateRows<Pick<Member, "phones">>(() => [{ message: "Same", path: [0, "phones", 1, "value"] }, { message: "Row", path: [0] }]));
-    expectTypeOf(field(members, validateRows((_rows: readonly { id: number }[]) => undefined))).toEqualTypeOf<typeof members>();
+    expectTypeOf(field(members, validateRows((_rows: readonly { id: number }[]) => undefined))).toEqualTypeOf<CheckedMembers>();
     // @ts-expect-error Misspelled.
     validateRows<{ email: string }>((rows) => rows.map((_row, index) => ({ message: "Taken", path: [index, "emial"] })));
   });
@@ -90,7 +92,7 @@ describe("validateRows", () => {
 
   it("refuses a field that isn't an array of such rows", () => {
     const step = validateRows((_rows: { email: string }[]) => undefined);
-    expectTypeOf(field(members, step)).toEqualTypeOf<typeof members>();
+    expectTypeOf(field(members, step)).toEqualTypeOf<CheckedMembers>();
     // @ts-expect-error The rows have no email.
     field(each(phone), step);
     // @ts-expect-error The email is a number.

@@ -19,6 +19,7 @@ import { withFields } from "../with-fields.js";
 import { withRows } from "../with-rows.js";
 import { withSchema } from "../with-schema.js";
 import { withTimedValidation, withValidation } from "../with-validation.js";
+import { merge } from "../merge.js";
 
 const error = (message: string) => ({ message });
 const at = (message: string, ...path: PropertyKey[]) => ({ message, path });
@@ -361,8 +362,7 @@ describe("a blur in a fieldset under a schema for the whole form", () => {
     };
     const { check, asked } = server();
     const { form } = mountDefinition(withSchema()(timed())({
-      schema,
-      fields: { account: fieldset({ user: field(""), code: field("", check) }) },
+      fields: merge(schema, { account: fieldset({ user: field(""), code: field("", check) }) }),
       defaultValues: { name: "" },
     }));
     const account = form.field("account");

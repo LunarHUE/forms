@@ -26,8 +26,9 @@ import {
   withTimedValidation,
   withValidation,
 } from "../../index.js";
-import { withZod } from "../../zod.js";
+import { zodReader } from "../../zod.js";
 import { makeWithUI } from "../ui.js";
+import { merge } from "../merge.js";
 
 const withUI = makeWithUI(() => {});
 const ui = createFormUI({
@@ -97,8 +98,8 @@ test("a factory after a submission step infers its config, intent, reject and lo
   expectTypeOf<PropsOf<typeof timed>>().toEqualTypeOf<{ name: string }>();
   expectTypeOf<FormFrom<typeof timed>>().toHaveProperty("validate");
 
-  const schema = pipe(define, withFields, withValidation, withZod(), saves, withUI(ui))({
-    schema: z.object({ name: z.string().default("Ada"), age: z.number().transform(String) }),
+  const schema = pipe(define, withFields, withValidation, withSchema(zodReader), saves, withUI(ui))({
+    fields: merge(z.object({ name: z.string().default("Ada"), age: z.number().transform(String) })),
     defaultValues: { age: 1 },
     ui: { fields: { Maybe: (_props: { field: { value: string | undefined } }) => "" } },
     onSubmit: (given, { intent }) => given.age + intent.action,

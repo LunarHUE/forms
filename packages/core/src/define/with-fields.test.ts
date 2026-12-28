@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { field, validate, type Field } from "../fields/field.js";
+import { field, type Field } from "../fields/field.js";
 import { fieldset } from "../fields/fieldset.js";
 import { mountDefinition } from "../fixtures/mount.js";
 import { define } from "./define.js";
@@ -12,11 +12,10 @@ interface Summary extends ConfigOption {
   readonly summary?: (values: this["~form"]["input"]) => string;
 }
 const summary = configOption<Summary>("summary");
-const required = (value: string) => (value ? undefined : { message: "Required" });
 const limit = (max: number) => <F extends Field<string>>(target: F) => ({ ...target, maxLength: max });
 
-const address = { street: field("", validate(required)), city: field("Oslo", limit(40)) };
-const contact = { role: field(validate(required)), address: fieldset(address) };
+const address = { street: field(""), city: field("Oslo", limit(40)) };
+const contact = { role: field(limit(40)), address: fieldset(address) };
 const defineFields = pipe(define, withFields);
 
 describe("starting values", () => {
@@ -73,7 +72,7 @@ it("keeps the declarations as they were given", () => {
   const { fields } = defineFields(() => ({ fields: contact, defaultValues: { role: "" } })).resolve();
   expect(fields).toBe(contact);
   expect(fields.address.city.maxLength).toBe(40);
-  expect(fields.role.checks).toEqual([required]);
+  expect(fields.role.maxLength).toBe(40);
 });
 
 describe("a config without fields", () => {

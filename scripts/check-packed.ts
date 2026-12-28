@@ -177,12 +177,13 @@ const consumers: readonly Consumer[] = [
     peers: { [peer]: `packages/core/node_modules/${peer}` },
     exercise: `
       const core = await load("${corePackage}");
-      const { ${peer === "zod" ? "withZod" : "withValibot"}: adapter } = await load("${corePackage}/${peer}");
-      const defineForm = core.pipe(core.define, core.withFields, core.withValidation, adapter());
+      const { ${peer}Reader: reader } = await load("${corePackage}/${peer}");
+      const defineForm = core.pipe(core.define, core.withFields, core.withValidation, core.withSchema(reader));
       const lib = await load("${peer}");
       const role = ${peer === "zod" ? 'lib.string().default("user")' : 'lib.optional(lib.string(), "user")'};
-      const definition = defineForm({ schema: lib.object({ role }) });
-      assert.deepEqual(definition.resolve().defaultValues, { role: "user" });
+      const definition = defineForm({ fields: core.merge(lib.object({ role }), { terms: core.field(true) }), onSubmit: (values) => values });
+      assert.deepEqual(definition.resolve().defaultValues, { role: "user", terms: true });
+      assert.deepEqual((await definition["~mount"]().form.submit()).result, { role: "user", terms: true });
     `,
   })),
   react(16, legacy),

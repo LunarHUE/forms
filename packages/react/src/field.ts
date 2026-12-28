@@ -1,8 +1,12 @@
 import {
   errorId,
+  type FieldHandle,
   type FieldPending,
+  type Fieldset,
   type FieldsetError,
+  type FieldsetHandle,
   type FieldsetHandles,
+  type FormError,
   type FormStateSnapshot,
   type NestedBlur,
   type NestedMembers,
@@ -36,18 +40,49 @@ export interface FieldIds {
   readonly descriptionId: string;
 }
 
-/**
- * What the child of `form.Field` gets: the members of the field's handle, its
- * `value`, `errors`, `touched` and `dirty` as of this render, and the ids of
- * its elements. It is a new object after each change of the field, and the
- * same one otherwise.
- */
-export type FieldView<Handle extends FieldSource> = Handle &
+/** The view of a handle. */
+type HandleView<Handle extends FieldSource> = Handle &
   ReturnType<Handle["get"]> &
   FieldIds & {
     /** The handle itself, which stays the same. Pass it to `useFieldState` or an effect. */
     readonly handle: Handle;
   };
+
+/**
+ * The view of a value or a declaration, and none for a handle. It is in an object, since TypeScript looks through
+ * the constraint of `T` only when that doesn't give `never`. `All` is `T` whole, as `T` itself is split when it is a union.
+ */
+type ValueView<T, All, E> = T extends FieldSource ? { readonly view: never } : { readonly view: HandleView<FieldHandle<All, E>> };
+
+/**
+ * What the child of `form.Field` gets: the members of the field's handle, its
+ * `value`, `errors`, `touched` and `dirty` as of this render, and the ids of
+ * its elements. It is a new object after each change of the field, and the
+ * same one otherwise.
+ *
+ * `T` is the field's value, its declaration or its handle. `E` is the type of
+ * the errors, which a handle already has.
+ *
+ * ```ts
+ * type Name = FieldView<string>;
+ * type Email = FieldView<typeof email>;
+ * type Role = FieldView<RowFieldHandle<Role>>;
+ * ```
+ */
+// Not one condition with both views. In a generic function TypeScript would take the view of a type parameter for
+// either of them. This way only that of the handle is left once the parameter extends a handle.
+export type FieldView<T, E = FormError> = ([T] extends [FieldSource] ? HandleView<T> : never) | ValueView<T, T, E>["view"];
+
+/** A select reads and writes one string from the union `T`. The explicit `value` lets TypeScript infer `T` from the field. */
+export type SelectFieldView<T extends string, E = FormError> = HandleView<FieldHandle<T, E>> & { readonly value: T };
+
+/**
+ * What the child of `form.Field` gets for the fieldset `F`, such as
+ * `FieldsetView<typeof address>`. It has the state of the whole group, and
+ * `field` returns the handle of a field in it. Pass that to a `form.Field` or
+ * `useFieldState` to read the field on its own. `E` is the type of the errors.
+ */
+export type FieldsetView<F extends Fieldset, E = FormError> = HandleView<FieldsetHandle<F, E>>;
 
 /** The part of a form that the types of its `Field` come from. */
 interface FieldsForm {
@@ -86,12 +121,13 @@ export interface FieldComponent<Form extends FieldsForm> {
   <Name extends FieldName<Form>>(props: {
     readonly name: Name;
     readonly field?: undefined;
-    readonly children: (field: FieldView<HandleAt<Form, Name>>) => ReactNode;
+    readonly children: (field: HandleView<HandleAt<Form, Name>>) => ReactNode;
   }): ReactElement;
   /** Takes any handle, such as one in a nested fieldset or a row. */
   <Handle extends FieldSource>(props: {
     readonly field: Handle;
     readonly name?: undefined;
+    // The public type, so that a child in a generic function can name its parameter.
     readonly children: (field: FieldView<Handle>) => ReactNode;
   }): ReactElement;
 }

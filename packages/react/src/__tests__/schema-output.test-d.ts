@@ -5,6 +5,7 @@ import {
   define,
   each,
   field,
+  type FieldsetError,
   type FieldState,
   fieldTiming,
   type HeadlessForm,
@@ -24,6 +25,7 @@ import {
   validateAsync,
   withFields,
   withRows,
+  merge,
   withSchema,
   withTimedValidation,
   withValidation,
@@ -71,7 +73,7 @@ it("types the form, its fields and rows by the input, and onSubmit by the output
     const form = useForm(order, { title: "Lab" });
     expectTypeOf(form).toExtend<HeadlessForm<Input, number>>();
     expectTypeOf(form.get).toEqualTypeOf<HeadlessForm<Input, number>["get"]>();
-    expectTypeOf(useFieldState(form.field("due"))).toEqualTypeOf<FieldState<string>>();
+    expectTypeOf(useFieldState(form.field("due"))).toEqualTypeOf<FieldState<string, FieldsetError>>();
     form.field("due").setValue("2026-01-01");
     // @ts-expect-error due is edited as text
     form.field("due").setValue(new Date());
@@ -136,10 +138,10 @@ declare const signup: StandardSchemaV1<{ email: string; seats: string }, { email
 
 it("mounts forms with one schema and without rows", () => {
   const free = validateAsync(async (_value: string) => undefined);
-  const defineSignup = pipe(define, withFields, withValidation, withSchema());
-  const config = { schema: signup, fields: { email: field("", free) }, extraFields: { terms: field(false) }, defaultValues: { seats: "1" } };
+  const defineSignup = pipe(define, withFields, withValidation, withSchema({ keysOf: () => ["email", "seats"] }));
+  const config = { fields: merge(signup, { email: field("", free), terms: field(false) }), defaultValues: { seats: "1" } };
   const plain = defineSignup({ ...config, onSubmit: async (values) => values.seats });
-  const timed = pipe(define, withFields, withTimedValidation(fieldTiming()), withSchema())({ ...config, onSubmit: async (values) => values.terms });
+  const timed = pipe(define, withFields, withTimedValidation(fieldTiming()), withSchema({ keysOf: () => ["email", "seats"] }))({ ...config, onSubmit: async (values) => values.terms });
   const rowless = pipe(define, withFields, withTimedValidation(fieldTiming()))({ fields: { name: field("") } });
   type Values = { email: string; seats: string; terms: boolean };
   expectTypeOf<InputOf<typeof plain>>().toEqualTypeOf<Values>();
@@ -147,8 +149,8 @@ it("mounts forms with one schema and without rows", () => {
   const useMounted = () => {
     const form = useForm(plain);
     expectTypeOf(form.submit).toEqualTypeOf<HeadlessForm<Values, number>["submit"]>();
-    expectTypeOf(useFieldState(form.field("seats"))).toEqualTypeOf<FieldState<string>>();
-    expectTypeOf(useFieldState(form.field(""))).toEqualTypeOf<FieldState<undefined>>();
+    expectTypeOf(useFieldState(form.field("seats"))).toEqualTypeOf<FieldState<string, FieldsetError>>();
+    expectTypeOf(useFieldState(form.field(""))).toEqualTypeOf<FieldState<undefined, FieldsetError>>();
     // @ts-expect-error there is no such field
     form.field("other");
     // @ts-expect-error there was no withRows

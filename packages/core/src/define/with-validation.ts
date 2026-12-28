@@ -1,6 +1,6 @@
 import type { Field } from "../fields/field.js";
 import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset.js";
-import type { FieldsetMembers } from "../fields/nested-handles.js";
+import type { FieldsetHandles } from "../fields/nested-handles.js";
 import { isPlainObject, own } from "../internal/equality.js";
 import type { FormState } from "../internal/form-state.js";
 import { setIssues } from "../internal/issues.js";
@@ -18,11 +18,17 @@ import type { FormRows, RowsDefine, RowsDefinition } from "./with-rows.js";
 /** What `withRows` adds to a form. `Rows` tells whether that step came before the validation. The fields' handles also have `Extra`. */
 export type RowsMember<F extends Fieldset, Rows extends boolean, Extra = unknown> = Rows extends true ? { readonly rows: FormRows<F, Extra> } : object;
 
+/** The members of a form that checks its fields on submit. The errors on its handles have a `path`. */
+export interface ValidatedMembers<F extends Fieldset> {
+  /** Returns the handle of a top-level field, the same one on every call. */
+  readonly field: FieldsetHandles<F, FieldsetError>;
+}
+
 /** A definition whose `onSubmit` takes the output of its fields. */
 export interface ValidatedDefinition<Options extends ConfigOption, F extends Fieldset, Props, Result, Rows extends boolean = false>
   extends ExtendedDefinition<Options & FieldsOption<F>, FieldsetInput<F>, FieldsetOutput<F>, Props, Result> {
   /** Internal, as in `Definition`. */
-  readonly "~mount": (...props: readonly unknown[]) => DefinitionInstance & { readonly form: RowsMember<F, Rows> & FieldsetMembers<F> };
+  readonly "~mount": (...props: readonly unknown[]) => DefinitionInstance & { readonly form: RowsMember<F, Rows> & ValidatedMembers<F> };
 }
 
 /** What a validation step tells `withSchema` about the define function it made. */

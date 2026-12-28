@@ -19,6 +19,7 @@ import { withRowErrors } from "../with-row-errors.js";
 import { withSchema } from "../with-schema.js";
 import { withReject, withSubmission } from "../with-submission.js";
 import { withTimedValidation, withValidation } from "../with-validation.js";
+import { merge } from "../merge.js";
 
 interface SaveArguments {
   action: "draft" | "publish";
@@ -106,9 +107,8 @@ describe("withSubmission on define", () => {
     // @ts-expect-error The schema has no default.
     defineBooking({ fields: { nights: count } });
 
-    const form = pipe(define, withFields, withTimedValidation(fieldTiming()), withSchema(), saves)((_props: { id: number }) => ({
-      schema: whole,
-      extraFields: { terms: field(false) },
+    const form = pipe(define, withFields, withTimedValidation(fieldTiming()), withSchema({ keysOf: () => ["nights", "guest"] }), saves)((_props: { id: number }) => ({
+      fields: merge(whole, { terms: field(false) }),
       defaultValues: { nights: "1", guest: "Ada" },
       submitDefaults,
       onSubmit: async (values) => values,
@@ -119,7 +119,7 @@ describe("withSubmission on define", () => {
     expectTypeOf(mounted.submit).parameters.toEqualTypeOf<[overrides?: Partial<SaveArguments>]>();
     expectTypeOf(mounted.field("nights").handleBlur).toEqualTypeOf<(this: void) => void>();
     // @ts-expect-error Every form-level field needs a default.
-    defineBooking({ schema: whole, submitDefaults });
+    defineBooking({ fields: merge(whole), submitDefaults });
   });
 
   it("goes last and only once, whatever came before it", () => {

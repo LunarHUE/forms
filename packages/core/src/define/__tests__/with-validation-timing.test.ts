@@ -150,6 +150,8 @@ describe("withTimedValidation", () => {
     rows.remove(b);
     expect(form.get().errors).toEqual({});
     rows.insert(0, task("c", ""));
+    expect(form.get().errors).toEqual({});
+    rows.field(at(rows, 0), "name").handleBlur();
     expect(rows.field(at(rows, 0), "name").get().errors).toEqual([{ message: "Required", path: ["tasks", 0, "name"] }]);
   });
 

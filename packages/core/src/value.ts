@@ -131,7 +131,7 @@ type WidenedItems<T, Seen extends readonly unknown[]> = T extends readonly [infe
 /** True when `A` and `B` are the same type, not just assignable to each other. */
 // `G` appears once on purpose. TypeScript compares the two signatures by identity of `A` and `B` only when `G` is free.
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
-type IsSame<A, B> = (<G>() => G extends A ? 1 : 2) extends <G>() => G extends B ? 1 : 2 ? true : false;
+export type IsSame<A, B> = (<G>() => G extends A ? 1 : 2) extends <G>() => G extends B ? 1 : 2 ? true : false;
 
 /** True when `T` is one of the types in `Seen`. */
 type IsSeen<T, Seen extends readonly unknown[]> = Seen extends readonly [infer Head, ...infer Rest]

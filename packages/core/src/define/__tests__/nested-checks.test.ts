@@ -147,6 +147,9 @@ describe("a check that throws", () => {
     void form.validate(["members", "size"]);
     expect(form.get().issues).toEqual({ members: [at("Not mail: bad", "members", 0, "email")] });
     rows.insert(0, member(4, "broken"));
+    // The check of a new row's field doesn't run before the field's own blur.
+    expect(onFailure).not.toHaveBeenCalled();
+    rows.field(rowAt(0), "email").handleBlur();
     expect(onFailure.mock.calls).toEqual([[[{ path: ["members", 0, "email"], cause: offline }]]]);
     expect(form.get().issues).toEqual({
       members: [at("Not mail: bad", "members", 1, "email")],
@@ -218,7 +221,7 @@ describe("a check that throws", () => {
     form.field("members").handleBlur();
     const [before, list] = [form.get(), rows.get()];
     commits.mockClear();
-    expect(() => { rows.insert(0, member(3, "broken")); }).toThrow("undo");
+    expect(() => { rows.set(rowAt(1), member(2, "broken")); }).toThrow("undo");
     expect(form.get()).toBe(before);
     expect(rows.get().rows).toEqual(list.rows);
     expect(commits).not.toHaveBeenCalled();

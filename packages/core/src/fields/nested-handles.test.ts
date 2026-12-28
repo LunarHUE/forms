@@ -16,7 +16,9 @@ import { fieldset } from "./fieldset.js";
 
 const required = (value: string) => (value ? undefined : { message: "Required" });
 const address = fieldset({ street: field("Main"), city: field("Oslo", validate(required)), geo: fieldset({ lat: field(1), lng: field(2) }), spot: field({ x: 0, y: 0 }) });
-const contact = withFields(define)({ fields: { name: field("Ada"), address, plain: field({ a: 1 }) } });
+/** For forms that never validate. */
+const unchecked = fieldset({ ...address, city: field("Oslo") });
+const contact = withFields(define)({ fields: { name: field("Ada"), address: unchecked, plain: field({ a: 1 }) } });
 
 interface LooseGroup {
   readonly key: string;
@@ -141,7 +143,7 @@ describe("nested field handles", () => {
   });
 
   it("work in a form whose config is a callback, and not without fields", () => {
-    const made = withFields(define)(({ city }: { city: string }) => ({ fields: { address }, defaultValues: { address: { city } } }));
+    const made = withFields(define)(({ city }: { city: string }) => ({ fields: { address: unchecked }, defaultValues: { address: { city } } }));
     expect(mountDefinition(made, { city: "Rome" }).form.field("address").field("city").get().value).toBe("Rome");
     expect(mountDefinition(withFields(define)({ defaultValues: { address: { city: "" } } })).form.field("address")).not.toHaveProperty("field");
   });
@@ -168,7 +170,7 @@ describe("nested field handles", () => {
   it("show rejected errors, which a later success clears unless somebody wrote them again", async () => {
     let fail = true;
     const definition = withRowErrors(pipe(define, withFields, withRows, withReject))({
-      fields: { address, people: each({ id: field(""), home: address }) },
+      fields: { address: unchecked, people: each({ id: field(""), home: unchecked }) },
       defaultValues: { people: [{ id: "a", home: { street: "", city: "", geo: { lat: 0, lng: 0 }, spot: { x: 0, y: 0 } } }] },
       onSubmit: (_values, { reject }) => {
         if (fail) reject({ "address.city": { message: "No city" }, "address.street": { message: "No street" }, "people.0.home.city": { message: "No home" } });
@@ -284,7 +286,7 @@ describe("fieldsets in rows", () => {
 });
 
 describe("rows.append", () => {
-  const defineRows = pipe(define, withFields, withRows);
+  const defineRows = pipe(define, withFields, withRows, withValidation);
 
   it("adds a row from the fields' own defaults and what it is given", () => {
     let next = 0;
@@ -357,7 +359,7 @@ describe("a reused fieldset", () => {
 
   it("is shared by forms that don't affect each other", () => {
     const [first, second] = [mountDefinition(shared).form, mountDefinition(shared).form];
-    const other = mountDefinition(withFields(define)({ fields: { billing: place } })).form;
+    const other = mountDefinition(pipe(define, withFields, withValidation)({ fields: { billing: place } })).form;
     first.field("billing").field("geo").field("lat").setValue(5);
     expect([second, other].map((form) => form.field("billing").field("geo").field("lat").get())).toEqual([
       { value: 1, dirty: false, touched: false, errors: [] },

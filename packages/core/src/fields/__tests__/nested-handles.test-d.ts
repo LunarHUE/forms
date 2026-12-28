@@ -13,12 +13,14 @@ import { mountDefinition } from "../../fixtures/mount.js";
 import type { StateHandle } from "../../internal/field-handle.js";
 import type { StandardSchemaV1 } from "../../standard-schema.js";
 import { each } from "../each.js";
-import { field, validate } from "../field.js";
+import { field, type Field } from "../field.js";
 import { fieldset } from "../fieldset.js";
+import { merge } from "../../define/merge.js";
 
-const required = validate((value: string) => (value ? undefined : { message: "Required" }));
+/** A step that adds nothing, for a field without a default. */
+const text = <F extends Field<string>>(target: F) => target;
 const address = fieldset({ city: field(""), geo: fieldset({ lat: field(0) }), spot: field({ x: 0 }) });
-const fields = { name: field(""), address, people: each({ id: field(""), role: field(required), home: address }) };
+const fields = { name: field(""), address, people: each({ id: field(""), role: field(text), home: address }) };
 declare const whole: StandardSchemaV1<{ name: string; address: { city: string; geo: { lat: number }; spot: { x: number } } }>;
 
 it("types the handles of declared fieldsets at every depth", () => {
@@ -47,16 +49,16 @@ it("goes through the other steps", () => {
   const rows = mountDefinition(pipe(define, withFields, withRows)({ fields, defaultValues })).form;
   expectTypeOf(rows.field("address").field("city")).toEqualTypeOf<StateHandle<string>>();
   const checked = mountDefinition(pipe(define, withFields, withRows, withValidation)({ fields })).form;
-  expectTypeOf(checked.field("address").field("city")).toEqualTypeOf<StateHandle<string>>();
+  expectTypeOf(checked.field("address").field("city")).toEqualTypeOf<StateHandle<string, FieldsetError>>();
   const timed = mountDefinition(pipe(define, withFields, withTimedValidation(fieldTiming()))({ fields })).form;
   timed.field("address").handleBlur();
   expectTypeOf(timed.field("address").field("city")).toEqualTypeOf<StateHandle<string, FieldsetError> & NestedBlur>();
   expectTypeOf(timed.field("address").field("city")).not.toHaveProperty("pending");
   const rejecting = mountDefinition(pipe(define, withFields, withRows, withReject)({ fields })).form;
   expectTypeOf(rejecting.field("address").field("city")).toEqualTypeOf<StateHandle<string>>();
-  const schema = mountDefinition(pipe(define, withFields, withValidation, withSchema())({ schema: whole, fields: { address }, defaultValues: { name: "" } })).form;
+  const schema = mountDefinition(pipe(define, withFields, withValidation, withSchema())({ fields: merge(whole, { address }), defaultValues: { name: "" } })).form;
   expectTypeOf(schema.field("address").field("city").get().value).toEqualTypeOf<string>();
-  expectTypeOf(schema.field("")).toEqualTypeOf<StateHandle<undefined>>();
+  expectTypeOf(schema.field("")).toEqualTypeOf<StateHandle<undefined, FieldsetError>>();
 });
 
 it("types a fieldset in a row and what append takes", () => {

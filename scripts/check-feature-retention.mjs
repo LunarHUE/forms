@@ -74,19 +74,21 @@ const mounting = [
   "internal/memo",
   "internal/transaction",
   "internal/write",
+  // The error for a wrong call, here `submit` inside `run`.
+  "misuse",
   "submission/engine",
 ];
 // What `withRows` uses. Only its own form has the first two, and any mounted form has the rest.
-const rowModules = ["fields/cells", "fields/field", "fields/fieldset", "fields/keyed-rows", "fields/nesting", "fields/rows", "fields/scoped-handle", "internal/equality", "internal/find-row", "internal/form-state", "internal/memo", "internal/write", "validation/follow-rows"];
+const rowModules = ["fields/cells", "fields/field", "fields/fieldset", "fields/keyed-rows", "fields/nesting", "fields/rows", "fields/scoped-handle", "internal/equality", "internal/find-row", "internal/form-state", "internal/memo", "internal/write", "misuse", "validation/follow-rows"];
 for (const root of ["core", "react", "solid"]) {
   /** @type {[string, string[]][]} */
   const cases = [
     ["define", mounting],
     ["bindField", ["features/bind-field", "internal/equality"]],
-    ["configOption", ["define/extension"]],
-    ["field", ["fields/field", "internal/equality"]],
+    ["configOption", ["define/extension", "misuse"]],
+    ["field", ["fields/field", "internal/equality", "misuse"]],
     ["mask", ["fields/mask"]],
-    ["withFields", ["define/extension", "define/with-fields", "fields/field", "fields/fieldset", "fields/nesting", "internal/equality"]],
+    ["withFields", ["define/extension", "define/with-fields", "fields/field", "fields/fieldset", "fields/nesting", "internal/equality", "misuse"]],
     ["each", ["fields/cells", "fields/each", "fields/scoped-handle", "internal/equality", "internal/find-row", "internal/form-state", "internal/memo", "validation/follow-rows", "validation/reconcile-rows"]],
     ["withRows", ["define/with-rows", ...rowModules]],
     ["pipe", ["define/pipe"]],
@@ -175,7 +177,7 @@ for (const root of ["core", "react", "solid"]) {
     const core = modules.flatMap((id) => /\/packages\/core\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []).toSorted();
     const plain = [...new Set([...mounting, ...fields, "define/with-rows", ...rowModules])];
     const checks = ["define/with-output", "define/with-validation", "fields/schema", "internal/issues", "validation/check", "validation/fieldset", "validation/fieldset-issues"];
-    const timings = ["define/field-timing", "validation/dependencies", "validation/fieldset-timing", "validation/timing"];
+    const timings = ["define/field-timing", "validation/dependencies", "validation/fieldset-timing", "validation/part-checks", "validation/row-writes", "validation/timing"];
     const name = `${root}, ${timed ? "withTimedValidation" : `${checked ? "with" : "without"} withValidation`}`;
     assert.deepEqual(core, [...plain, ...(checked ? checks : []), ...(timed ? timings : [])].toSorted(), `${name}, core modules`);
     // None can have features, so none collects their cleanups.
@@ -184,17 +186,23 @@ for (const root of ["core", "react", "solid"]) {
 }
 
 // A schema can return a promise without pulling in the async field runner.
+// Only `merge` takes a schema for the whole form, so `withSchema` alone ships nothing for one.
 for (const root of ["core", "react", "solid"]) {
-  for (const schema of [false, true]) {
+  for (const [step, merged, expected] of /** @type {[string, boolean, string[]][]} */ ([
+    ["", false, []],
+    ["withSchema", false, ["define/schema-fields", "define/schema-step", "define/with-schema"]],
+    ["withSchema", true, ["define/merge", "define/schema-fields", "define/schema-step", "define/with-schema", "validation/whole-schema"]],
+  ])) {
     const { modules } = await bundle("form-schema", `
-      import { withSchema, withValidation } from "../packages/${root}/dist/esm/index.js";
+      import { merge, withSchema, withValidation } from "../packages/${root}/dist/esm/index.js";
       import { define, withFields, withRows } from "../packages/${root}/dist/esm/index.js";
-      export const defineForm = ${schema ? "withSchema()(withValidation(withFields(define)))" : "withValidation(withFields(define))"};
+      export const defineForm = ${step ? `${step}()(withValidation(withFields(define)))` : "withValidation(withFields(define))"};
+      ${merged ? "export const make = (schema) => defineForm({ fields: merge(schema) });" : ""}
     `);
     const core = modules.flatMap((id) => /\/packages\/core\/dist\/esm\/(.+)\.js$/.exec(id)?.[1] ?? []);
-    const added = ["define/with-schema", "validation/whole-schema"];
+    const added = core.filter((id) => /^define\/(?:merge$|.*schema)|whole-schema$/.test(id)).toSorted();
     assert.ok(!core.includes("validation/validate-async"), `${root}, validation without validateAsync`);
-    assert.deepEqual(core.filter((id) => added.includes(id)).toSorted(), schema ? added : [], `${root}, withSchema`);
+    assert.deepEqual(added, expected, `${root}, ${step || "no schema step"}${merged ? " with merge" : ""}`);
     assert.deepEqual(core.filter((id) => /nested-handles|with-rows|field-timing|fieldset-timing|reconcile-rows|find-row/.test(id)), [], `${root}, nested handles, rows and timings`);
     assert.deepEqual(modules.filter((id) => /packages\/schema|node_modules\/(zod|valibot)/.test(id)), [], `${root}, schema libraries`);
   }
@@ -210,14 +218,16 @@ const featureSteps = [
   ["withBaselineOnSubmit()", ["baseline-on-submit", "rebase-plan"]],
   ["withPersist('draft')", ["connection", "journal", "persist"]],
   ["withRebase()", ["rebase", "rebase-plan"]],
+  ["withRebase(rebaseRows)", ["rebase", "rebase-plan", "rebase-rows"]],
   ["withStore(store)", ["bind", "connection", "journal"]],
   ["withStore(store), withHistory()", ["bind", "connection", "history", "journal"]],
   ["withStoreRebase(store)", ["bind", "connection", "journal", "rebase", "rebase-plan"]],
+  ["withStoreRebase(store, { rows: rebaseRows })", ["bind", "connection", "journal", "rebase", "rebase-plan", "rebase-rows"]],
 ];
 for (const root of ["core", "react", "solid"]) {
   for (const [steps, features] of featureSteps) {
     const { modules } = await bundle("feature-steps", `
-      import { withAutosave, withBaselineOnSubmit, withFeatures, withHistory, withPersist, withRebase, withStore, withStoreRebase } from "../packages/${root}/dist/esm/index.js";
+      import { rebaseRows, withAutosave, withBaselineOnSubmit, withFeatures, withHistory, withPersist, withRebase, withStore, withStoreRebase } from "../packages/${root}/dist/esm/index.js";
       import { define } from "../packages/${root}/dist/esm/index.js";
       const plain = config => define(config);
       export const make = (config, store) => ${steps ? `withFeatures(plain(config), ${steps})` : "plain(config)"};
@@ -226,10 +236,10 @@ for (const root of ["core", "react", "solid"]) {
     const kept = core.filter((id) => id.startsWith("features/")).toSorted();
     const expected = features.length > 0 ? [...features, "feature", "plan"].map((id) => `features/${id}`).toSorted() : [];
     assert.deepEqual(kept, expected, `${root} build with "${steps}", features`);
-    // Only a rebase brings the baseline's rows, and no other step brings any.
-    const rebases = features.includes("rebase");
-    assert.equal(core.includes("fields/baseline-rows"), rebases, `${root} build with "${steps}", baseline rows`);
-    if (!rebases) assert.deepEqual(core.filter((id) => /^(fields|define)\/.*rows$/.test(id)), [], `${root} build with "${steps}", rows`);
+    // Only `rebaseRows` brings row code. A rebase without it is as free of rows as any other step.
+    const mergesRows = features.includes("rebase-rows");
+    for (const id of ["fields/baseline-rows", "fields/merge-rows"]) assert.equal(core.includes(id), mergesRows, `${root} build with "${steps}", ${id}`);
+    if (!mergesRows) assert.deepEqual(core.filter((id) => /^(fields|define)\/.*rows$/.test(id)), [], `${root} build with "${steps}", rows`);
     const saves = ["submission/autosave-engine", "submission/quiet-saves", "submission/watch"];
     assert.deepEqual(core.filter((id) => saves.includes(id)).toSorted(), steps === "withAutosave()" ? saves : [], `${root} build with "${steps}", quiet saves`);
     assert.deepEqual(core.filter((id) => /^(plugins|store)(\/|$)/.test(id)), [], `${root} build with "${steps}", 0.2 modules`);
@@ -247,6 +257,18 @@ for (const mode of ["development", "production"]) {
   assert.equal(warnings.length, mode === "development" ? 1 : 0);
   if (mode === "development") assert.match(warnings[0], /useForm got a new definition/);
   else assert.doesNotMatch(code, /useForm got a new definition/);
+}
+
+// The errors for wrong calls name the packaged guide in development only.
+for (const root of ["core", "react", "solid"]) {
+  for (const mode of ["development", "production"]) {
+    const { code } = await bundle("guide", `
+      import { define, pipe, withFields, withRebase, withRows } from "../packages/${root}/dist/esm/index.js";
+      export const make = config => withRebase()(pipe(define, withFields, withRows)(config));
+    `, mode);
+    assert.ok(code.includes("This form has rows."), `${root} ${mode} build, message`);
+    assert.equal(code.includes("SKILL.md"), mode === "development", `${root} ${mode} build, guide path`);
+  }
 }
 
 // A flat form must not load the editor's row machinery through a shared chunk.

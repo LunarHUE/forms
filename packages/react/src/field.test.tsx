@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { type ReactNode, StrictMode, Suspense, use } from "react";
+import { type ReactNode, StrictMode, Suspense, use, useState } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,8 @@ import {
   errorId,
   field,
   fieldset,
+  type FieldsetView,
+  type FieldView,
   fieldTiming,
   type HeadlessForm,
   type MountedForm,
@@ -171,6 +173,59 @@ describe("form.Field", () => {
     fireEvent.click(screen.getByText("read"));
     const values = { address: { city: "Bergen" }, members: [{ id: 1, email: "a" }, { id: 2, email: "c" }] };
     expect(read.mock.calls).toEqual([[[values, [false, true]]]]);
+  });
+
+  it("subscribes a fieldset's view to the group, and each child only where a Field reads it", () => {
+    const address = fieldset({ street: field("Main"), city: field("Oslo") });
+    const customer = pipe(define, withFields)({ fields: { name: field("Ada"), address } });
+    const commits: Commits = new Map();
+    const subscribed = vi.fn<(key: string) => void>();
+    const Text = ({ field: view, label }: { readonly field: FieldView<string>; readonly label: string }) => {
+      useCommits(commits, label);
+      return <input {...textProps(view)} aria-label={label} />;
+    };
+    /** Reads the group's state, and takes the handle of a child without rendering it. */
+    const Summary = ({ view }: { readonly view: FieldsetView<typeof address> }) => {
+      useCommits(commits, "group");
+      const street = view.field("street");
+      return <output>{`${street.key} ${view.value.city} ${view.dirty}`}</output>;
+    };
+    function Page() {
+      const made = useForm(customer);
+      const group = made.field("address");
+      // The same function on each render, since another one subscribes again.
+      const [spied] = useState(() => {
+        const watch = <H extends { readonly key: string; subscribe(this: void, listener: () => void): () => void }>(handle: H): H => ({
+          ...handle,
+          subscribe: (listener: () => void) => {
+            subscribed(handle.key);
+            return handle.subscribe(listener);
+          },
+        });
+        const street = watch(group.field("street"));
+        const cityHandle = watch(group.field("city"));
+        const children = new Map<string, object>([["street", street], ["city", cityHandle]]);
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+        return { ...watch(group), field: ((key: string) => children.get(key)) as typeof group.field };
+      });
+      return (
+        <>
+          <made.Field field={spied}>{(view) => <Summary view={view} />}</made.Field>
+          <made.Field field={spied.field("city")}>{(view) => <Text field={view} label="city" />}</made.Field>
+          <made.Field name="name">{(view) => <Text field={view} label="name" />}</made.Field>
+        </>
+      );
+    }
+    render(<Page />);
+    expect(new Set(subscribed.mock.calls.map(([key]) => key))).toEqual(new Set(["address", "city"]));
+    expect(text()).toBe("street Oslo false");
+    commits.clear();
+    fireEvent.change(input("name"), { target: { value: "Grace" } });
+    expect(Object.fromEntries(commits)).toEqual({ name: 1 });
+    commits.clear();
+    fireEvent.change(input("city"), { target: { value: "Bergen" } });
+    expect(Object.fromEntries(commits)).toEqual({ group: 1, city: 1 });
+    expect(text()).toBe("street Bergen true");
   });
 });
 

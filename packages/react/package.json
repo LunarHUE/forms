@@ -145,9 +145,9 @@
       "limit": "6.5 kB"
     },
     {
-      "name": "react, define + fields + submit validation + withSchema",
+      "name": "react, define + fields + submit validation + withSchema + merge",
       "import": {
-        "dist/esm/index.js": "{ define, field, withFields, useForm, useFieldState, useTextRef, validate, withSchema, withValidation }"
+        "dist/esm/index.js": "{ define, field, merge, withFields, useForm, useFieldState, useTextRef, validate, withSchema, withValidation }"
       },
       "limit": "8 kB"
     }

@@ -1,5 +1,12 @@
 import type { $ZodType, $ZodTypes } from "zod/v4/core";
 
+/** What a project writes for `merge` to tell the fields that its Zod schema lacks. */
+export function keysOf(schema: unknown): readonly string[] | undefined {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion, no-underscore-dangle
+  const { def } = (schema as $ZodTypes)._zod;
+  return def.type === "pipe" ? keysOf(def.in) : def.type === "object" ? Object.keys(def.shape) : undefined;
+}
+
 /** What a project writes for `withSchema` to read defaults from its Zod schemas. Core has none. */
 export function defaultOf(schema: $ZodType): { readonly value: unknown } | undefined {
   // Every Zod schema is one of these classes, and `def.type` tells them apart.

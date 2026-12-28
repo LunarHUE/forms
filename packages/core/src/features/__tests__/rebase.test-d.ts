@@ -1,3 +1,4 @@
+import { rebaseRows } from "../rebase-rows.js";
 import { describe, expectTypeOf, it } from "vitest";
 import { define } from "../../define/define.js";
 import { fieldTiming } from "../../define/field-timing.js";
@@ -32,7 +33,7 @@ describe("rebase", () => {
 
   it("fits forms with rows and timed checks", () => {
     const team = pipe(define, withFields, withRows, withTimedValidation(fieldTiming()))({ fields: { members: each({ id: field(0) }, { keyOf: ({ id }) => id }) } });
-    const { form } = mountDefinition(withPlan(team, (plan, made, update) => pipe(plan, rebase(made, update))));
+    const { form } = mountDefinition(withPlan(team, (plan, made, update) => pipe(plan, rebase(made, update, rebaseRows))));
     expectTypeOf(form.rebase).toBeCallableWith({ members: [{ id: 1 }] }, take);
     // @ts-expect-error An id is a number.
     form.rebase({ members: [{ id: "1" }] }, take);

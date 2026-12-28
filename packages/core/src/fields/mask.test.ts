@@ -12,6 +12,7 @@ import { each } from "./each.js";
 import { field, validate } from "./field.js";
 import { fieldset } from "./fieldset.js";
 import { mask } from "./mask.js";
+import { merge } from "../define/merge.js";
 
 const decimal = {
   input: (text: string) => text.replace(",", "."),
@@ -95,7 +96,7 @@ describe("a masked top-level field", () => {
 
   it("uses the last mask, and keeps it through later steps", () => {
     const check = vi.fn<(value: string) => undefined>();
-    const { form } = mountDefinition(defineFields({ fields: { code: field(field("", mask(decimal)), upper, validate(check)) } }));
+    const { form } = mountDefinition(pipe(define, withFields, withValidation)({ fields: { code: field(field("", mask(decimal)), upper, validate(check)) } }));
     expect(form.field("code").handleInput?.("a,b")).toBe("A,B");
     expect(form.field("code")).not.toHaveProperty("formatBlur");
   });
@@ -203,7 +204,7 @@ describe("a mask with validation", () => {
       "~standard": { version: 1, vendor: "test", validate: (value) => ({ value: value as { code: string } }) },
     };
     const { form } = mountDefinition(
-      pipe(define, withFields, withValidation, withSchema())({ schema, fields: { code: field("", upper) }, onSubmit: ({ code }) => code }),
+      pipe(define, withFields, withValidation, withSchema())({ fields: merge(schema, { code: field("", upper) }), onSubmit: ({ code }) => code }),
     );
     form.field("code").handleInput?.("ab");
     expect(await form.submit()).toMatchObject({ status: "succeeded", result: "AB" });

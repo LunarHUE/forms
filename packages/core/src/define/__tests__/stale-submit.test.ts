@@ -16,6 +16,7 @@ import { withRows } from "../with-rows.js";
 import { withSchema } from "../with-schema.js";
 import { withSubmission } from "../with-submission.js";
 import { withTimedValidation, withValidation } from "../with-validation.js";
+import { merge } from "../merge.js";
 
 // Edits while a submit validates, which can make the errors it finds stale.
 
@@ -45,7 +46,7 @@ describe("a submit whose errors all became stale", () => {
   it("is cancelled when a sibling edit outdates an asynchronous schema", async () => {
     const { schema, answer } = slowAccount();
     const onSubmit = vi.fn<() => void>();
-    const form = mountDefinition(pipe(define, withFields, withValidation, withSchema())({ schema, defaultValues: { password: "a", again: "b" }, onSubmit }));
+    const form = mountDefinition(pipe(define, withFields, withValidation, withSchema())({ fields: merge(schema), defaultValues: { password: "a", again: "b" }, onSubmit }));
     const submission = form.submit();
     form.field("password").setValue("b");
     answer.resolve(undefined);
@@ -95,7 +96,7 @@ describe("a submit whose errors all became stale", () => {
     const engine = quietSaves(createSubmissionEngine, ({ auto }: { auto: boolean }) => auto, { queue: true });
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const { form } = pipe(withEngine(engine as typeof createSubmissionEngine), withFields, withValidation, withSchema(), withSubmission<{ auto: boolean }>())({
-      schema,
+      fields: merge(schema),
       defaultValues: { password: "a", again: "b" },
       submitDefaults: { auto: false },
       onSubmit: ({ secret }) => secret,
@@ -113,7 +114,7 @@ describe("a submit during which a sibling was edited", () => {
   it("still submits the output of values that were valid", async () => {
     const { schema, answer } = slowAccount();
     const form = mountDefinition(pipe(define, withFields, withValidation, withSchema())({
-      schema,
+      fields: merge(schema),
       defaultValues: { password: "a", again: "a" },
       onSubmit: ({ secret }, { input }) => [secret, input.again],
     }));

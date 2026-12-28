@@ -92,7 +92,7 @@ it("adds validate, handleBlur and pending to a timed form, and keeps the rest", 
 
 it("leaves the other forms without them", () => {
   const checked = pipe(define, withFields, withRows, withValidation)({ fields });
-  const rowed = pipe(define, withFields, withRows)({ fields: { lines } });
+  const rowed = pipe(define, withFields, withRows)({ fields: { lines: each({ id: field("") }) } });
   const plain = define({ defaultValues: { title: "" } });
   const mounted = () => {
     const forms = [createForm(checked), createForm(rowed), createForm(plain)] as const;

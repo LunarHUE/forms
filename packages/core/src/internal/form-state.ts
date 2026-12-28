@@ -42,10 +42,15 @@ export interface CheckMark {
   readonly older?: CheckMark | undefined;
 }
 
-/** A field in a fieldset or a row that had its first check on its own. The object is its identity, which follows the row. */
+/**
+ * A field in a fieldset or a row that had its first check on its own, or a new row whose fields
+ * wait for theirs. The object is its identity, which follows the row.
+ */
 export interface CheckPart {
   /** Its current path. A row that is gone has the index -1. */
   readonly path: (this: void) => readonly (string | number)[];
+  /** Set on a row that was added to an array. Its fields wait for their own first checks. */
+  readonly waits?: true;
 }
 
 /**
@@ -56,7 +61,8 @@ export interface CheckPart {
  * A mark that is itself a key is a check whose delay a blur wants to end. It
  * is in here so that a `run` that throws takes that back too.
  *
- * While a field has a `CheckPart` in here, only its parts had their first check.
+ * While a field has a `CheckPart` in here that is in no waiting row and doesn't wait itself, only
+ * such parts had their first check. With other parts the whole field had it, except for the rows that wait.
  */
 export type FirstChecks = ReadonlyMap<string | CheckMark | CheckPart, CheckMark | undefined>;
 

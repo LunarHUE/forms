@@ -18,7 +18,7 @@ const other = (_change: { values?: { count: number } }) => {};
 describe("baselineOnSubmit", () => {
   it("takes forms with and without fields, and needs no other feature", () => {
     const { form } = mountDefinition(withPlan(definition, (plan, made, update) => pipe(plan, baselineOnSubmit(made, update))));
-    expectTypeOf(form.baselineOnSubmit).toEqualTypeOf<void>();
+    expectTypeOf(form).not.toHaveProperty("baselineOnSubmit");
     expectTypeOf(form.get().baseline.title).toEqualTypeOf<string>();
     const fields = mountDefinition(withPlan(
       pipe(define, withFields, withRows, withTimedValidation(fieldTiming()))({ fields: { title: field(""), rows: each({ id: field(0) }) }, onSubmit: () => {} }),

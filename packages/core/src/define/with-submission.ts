@@ -3,7 +3,7 @@ import type { Fieldset, FieldsetInput, FieldsetOutput } from "../fields/fieldset
 import type { FieldsetMembers } from "../fields/nested-handles.js";
 import type { FormState } from "../internal/form-state.js";
 import { submissionArguments, type SingleShape } from "../submission/arguments.js";
-import { placeErrors, type ErrorPlacement, type RejectReport, type SubmittedErrors, type SuccessOf } from "../submission/place.js";
+import { placeErrors, type ErrorPlacement, type Reject, type SubmittedErrors, type SuccessOf } from "../submission/place.js";
 import { trackRejected, type RejectedErrors } from "../submission/rejected.js";
 import type {
   Definition,
@@ -23,9 +23,8 @@ import { prepareMount } from "./prepare-mount.js";
 import type { FieldsConfig, FieldsOption } from "./with-fields.js";
 import type { FieldsetError, OutputConfig } from "./with-output.js";
 import type { FormRows } from "./with-rows.js";
-import type { FormFields, FormOutput, SchemaConfig, SchemaDefine, SchemaFieldset, SchemaFormMembers } from "./with-schema.js";
-import type { OthersOf, RowsMember, ValidatedKind } from "./with-validation.js";
-import type { StandardSchemaV1 } from "../standard-schema.js";
+import type { FormFields, FormOutput, SchemaConfig, SchemaDefine, SchemaFieldsInput, SchemaFormMembers, SchemaPart } from "./with-schema.js";
+import type { OthersOf, RowsMember, ValidatedKind, ValidatedMembers } from "./with-validation.js";
 
 /** What `onSubmit` gets besides the values in a form made with `withSubmission` or `withReject`. */
 export interface SubmissionContext<Input, Props, Intent> extends IntentContext<Input, Props, Intent> {
@@ -41,8 +40,13 @@ export interface SubmissionContext<Input, Props, Intent> extends IntentContext<I
    * The errors that are still there when a later submit succeeds are cleared,
    * together with the change of status. A `setErrors` on the field makes all it
    * writes manual, so those stay, even if they came from `reject`.
+   *
+   * TypeScript refuses names that the form doesn't have, also computed ones. It
+   * takes a `Record<string, FormError>` and the optional names of a server's own
+   * type. Those that are no field come back as `unknown`, for the caller to show.
+   * Errors can hold more than a message, and the report keeps their type.
    */
-  readonly reject: (this: void, errors?: SubmittedErrors<Input>) => RejectReport<ErrorPlacement<Input>>;
+  readonly reject: Reject<Input>;
 }
 
 /** `true` after `withRowErrors`, `false` for a `reject` of top-level fields, and `"none"` after `withIntent`, which has no `reject`. */
@@ -217,16 +221,17 @@ export type SubmissionFieldsConfig<Options extends ConfigOption, F extends Field
 export interface SubmissionFieldsDefine<Options extends ConfigOption, Args, Nested extends RejectKind = false> {
   /** Only a type, as in `SubmissionDefine`. */
   readonly "~submitted"?: { readonly from: "fields"; readonly base: Options; readonly args: Args; readonly nested: Nested };
-  <F extends Fieldset, Output = FieldsetInput<F>, Props = undefined, Result = undefined, Defaults extends DefaultsFor<Args> = undefined>(
-    config:
-      | SubmissionFieldsConfig<Options, F, Output, Props, Result, Args, Defaults, Nested>
-      | ((props: Props) => SubmissionFieldsConfig<Options, F, Output, Props, Result, Args, Defaults, Nested>),
-  ): SubmissionDefinition<Options & FieldsOption<F>, FieldsetInput<F>, Output, Props, Result, Args, SubmitCall<Args, Defaults>, FieldsetMembers<F>, Nested>;
   <Input extends object, Output = Input, Props = undefined, Result = undefined, Defaults extends DefaultsFor<Args> = undefined>(
     config:
       | (SubmissionValuesConfig<Options, Input, Output, Props, Result, Args, Defaults, Nested> & { readonly fields?: undefined })
       | ((props: Props) => SubmissionValuesConfig<Options, Input, Output, Props, Result, Args, Defaults, Nested> & { readonly fields?: undefined }),
   ): SubmissionDefinition<Options, Input, Output, Props, Result, Args, SubmitCall<Args, Defaults>, object, Nested>;
+  // Last, as in `FieldsDefine`.
+  <F extends Fieldset, Output = FieldsetInput<F>, Props = undefined, Result = undefined, Defaults extends DefaultsFor<Args> = undefined>(
+    config:
+      | SubmissionFieldsConfig<Options, F, Output, Props, Result, Args, Defaults, Nested>
+      | ((props: Props) => SubmissionFieldsConfig<Options, F, Output, Props, Result, Args, Defaults, Nested>),
+  ): SubmissionDefinition<Options & FieldsOption<F>, FieldsetInput<F>, Output, Props, Result, Args, SubmitCall<Args, Defaults>, FieldsetMembers<F>, Nested>;
 }
 
 /** The same after `withRows`. */
@@ -278,25 +283,22 @@ export interface SubmissionValidatedDefine<Kind extends ValidatedKind, Args, Nes
     Result,
     Args,
     SubmitCall<Args, Defaults>,
-    RowsMember<F, Kind["rows"], BlurOf<Kind["timed"]>> & (Kind["timed"] extends true ? TimedMembers<F> : FieldsetMembers<F, ErrorOf<Nested>>),
+    RowsMember<F, Kind["rows"], BlurOf<Kind["timed"]>> & (Kind["timed"] extends true ? TimedMembers<F> : ValidatedMembers<F>),
     Nested
   >;
 }
 
-export type SubmissionSchemaConfig<Kind extends ValidatedKind, Known, S extends StandardSchemaV1 | undefined, F, X, Props, Result, Args, Defaults, Read, Nested extends RejectKind> = {
-  readonly schema?: S;
-  readonly fields?: F;
-  readonly extraFields?: X;
-  // The rest only checks these three. Not `Omit`, through which the handler would still get the smaller context.
-} & Pick<SchemaConfig<Kind["options"], Known, S, F, X, Props, Result, Read>, "schema" | "fields" | "extraFields" | "defaultValues"> &
-  OptionsFor<Kind["options"], FieldsetInput<FormFields<S, F, X, Known, Read>>, FormOutput<S, F, X, Known>, Props, SuccessOf<Result>> &
+export type SubmissionSchemaConfig<Kind extends ValidatedKind, Known, M, Props, Result, Args, Defaults, Read, Nested extends RejectKind> =
+  // The rest only checks these. Not `Omit`, through which the handler would still get the smaller context.
+  Pick<SchemaConfig<Kind["options"], Known, M, Props, Result, Read>, "fields" | "defaultValues"> &
+  OptionsFor<Kind["options"], FieldsetInput<FormFields<M, Known, Read>>, FormOutput<M, Known>, Props, SuccessOf<Result>> &
   Pick<
     DefinitionConfig<
-      NoInfer<FieldsetInput<FormFields<S, F, X, Known, Read>>>,
-      NoInfer<FormOutput<S, F, X, Known>>,
+      NoInfer<FieldsetInput<FormFields<M, Known, Read>>>,
+      NoInfer<FormOutput<M, Known>>,
       Props,
       Result,
-      ContextFor<Nested, NoInfer<FieldsetInput<FormFields<S, F, X, Known, Read>>>, Props, Args>
+      ContextFor<Nested, NoInfer<FieldsetInput<FormFields<M, Known, Read>>>, Props, Args>
     >,
     "onSubmit"
   > &
@@ -307,26 +309,19 @@ export interface SubmissionSchemaDefine<Kind extends ValidatedKind, Known, Args,
   readonly "~rowErrors": RowErrorsOf<Nested, SubmissionSchemaDefine<Kind, Known, Args, Read, true>>;
   /** Only a type, as in `SubmissionDefine`. */
   readonly "~submitted"?: { readonly from: "schema"; readonly base: Kind; readonly known: Known; readonly read: Read; readonly args: Args; readonly nested: Nested };
-  <
-    S extends StandardSchemaV1 | undefined = undefined,
-    F extends SchemaFieldset = {},
-    X extends SchemaFieldset = {},
-    Props = undefined,
-    Result = undefined,
-    Defaults extends DefaultsFor<Args> = undefined,
-  >(
+  <M extends SchemaFieldsInput, Props = undefined, Result = undefined, Defaults extends DefaultsFor<Args> = undefined>(
     config:
-      | SubmissionSchemaConfig<Kind, Known, S, F, X, Props, Result, Args, Defaults, Read, Nested>
-      | ((props: Props) => SubmissionSchemaConfig<Kind, Known, S, F, X, Props, Result, Args, Defaults, Read, Nested>),
+      | SubmissionSchemaConfig<Kind, Known, M, Props, Result, Args, Defaults, Read, Nested>
+      | ((props: Props) => SubmissionSchemaConfig<Kind, Known, M, Props, Result, Args, Defaults, Read, Nested>),
   ): ValidatedSubmissionDefinition<
-    Kind["options"] & FieldsOption<FormFields<S, F, X, Known, Read>>,
-    FieldsetInput<FormFields<S, F, X, Known, Read>>,
-    FormOutput<S, F, X, Known>,
+    Kind["options"] & FieldsOption<FormFields<M, Known, Read>>,
+    FieldsetInput<FormFields<M, Known, Read>>,
+    FormOutput<M, Known>,
     Props,
     Result,
     Args,
     SubmitCall<Args, Defaults>,
-    SchemaFormMembers<Kind, S, FormFields<S, F, X, Known, Read>, FormOutput<S, F, X, Known>, ErrorOf<Nested>>,
+    SchemaFormMembers<Kind, SchemaPart<M>, FormFields<M, Known, Read>, FormOutput<M, Known>>,
     Nested
   >;
 }

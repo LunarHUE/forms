@@ -26,18 +26,20 @@ import {
   validate,
   withFields,
   withValidation,
-  type StateHandle,
+  type FieldHandle,
 } from "@lunarhue/forms-solid";
 import { createUniqueId, Show } from "solid-js";
 
 const required = validate((value: string) => (value === "" ? { message: "Required" } : undefined));
 
-const signUp = pipe(define, withFields, withValidation)({
+const defineForm = pipe(define, withFields, withValidation);
+
+const signUp = defineForm({
   fields: { name: field("", required), email: field("", required) },
   onSubmit: async (values) => `Signed up ${values.name}.`,
 });
 
-function TextField(props: { readonly handle: StateHandle<string>; readonly label: string }) {
+function TextField(props: { readonly handle: FieldHandle<string>; readonly label: string }) {
   // A handle is read once. Render the component under a keyed `<Show>` to change it.
   const { handle } = props;
   const state = createFieldState(handle);
@@ -75,7 +77,11 @@ export default function SignUpForm() {
 }
 ```
 
-Write `form.field("emial")` and the build fails.
+Write `form.field("emial")` and the build fails. It also fails if a field has a check and
+the definition has no `withValidation` or `withTimedValidation`.
+
+`FieldHandle<string>` fits a text field of a form, a group or a row. For a whole group, use
+`FieldsetHandle<typeof address>`.
 
 Keep the errors outside the `<label>`. A screen reader reads everything in the
 label as the field's name, and `aria-describedby` reads the errors after it.
@@ -158,8 +164,8 @@ an element with the id `errorId("email")`, not `field.errorId`. Do this for the 
 control if one `form.Field` has two, or use `optionId(field.id, option)` for a group of
 radios.
 
-If a page hydrates several Solid roots, give each its own `renderId`, as
-`createUniqueId` needs.
+If a page hydrates several Solid roots, give each its own `renderId`. Pass the same one
+to the server render, such as `renderToString`, and to `hydrate`.
 
 ### Your own components
 
@@ -171,19 +177,22 @@ function TextField(props: { readonly field: TextFieldView; readonly label: strin
   return <div><label for={props.field.id}>{props.label}</label><input {...textProps(props.field)} /></div>;
 }
 
-const signUp = pipe(define, withFields, withUI({ fields: { TextField } }))({
-  fields: { name: field("") },
-});
+const defineForm = pipe(define, withFields, withUI({ fields: { TextField } }));
+const signUp = defineForm({ fields: { name: field("") } });
 // With `const form = createForm(signUp)`:
 <form.TextField name="name" label="Name" />
 ```
+
+`TextFieldView` fits text inputs. Type the `field` of another component as `FieldView<number>` or
+`FieldView<typeof rating>`, and that of a group as `FieldsetView<typeof address>`.
 
 ### The form in nested components
 
 Pass the form as a prop, or wrap the components in `<FormProvider form={form}>` and call
 `useFormContext(signUp)` in them. It returns the closest provider's form with the types of
 `signUp`, and throws if that form was made from another definition. Without an
-argument it returns the closest form, whose field names and values aren't typed.
+argument it returns the closest form as `AnyMountedForm`. You can read its fields, but not write them
+or call `submit`.
 
 ## Solid 1
 
@@ -191,11 +200,13 @@ argument it returns the closest form, whose field names and values aren't typed.
 `solid-js` 1.8 or later and no `@solidjs/web`.
 
 ```tsx
-import { createFieldState, createForm, define, handleSubmit } from "@lunarhue/forms-solid/v1";
+import { createFieldState, createForm, define, field, handleSubmit, pipe, withFields } from "@lunarhue/forms-solid/v1";
 import { render } from "solid-js/web";
 
-const signUp = define({
-  defaultValues: { name: "" },
+const defineForm = pipe(define, withFields);
+
+const signUp = defineForm({
+  fields: { name: field("") },
   onSubmit: (values) => `Signed up ${values.name}.`,
 });
 
@@ -223,6 +234,7 @@ instead of once per tick.
 ## More
 
 The [main README](https://github.com/LunarHUE/forms#readme) covers the whole library, and
-[the docs](https://forms.lunarhue.dev/solid/introduction) have a page and a demo per feature.
+[the docs](https://forms.lunarhue.dev/solid/introduction) have a page per feature. Coming from 0.2? Follow the
+[migration guide](https://forms.lunarhue.dev/solid/migration).
 
 MIT licensed.

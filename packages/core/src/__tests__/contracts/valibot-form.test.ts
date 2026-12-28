@@ -3,9 +3,10 @@ import * as v from "valibot";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { define, field, pipe, validate, withFields, withSchema, withValidation } from "../../index.js";
 import { mount } from "./fixtures/mount.js";
-import { defaultOf } from "./fixtures/valibot.js";
+import { defaultOf, keysOf } from "./fixtures/valibot.js";
+import { merge } from "../../define/merge.js";
 
-const defineForm = pipe(define, withFields, withValidation, withSchema({ defaultOf }));
+const defineForm = pipe(define, withFields, withValidation, withSchema({ defaultOf, keysOf }));
 const required = validate((value: string) => (value ? undefined : { message: "Missing" }));
 
 const user = v.object({
@@ -37,9 +38,7 @@ describe("a map of Valibot schemas", () => {
 describe("a Valibot object for the form", () => {
   it("keeps its checks and transforms, and adds the extra fields", async () => {
     const form = mount(defineForm({
-      schema: v.pipe(matching, v.transform(({ name, age }) => ({ label: name, next: age + 1 }))),
-      fields: { name: field("Ada") },
-      extraFields: { terms: field(false) },
+      fields: merge(v.pipe(matching, v.transform(({ name, age }) => ({ label: name, next: age + 1 }))), { name: field("Ada"), terms: field(false) }),
       defaultValues: { age: "36", again: "y" },
       onSubmit: (values) => {
         expectTypeOf(values).toEqualTypeOf<{ label: string; next: number; terms: boolean }>();
@@ -54,7 +53,7 @@ describe("a Valibot object for the form", () => {
 
   it("takes an asynchronous schema and one without defaults", async () => {
     const schema = v.pipeAsync(v.objectAsync({ name: v.string() }), v.checkAsync(async ({ name }) => name !== "admin", "Reserved"));
-    const form = mount(pipe(define, withFields, withValidation, withSchema())({ schema, defaultValues: { name: "admin" }, onSubmit: ({ name }) => name }));
+    const form = mount(pipe(define, withFields, withValidation, withSchema())({ fields: merge(schema), defaultValues: { name: "admin" }, onSubmit: ({ name }) => name }));
     expect(await form.submit()).toMatchObject({ status: "invalid" });
     expect(form.field("").get().errors).toEqual([{ message: "Reserved", path: [""] }]);
     form.field("name").setValue("ada");
@@ -65,11 +64,11 @@ describe("a Valibot object for the form", () => {
 // Only compiled.
 const invalid = () => {
   // @ts-expect-error the default is the schema's input
-  defineForm({ schema: user, defaultValues: { age: 1 } });
+  defineForm({ fields: merge(user), defaultValues: { age: 1 } });
   // @ts-expect-error the schema validates the name
-  defineForm({ schema: user, fields: { name: field("", user.entries.name) } });
+  defineForm({ fields: merge(user, { name: field("", user.entries.name) }) });
   // @ts-expect-error without defaultOf the form gives the defaults
-  pipe(define, withFields, withValidation, withSchema())({ schema: user });
+  pipe(define, withFields, withValidation, withSchema())({ fields: merge(user) });
 };
 
 it("refuses what doesn't fit at compile time", () => {

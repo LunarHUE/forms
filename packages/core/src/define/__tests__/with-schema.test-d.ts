@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from "vitest";
 import { each } from "../../fields/each.js";
-import { field, validate } from "../../fields/field.js";
+import { type CheckedField, field, validate } from "../../fields/field.js";
 import { fieldset } from "../../fields/fieldset.js";
 import type { KeyedRows } from "../../fields/keyed-rows.js";
 import { type DefaultSchemaField, schemaField } from "../../fields/schema.js";
@@ -17,6 +17,7 @@ import { withFields } from "../with-fields.js";
 import { withRows } from "../with-rows.js";
 import { withSchema } from "../with-schema.js";
 import { withTimedValidation, withValidation } from "../with-validation.js";
+import { merge } from "../merge.js";
 
 type Role = "admin" | "user";
 interface Text extends StandardSchemaV1<string> {
@@ -26,7 +27,7 @@ declare const text: Text;
 declare const count: StandardSchemaV1<string, number>;
 declare const role: StandardSchemaV1<Role>;
 declare const user: StandardSchemaV1<
-  { name: string; age: string; role: Role; nick?: string; tags: { id: string }[] },
+  { name: string; age: string; role: Role; nick?: string | undefined; tags: { id: string }[] },
   { fullName: string; age: number; role: Role }
 >;
 
@@ -35,7 +36,10 @@ interface Summary extends ConfigOption {
 }
 
 const required = validate((value: string) => (value ? undefined : { message: "Required" }));
-const defineForm = pipe(define, withFields, withValidation, withSchema());
+/** A reader that lists keys, as a library's does. Standard Schema has none. */
+const keysOf = (_schema: StandardSchemaV1): readonly string[] | undefined => undefined;
+const defineForm = pipe(define, withFields, withValidation, withSchema({ keysOf }));
+const defineBare = pipe(define, withFields, withValidation, withSchema());
 const defineKnown = pipe(define, withFields, withValidation, withSchema({ defaultOf: (_schema: Text) => ({ value: "" }) }));
 type Input = { name: string; age: string; role: Role; nick: string | undefined; tags: { id: string }[] };
 type Output = { fullName: string; age: number; role: Role };
@@ -45,7 +49,7 @@ describe("field with a schema", () => {
   it("takes the schema's input and has its output", () => {
     expectTypeOf(field("1", count)).toEqualTypeOf<DefaultSchemaField<typeof count>>();
     expectTypeOf(field("user", role)).toEqualTypeOf<DefaultSchemaField<typeof role>>();
-    expectTypeOf(field("1", count, required, required)).toEqualTypeOf<DefaultSchemaField<typeof count>>();
+    expectTypeOf(field("1", count, required, required)).toEqualTypeOf<DefaultSchemaField<typeof count> & CheckedField>();
     // @ts-expect-error the default is the input
     field(1, count);
     // @ts-expect-error no such role
@@ -96,16 +100,16 @@ describe("schemas as fields", () => {
     defineKnown({ fields: schemas, defaultValues: { age: "", role: "user" } });
   });
 
-  it("need fieldset() around a nested map, in extraFields too", () => {
-    const form = defineForm({ schema: user, extraFields: { more: fieldset({ note: field(""), city: text }) }, defaultValues: { ...defaultValues, more: { city: "" } } });
+  it("need fieldset() around a nested map, in merge too", () => {
+    const form = defineForm({ fields: merge(user, { more: fieldset({ note: field(""), city: text }) }), defaultValues: { ...defaultValues, more: { city: "" } } });
     expectTypeOf<InputOf<typeof form>["more"]>().toEqualTypeOf<{ note: string; city: string }>();
     // @ts-expect-error A plain map isn't a group.
-    defineForm({ schema: user, extraFields: { more: { note: field("") } }, defaultValues });
+    defineForm({ fields: merge(user, { more: { note: field("") } }), defaultValues });
     // @ts-expect-error Nor is one of schemas.
     defineForm({ fields: { at: { city: text } }, defaultValues: { at: { city: "" } } });
   });
 
-  it("checks the fields against each other, and has no extraFields", () => {
+  it("checks the fields against each other, and has no extraFields option", () => {
     const matches = validateWith(["name"], (value: string, { name }: { name: string }) => (value === name ? undefined : { message: "" }));
     const form = defineForm({ fields: { name: field("", text), again: field("", matches) } });
     expectTypeOf<InputOf<typeof form>>().toEqualTypeOf<{ name: string; again: string }>();
@@ -121,7 +125,7 @@ describe("schemas as fields", () => {
 describe("a schema for the form", () => {
   it("has the schema's input and output", () => {
     const form = defineForm((props: { name: string }) => ({
-      schema: user,
+      fields: merge(user),
       defaultValues: { ...defaultValues, name: props.name },
       onSubmit: async (values, ctx) => {
         expectTypeOf(values).toEqualTypeOf<Output>();
@@ -132,25 +136,23 @@ describe("a schema for the form", () => {
     expectTypeOf<InputOf<typeof form>>().toEqualTypeOf<Input>();
     expectTypeOf<OutputOf<typeof form>>().toEqualTypeOf<Output>();
     expectTypeOf<ResultOf<typeof form>>().toEqualTypeOf<number>();
-    const save = defineForm({ schema: user, defaultValues, onSubmit: (values: { fullName: string }, _ctx: { readonly input: { age: string } }) => values.fullName });
+    const save = defineForm({ fields: merge(user), defaultValues, onSubmit: (values: { fullName: string }, _ctx: { readonly input: { age: string } }) => values.fullName });
     expectTypeOf<ResultOf<typeof save>>().toEqualTypeOf<string>();
     // @ts-expect-error the age is a number
-    defineForm({ schema: user, defaultValues, onSubmit: (values: { age: string }) => values });
+    defineForm({ fields: merge(user), defaultValues, onSubmit: (values: { age: string }) => values });
     // @ts-expect-error age, role, nick and tags have no default
-    defineForm({ schema: user, defaultValues: { name: "" } });
+    defineForm({ fields: merge(user), defaultValues: { name: "" } });
     // @ts-expect-error nick has to be there, if only as undefined
-    defineForm({ schema: user, defaultValues: { name: "", age: "", role: "user", tags: [] } });
+    defineForm({ fields: merge(user), defaultValues: { name: "", age: "", role: "user", tags: [] } });
     // @ts-expect-error no such role
-    defineForm({ schema: user, defaultValues: { ...defaultValues, role: "guest" } });
+    defineForm({ fields: merge(user), defaultValues: { ...defaultValues, role: "guest" } });
     // @ts-expect-error no such field
-    defineForm({ schema: user, defaultValues: { ...defaultValues, other: 1 } });
+    defineForm({ fields: merge(user), defaultValues: { ...defaultValues, other: 1 } });
   });
 
   it("adds the output of extra fields and lets fields give defaults", () => {
     const form = defineForm({
-      schema: user,
-      fields: { name: field("Ada", required), tags: each({ id: field("") }) },
-      extraFields: { invite: field("", required), seats: count },
+      fields: merge(user, { name: field("Ada", required), tags: each({ id: field("") }), invite: field("", required), seats: count }),
       defaultValues: { age: "1", role: "user", nick: undefined, seats: "2" },
       onSubmit: (values) => values.seats + values.age,
     });
@@ -158,86 +160,157 @@ describe("a schema for the form", () => {
     expectTypeOf<OutputOf<typeof form>>().toEqualTypeOf<{ fullName: string; age: number; role: Role; invite: string; seats: number }>();
     expectTypeOf<ResultOf<typeof form>>().toEqualTypeOf<number>();
     // @ts-expect-error seats has no default
-    defineForm({ schema: user, extraFields: { seats: count }, defaultValues });
+    defineForm({ fields: merge(user, { seats: count }), defaultValues });
   });
 
   it("reports a refused override alone, and not the default values too", () => {
     // Each `fields` is on a line of its own, so another error would show.
     const refused = defineForm({
-      schema: user,
       // @ts-expect-error the form's schema validates it already
-      fields: { name: text },
+      fields: merge(user, { name: text }),
       defaultValues,
     });
     expectTypeOf<InputOf<typeof refused>>().toEqualTypeOf<Input>();
     defineForm({
-      schema: user,
       // @ts-expect-error the name is text
-      fields: { name: field(1) },
+      fields: merge(user, { name: field(1) }),
       defaultValues,
     });
   });
 
   it("refuses fields that don't fit", () => {
     // @ts-expect-error the form's schema validates it already
-    defineForm({ schema: user, fields: { name: text }, defaultValues });
+    defineForm({ fields: merge(user, { name: text }), defaultValues });
     // @ts-expect-error the form's schema validates it already
-    defineForm({ schema: user, fields: { name: field("", text) }, defaultValues });
+    defineForm({ fields: merge(user, { name: field("", text) }), defaultValues });
     // @ts-expect-error nor in a row
-    defineForm({ schema: user, fields: { tags: each({ id: field("", text) }) }, defaultValues });
+    defineForm({ fields: merge(user, { tags: each({ id: field("", text) }) }), defaultValues });
     // @ts-expect-error the schema makes the output
-    defineForm({ schema: user, fields: { name: field("", submitWhen(["age"], (_v: string, { age }: { age: string }) => age !== "")) }, defaultValues });
+    defineForm({ fields: merge(user, { name: field("", submitWhen(["age"], (_v: string, { age }: { age: string }) => age !== "")) }), defaultValues });
     // @ts-expect-error the name is text
-    defineForm({ schema: user, fields: { name: field(1) }, defaultValues });
-    // @ts-expect-error it isn't in the schema
-    defineForm({ schema: user, fields: { invite: field("") }, defaultValues });
-    // @ts-expect-error it is in the schema
-    defineForm({ schema: user, extraFields: { name: field("") }, defaultValues });
+    defineForm({ fields: merge(user, { name: field(1) }), defaultValues });
+    // A name that the schema lacks adds a field, where the reader lists the schema's keys.
+    defineForm({ fields: merge(user, { invite: field("") }), defaultValues });
+    // @ts-expect-error without keysOf nothing tells that the schema lacks it
+    defineBare({ fields: merge(user, { invite: field("") }), defaultValues });
+    defineBare({ fields: merge(user, { name: field("") }), defaultValues });
+    // @ts-expect-error what merge made can't be spread into a map
+    defineForm({ fields: { ...merge(user), invite: field("") }, defaultValues });
     // @ts-expect-error the output has it
-    defineForm({ schema: user, extraFields: { fullName: field("") }, defaultValues });
-    defineForm({ schema: list, defaultValues: { a: "" }, onSubmit: (values) => { expectTypeOf(values).toEqualTypeOf<string[]>(); } });
+    defineForm({ fields: merge(user, { fullName: field("") }), defaultValues });
+    defineForm({ fields: merge(list), defaultValues: { a: "" }, onSubmit: (values) => { expectTypeOf(values).toEqualTypeOf<string[]>(); } });
     // @ts-expect-error a list has no room for it
-    defineForm({ schema: list, extraFields: { b: field("") }, defaultValues: { a: "" } });
+    defineForm({ fields: merge(list, { b: field("") }), defaultValues: { a: "" } });
     // @ts-expect-error a union has no fixed fields
-    defineForm({ schema: either, defaultValues: { a: "" } });
+    defineForm({ fields: merge(either), defaultValues: { a: "" } });
     // @ts-expect-error text isn't a form
-    defineForm({ schema: text, defaultValues: {} });
+    defineForm({ fields: merge(text), defaultValues: {} });
   });
 
   it("asks for the keys that the type of defaultOf doesn't have", () => {
     const defineSome = pipe(define, withFields, withValidation, withSchema({ defaultOf: (_schema: StandardSchemaV1) => ({ value: { a: "" } }) }));
     // @ts-expect-error at has none
-    defineSome({ schema: keyed });
+    defineSome({ fields: merge(keyed) });
     // @ts-expect-error nor here
-    defineSome({ schema: keyed, defaultValues: { a: "" } });
-    const some = defineSome({ schema: keyed, defaultValues: { at: { b: "" } } });
+    defineSome({ fields: merge(keyed), defaultValues: { a: "" } });
+    const some = defineSome({ fields: merge(keyed), defaultValues: { at: { b: "" } } });
     expectTypeOf<InputOf<typeof some>>().toEqualTypeOf<{ a: string; at: { b: string } }>();
-    defineSome({ schema: keyed, fields: { at: fieldset({ b: field("") }) } });
+    defineSome({ fields: merge(keyed, { at: fieldset({ b: field("") }) }) });
     // @ts-expect-error at may be missing
-    pipe(define, withFields, withValidation, withSchema({ defaultOf: optional }))({ schema: keyed });
+    pipe(define, withFields, withValidation, withSchema({ defaultOf: optional }))({ fields: merge(keyed) });
     const defineNone = pipe(define, withFields, withValidation, withSchema({ defaultOf: (_schema: StandardSchemaV1) => undefined }));
     // @ts-expect-error it never gives one
-    defineNone({ schema: keyed, defaultValues: { a: "" } });
-    defineNone({ schema: keyed, defaultValues: { a: "", at: { b: "" } } });
+    defineNone({ fields: merge(keyed), defaultValues: { a: "" } });
+    defineNone({ fields: merge(keyed), defaultValues: { a: "", at: { b: "" } } });
     // The other values are for schemas of fields.
-    pipe(define, withFields, withValidation, withSchema({ defaultOf: mixed }))({ schema: keyed });
+    pipe(define, withFields, withValidation, withSchema({ defaultOf: mixed }))({ fields: merge(keyed) });
     const defineText = pipe(define, withFields, withValidation, withSchema({ defaultOf: (_schema: StandardSchemaV1) => ({ value: "" }) }));
     // @ts-expect-error text has no keys
-    defineText({ schema: keyed });
+    defineText({ fields: merge(keyed) });
     defineText({ fields: { name: text } });
   });
 
   it("asks for no defaults of a schema that defaultOf takes, when its type doesn't tell the keys", () => {
-    const defineAny = pipe(define, withFields, withValidation, withSchema({ defaultOf: unknowing }));
-    defineAny({ schema: keyed });
-    const form = defineAny({ schema: keyed, fields: { a: field(required), at: fieldset({ b: field(required) }) }, extraFields: { c: field("") } });
+    const defineAny = pipe(define, withFields, withValidation, withSchema({ keysOf, defaultOf: unknowing }));
+    defineAny({ fields: merge(keyed) });
+    const form = defineAny({ fields: merge(keyed, { a: field(required), at: fieldset({ b: field(required) }), c: field("") }) });
     expectTypeOf<InputOf<typeof form>>().toEqualTypeOf<{ a: string; at: { b: string }; c: string }>();
     // @ts-expect-error the extra has none
-    defineAny({ schema: keyed, extraFields: { c: field(required) } });
+    defineAny({ fields: merge(keyed, { c: field(required) }) });
   });
 });
 
+declare const preprocessed: StandardSchemaV1<unknown, { name: string; age: number }>;
+declare const open: StandardSchemaV1<{ [key: string]: unknown; name: string; nick?: string | undefined }, { [key: string]: unknown; name: string }>;
+declare const record: StandardSchemaV1<Record<string, string>>;
+declare const optionals: StandardSchemaV1<{ loose?: string | undefined; exact?: string; at: { exact?: string } }>;
+
+describe("a schema whose input isn't a plain object", () => {
+  it("has the declared fields when the input is unknown", () => {
+    const form = defineForm({
+      fields: merge(preprocessed, { name: field("", required), age: field(validate((_age: string) => undefined)), terms: field(false) }),
+      defaultValues: { age: "1" },
+      onSubmit: (values) => values.age,
+    });
+    expectTypeOf<InputOf<typeof form>>().toEqualTypeOf<{ name: string; age: string; terms: boolean }>();
+    // Nothing tells which fields an unknown input has, so the schema gets them all and makes all of the output.
+    expectTypeOf<OutputOf<typeof form>>().toEqualTypeOf<{ name: string; age: number }>();
+    expectTypeOf<ResultOf<typeof form>>().toEqualTypeOf<number>();
+    // @ts-expect-error the age has no default
+    defineForm({ fields: merge(preprocessed, { name: field(""), age: field(validate((_age: string) => undefined)) }) });
+    // @ts-expect-error the form's schema makes the output
+    defineForm({ fields: merge(preprocessed, { age: field("", count) }) });
+  });
+
+  it("asks for fields when nothing names them, without an error on the defaults", () => {
+    defineForm({
+      // @ts-expect-error the input is unknown
+      fields: merge(preprocessed),
+      defaultValues: { name: "" },
+    });
+    defineForm({
+      // @ts-expect-error a union has no fixed fields
+      fields: merge(either),
+      defaultValues: { a: "" },
+    });
+    const declared = defineForm({ fields: merge(preprocessed, { name: field("") }) });
+    expectTypeOf<InputOf<typeof declared>>().toEqualTypeOf<{ name: string }>();
+  });
+
+  it("keeps the named keys of a loose object", () => {
+    const form = defineForm({ fields: merge(open, { invite: field("") }), defaultValues: { name: "", nick: undefined } });
+    expectTypeOf<InputOf<typeof form>>().toEqualTypeOf<{ name: string; nick: string | undefined; invite: string }>();
+    expectTypeOf<OutputOf<typeof form>["name"]>().toEqualTypeOf<string>();
+    expectTypeOf(form["~mount"]).returns.toHaveProperty("form");
+    // @ts-expect-error the name is text
+    defineForm({ fields: merge(open), defaultValues: { name: 1, nick: undefined } });
+    // @ts-expect-error the schema doesn't name it
+    defineForm({ fields: merge(open), defaultValues: { name: "", nick: undefined, other: "" } });
+    defineForm({ fields: merge(open, { name: field("") }), defaultValues: { nick: undefined } });
+    // @ts-expect-error a record names nothing
+    defineForm({ fields: merge(record), defaultValues: {} });
+  });
+});
+
+it("an optional key holds undefined only if the schema takes it", () => {
+  const form = defineForm({ fields: merge(optionals), defaultValues: { loose: undefined, exact: "", at: {} } });
+  expectTypeOf<InputOf<typeof form>>().toEqualTypeOf<{ loose: string | undefined; exact: string; at: { exact?: string } }>();
+  // @ts-expect-error the schema refuses undefined there
+  defineForm({ fields: merge(optionals), defaultValues: { loose: undefined, exact: undefined, at: {} } });
+  const blank = field<string | undefined>(undefined);
+  defineForm({ fields: merge(optionals, { loose: blank, exact: field(""), at: fieldset({ exact: field("") }) }) });
+  // @ts-expect-error nor from a field
+  defineForm({ fields: merge(optionals, { exact: blank }), defaultValues: { loose: "", at: {} } });
+  // @ts-expect-error nor in a group
+  defineForm({ fields: merge(optionals, { at: fieldset({ exact: blank }) }), defaultValues: { loose: "", exact: "" } });
+});
+
 describe("the steps before it", () => {
+  it("has a config type that ends, although groups can contain groups", () => {
+    // TypeScript reads it when it refuses a step after this one, and then added "excessively deep" to the error.
+    expectTypeOf<Parameters<typeof defineForm>>().not.toBeAny();
+  });
+
   it("are needed", () => {
     // @ts-expect-error withValidation is missing
     pipe(define, withFields, withSchema());
@@ -259,29 +332,10 @@ describe("the steps before it", () => {
     expectTypeOf(pipe(define, withFields, withValidation, withSchema())).toBeFunction();
   });
 
-  it("can't have added schema or extraFields", () => {
-    interface Schema extends ConfigOption {
-      readonly schema?: string;
-    }
-    interface Extra extends ConfigOption {
-      readonly extraFields: string;
-    }
-    const defineSchema = pipe(define, configOption<Schema>("schema"), withFields, withValidation);
-    // @ts-expect-error schema is already defined
-    pipe(defineSchema, withSchema());
-    const defineExtra = pipe(define, withFields, configOption<Extra>("extraFields"), withRows, withTimedValidation(fieldTiming()));
-    // @ts-expect-error extraFields is already defined
-    pipe(defineExtra, withSchema());
-    const schemaStep = withSchema();
-    expectTypeOf<Extract<Parameters<typeof schemaStep<typeof defineSchema>>[0], { readonly optionError: string }>["optionError"]>().toEqualTypeOf<'Option "schema" is already defined.'>();
-  });
-
   it("keep their options, rows and timed members", () => {
-    const defineAll = pipe(define, configOption<Summary>("summary"), withFields, withRows, withTimedValidation(fieldTiming()), withSchema());
+    const defineAll = pipe(define, configOption<Summary>("summary"), withFields, withRows, withTimedValidation(fieldTiming()), withSchema({ keysOf }));
     const whole = defineAll({
-      schema: user,
-      fields: { tags: each({ id: field("") }) },
-      extraFields: { invite: field("") },
+      fields: merge(user, { tags: each({ id: field("") }), invite: field("") }),
       defaultValues: { name: "", age: "", role: "user", nick: "" },
       onSubmit: async (values) => values.age,
       summary: (input, output, result) => {
@@ -292,7 +346,7 @@ describe("the steps before it", () => {
     });
     type WithInvite = Output & { invite: string };
     const map = defineAll({ fields: { age: field("1", count) } });
-    const plain = defineForm({ schema: user, defaultValues });
+    const plain = defineForm({ fields: merge(user), defaultValues });
     const useForms = () => {
       const { form } = whole["~mount"]();
       expectTypeOf(form.rows("tags")).toExtend<KeyedRows<{ id: string }>>();
