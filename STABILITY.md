@@ -1,46 +1,41 @@
-# Stability & Versioning Policy
+# Stability and versioning
 
-`@lunarhue/forms` follows [Semantic Versioning 2.0.0](https://semver.org/) once `1.0.0` is released. Until `1.0.0`, breaking changes may land in minor releases (`0.x.0`) and are called out in changesets and release notes.
+Forms will follow [Semantic Versioning](https://semver.org/) from `1.0.0`. Until then a minor release (`0.x.0`) can break your code. Its changelog says what changed and how to migrate. Patch releases are for fixes.
 
-## Package Versioning
+## Package versions
 
-- **Core lockstep group (`@lunarhue/forms-core`, `@lunarhue/forms-react`, `@lunarhue/forms-solid`, and `@lunarhue/forms-vue` when published):** share one version so core and framework adapters always match.
-- **Satellite packages (`@lunarhue/forms-schema`, `@lunarhue/forms-bind`, `@lunarhue/forms-devtools`):** versioned independently (starting in `0.3.0`) with a `^1.0.0` peer dependency on `@lunarhue/forms-core` at `1.0.0`. A major bump in an external peer (e.g. Zustand or Zod) will not force a core major release.
+`@lunarhue/forms-core`, `@lunarhue/forms-react` and `@lunarhue/forms-solid` always release together with the same version. If you depend on core directly, keep it at the version of your adapter.
 
-## What Is Covered by Semver (Public API)
+`@lunarhue/forms-schema`, `@lunarhue/forms-bind` and `@lunarhue/forms-devtools` belong to 0.2. They have no 0.3 release and don't accept core 0.3 as a peer.
 
-A symbol is part of the public API if and only if:
+## What counts as public API
 
-1. It is exported from a documented package entry point in `package.json` `exports`, **and**
-2. It is documented in the [API reference](https://forms.lunarhue.dev/react/reference/api) (or its package README) without an `@experimental` or `@internal` marker.
+A symbol is public if a package entry point exports it and the [API reference](apps/docs/src/content/docs/reference/api.mdx) or the package's README documents it.
 
-### Explicitly Excluded from Semver
+These are not public, and any release can change them:
 
-- **Tilde-prefixed (`~`) properties** (e.g. `~host`, `~parts`, `~dirty`, `~arrays`) and anything documented as `Internal`.
-- **Adapter-internal entry points** (`@lunarhue/forms-core/adapter`), intended for official framework adapters.
-- **Experimental subpaths and packages:**
-  - `@lunarhue/forms-core/mini` and `@lunarhue/forms-react/mini` remain `@experimental` through `1.0.0` until portable parts and shared cells stabilize.
-  - Future `/unstable` subpaths or `0.x` experimental packages (such as `@lunarhue/forms-dom`) may change in minor releases until graduated.
+- Properties that start with a tilde, such as `~form`, except where the reference tells you to use one.
+- `@lunarhue/forms-core/adapter`, which is for the framework adapters.
+- `@lunarhue/forms-react/legacy` as a direct import. Your bundler resolves to it for React 16.8 and 17.
+- Exported types that the reference doesn't describe. They exist so that TypeScript can name inferred types in your declarations.
 
-## Open-Ended Unions & Extensibility
+## Changes that can come in a minor release after 1.0
 
-To allow additive features in minor releases without breaking user or plugin code, the following unions are **open-ended** and may gain new members in minor releases:
+- New members in result unions, such as a submission's `status` or the `reason` of an unapplied server error. Give a `switch` over one a `default` branch.
+- New optional options, and new type parameters that have a default.
+- Stricter types where the old ones accepted code that fails at runtime.
 
-- `WriteCause` and `WriteRecord`
-- `Submission["status"]` (and optional metadata fields such as `reason`)
-- `ValidateTiming` (e.g. future object forms alongside string timings)
-- `SchemaAdapter` optional capabilities (e.g. `constraints?`)
+Removing or renaming a public export or type is a breaking change.
 
-Plugins and consumers switching over these unions should include a `default:` branch.
+## Supported versions
 
-## Type-Level Semver
+| Library | Versions | How |
+| --- | --- | --- |
+| React | 18 and 19 | Default entry |
+| React | 16.8 and 17 | `@lunarhue/react-legacy` resolve condition |
+| Solid | 2 | Default entry, with `@solidjs/web` |
+| Solid | 1.8 and later 1.x | `@lunarhue/forms-solid/v1` |
+| Zod | 4 | `@lunarhue/forms-core/zod` |
+| Valibot | 1 | `@lunarhue/forms-core/valibot` |
 
-We treat intentional removals or renames of public exported types and generic parameters as breaking changes. New generic parameters on public types always receive defaults. Stricter inference or bug fixes to previously unsound types may land in minor releases.
-
-## Framework Support Matrix
-
-At `1.0.0`, the supported matrix is tested in CI on every release:
-
-- **React:** 18+ (default entry); React 16.8 / 17 via `@lunarhue/react-legacy` (best-effort through `1.x`).
-- **Solid:** Solid 2 (default entry); Solid 1.8+ via `@lunarhue/forms-solid/v1`.
-- **TypeScript:** 5.x+ (strict mode).
+The browser suite runs on React 16, 17, 18 and 19 and on Solid 1 and 2. [`e2e/contract/frameworks.ts`](e2e/contract/frameworks.ts) lists its known failures. They cover text typed into a Solid root that hydrates after another root was used.

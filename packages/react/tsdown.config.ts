@@ -1,11 +1,14 @@
 import { libraryBuild } from "../../tsdown.base.ts";
 
-// Runtime tests and their helpers live under src too, as .test.tsx files and src/test.
-// `#lunarhue/react` stays as written, so the app's bundler picks the module
-// through the package's `imports` and the conditions it sets.
+// Runtime tests and their helpers live under src too, as .test.tsx files and src/__tests__.
+// Only ESM sees the root imports map directly. CommonJS reaches it through
+// react-runtime.cjs so the consuming app still chooses the React condition.
 export default libraryBuild().map((config) => ({
   ...config,
-  entry: [...(Array.isArray(config.entry) ? config.entry : []), "!src/**/*.test.tsx", "!src/test/**"],
+  // tsdown can mark dependencies external before resolveId runs. Rewrite
+  // the external specifier when emitting the CommonJS files instead.
+  ...(config.format === "cjs" && { outputOptions: { paths: { "#lunarhue/react": "../../react-runtime.cjs" } } }),
+  entry: [...(Array.isArray(config.entry) ? config.entry : []), "!src/**/*.test.tsx"],
   plugins: [
     ...(Array.isArray(config.plugins) ? config.plugins : []),
     {

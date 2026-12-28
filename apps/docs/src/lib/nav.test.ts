@@ -17,8 +17,8 @@ const pages: NavPage[] = [
   page("install", "start", 2, { title: "Install" }),
   page("integrations/zustand", "integrations", 1, { title: "Zustand", frameworks: ["react"] }),
   page("introduction", "start", 1, { title: "Introduction" }),
-  page("plugins/masks", "plugins", 3, { title: "Masks" }),
-  page("plugins/history", "plugins", 2, { title: "History" }),
+  page("recipes/masks", "recipes", 3, { title: "Masks" }),
+  page("recipes/history", "recipes", 2, { title: "History" }),
   page("first-form", "start", 3, { title: "Your first form", navTitle: "First form" }),
   page("integrations/solid-signals", "integrations", 2, { title: "Solid signals", frameworks: ["solid"] }),
 ];
@@ -30,7 +30,7 @@ describe("sidebar", () => {
   it("groups by section in IA order and sorts by order", () => {
     expect(labels(sidebar(pages, "react"))).toEqual([
       ["Start", ["Introduction", "Install", "First form"]],
-      ["Plugins", ["History", "Masks"]],
+      ["Recipes", ["History", "Masks"]],
       ["Integrations", ["Zustand"]],
       ["Reference", ["API", "Errors"]],
     ]);
@@ -57,7 +57,7 @@ describe("pagination", () => {
   it("crosses section boundaries", () => {
     const { previous, next } = pagination(groups, "first-form");
     expect(previous?.href).toBe("/react/install");
-    expect(next?.href).toBe("/react/plugins/history");
+    expect(next?.href).toBe("/react/recipes/history");
   });
 
   it("has no previous on the first page and ends at Errors", () => {
@@ -68,7 +68,7 @@ describe("pagination", () => {
 
   it("skips pages the framework lacks", () => {
     expect(pagination(groups, "integrations/zustand").next?.href).toBe("/react/reference/api");
-    expect(pagination(sidebar(pages, "solid"), "plugins/masks").next?.href).toBe("/solid/integrations/solid-signals");
+    expect(pagination(sidebar(pages, "solid"), "recipes/masks").next?.href).toBe("/solid/integrations/solid-signals");
   });
 
   it("is empty for an unknown slug", () => {
@@ -78,9 +78,9 @@ describe("pagination", () => {
 
 describe("alternates", () => {
   it("links the same slug in every framework that has it", () => {
-    expect(alternates(pages, "plugins/masks")).toEqual([
-      { framework: "react", label: "React", available: true, href: "/react/plugins/masks", fallback: false },
-      { framework: "solid", label: "Solid", available: true, href: "/solid/plugins/masks", fallback: false },
+    expect(alternates(pages, "recipes/masks")).toEqual([
+      { framework: "react", label: "React", available: true, href: "/react/recipes/masks", fallback: false },
+      { framework: "solid", label: "Solid", available: true, href: "/solid/recipes/masks", fallback: false },
       { framework: "vue", label: "Vue", available: false, fallback: false },
     ]);
   });

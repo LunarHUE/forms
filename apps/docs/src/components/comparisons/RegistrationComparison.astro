@@ -1,0 +1,16 @@
+---
+/** The registration page's viewer and sizes. */
+import { BrowserSizes } from "./BrowserSizes";
+import { ComparisonDemo } from "./ComparisonDemo";
+import { browserSizes, hasPreview } from "./files";
+import { BROWSER_VERSIONS } from "./implementations";
+---
+
+<ComparisonDemo
+  client:visible={{ rootMargin: "600px" }}
+  scenario="registration"
+  title="Registration"
+  versions={BROWSER_VERSIONS}
+  preview={hasPreview("registration", "lunarhue")}
+/>
+<BrowserSizes client:visible versions={BROWSER_VERSIONS} sizes={browserSizes("registration")} />

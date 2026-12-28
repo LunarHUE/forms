@@ -1,131 +1,145 @@
 ---
-title: Validation pipelines and server errors
-description: Run cheap checks before server checks, let the schema decode what onSubmit gets, and report refusals with setErrors.
+title: Validation and server errors
+description: Run cheap checks first, convert values once, and put the server's answer where the user can act on it.
 section: best-practices
-order: 3
-navTitle: Validation and server errors
+order: 2
 ---
 
-Validation goes wrong in a few predictable places: the server gets asked about input that was never going to pass, the submitted value gets decoded twice, and a refused save looks like a successful one.
+[Validation](../basics/validation) and [Submit](../basics/submit) cover the basics. This page is about combining them in a form that talks to a server.
 
-## Cheap checks first, then the server
+## Run cheap checks before the server
 
-### What goes wrong
+A field runs its checks in order and stops at the first one that fails. Put local rules first and the request last, wrapped in `debounce`:
 
-```ts
-username: debounced(async (name, { signal }) => {
-  if (name.length < 3) return { message: "Use at least 3 characters." };
-  return (await isTaken(name, signal)) ? { message: "That name is taken." } : undefined;
-}, 400),
+```ts title="signup.ts"
+const longEnough = validate((name: string) => (name.length < 3 ? { message: "Use at least 3 characters" } : undefined));
+
+const available = async (name: string, { signal }: AsyncCheckContext) =>
+  (await isTaken(name, signal)) ? { message: "Already taken" } : undefined;
+
+const username = field("", longEnough, debounce(300, validateAsync(available)));
 ```
 
-Typing `ab` waits 400 ms and then runs an async check just to say the name is too short. Every rule, even one that needs no server, now pays for the debounce, and the field goes `validating` for input that was never going to pass.
+`ab` gets its error at once and no request starts. The debounce delays only the server check, and only after an edit. A submit runs the check right away.
 
-### Why
+Pass `signal` to `fetch`. An edit aborts it, so an old answer can't replace a newer one.
 
-Once a validator returns a promise, the whole thing is async. The debounce and the in-flight state apply to the cheap rule as much as the expensive one.
+## Pick when to check
 
-### Doing it right
+`withValidation` checks on submit, which is enough for many short forms. `withTimedValidation` also checks earlier, and `on` sets the first time:
 
-Chain them with `pipe`. It runs checks in order and stops at the first error, so while a local check fails the pipe stays synchronous and the server check never starts:
+| `on` | A field is first checked | Good for |
+| --- | --- | --- |
+| `"blur"`, the default | When the user leaves it | Most forms |
+| `"submit"` | On the first submit | Lists and forms where early errors distract |
+| `"input"` | On the first edit | Live feedback, such as a username |
+
+After its first check, a field is checked on every edit, so an error goes away as soon as the user fixes it.
 
 ```ts
-username: validateOn(
-  pipe(
-    (name) => (name.length < 3 ? { message: "Use at least 3 characters." } : undefined),
-    (name) => (/^[a-z0-9_]+$/i.test(name) ? undefined : { message: "Use letters, digits and underscores." }),
-    debounced(async (name, { signal }) => ((await isTaken(name, signal)) ? { message: "That name is taken." } : undefined), 400),
-  ),
-  "input",
-),
+const defineForm = pipe(
+  define,
+  withFields,
+  withTimedValidation(fieldTiming({ on: "input", onFailure: (failures) => reportFailures(failures) })),
+  withReject,
+);
 ```
 
-Pass `signal` to `fetch` so a superseded request is cancelled. If the answer can go stale (someone else takes the name while the form sits open), wrap the pipe in `recheckOnSubmit` so submit always asks again. [Async validation](../basics/async-validation) has the details.
+`onFailure` gets what a check throws after an edit or blur, such as a network error. Without it you don't hear about the failure until a submit. All forms that use this timing share the callback.
 
-## Let the schema decode the submitted value
+## Let the server decide
 
-### What goes wrong
-
-A form validates with a schema, then `onSubmit` parses the same value again to get the typed result it wants to save:
+Someone can take the name between your check and the submit. Treat the early check as a hint, and handle the refusal in `onSubmit` with `reject`:
 
 ```ts
-onSubmit: (draft) => {
-  const provider = parseProvider(draft); // second decode
-  if (!provider.ok) throw new Error("unreachable?");
-  return save(provider.value);
-},
+export const signup = defineForm({
+  fields: { username, email: field("") },
+  onSubmit: async (values, { reject, signal }) => {
+    const response = await fetch("/api/signup", { method: "POST", body: JSON.stringify(values), signal });
+    if (response.status === 409) return reject({ username: { message: "Already taken" } });
+    if (!response.ok) throw new Error("Could not sign up");
+  },
+});
 ```
 
-Now there are two decoders that have to agree, and an error branch that the form will never show to anyone.
+`withReject` goes after the validation step. Use `reject` when the user can fix something, and throw when they can't. A plain `return` counts as success, so a handler that ignores `response.ok` tells the user that a refused save worked.
 
-### Why
+`reject` skips a field that the user edited during the request, since the error is about the old value. It returns those errors under `unapplied`, together with names the form doesn't have. TypeScript catches such a name in your own code, so expect them only from a server response typed as `Record<string, FormError>`. For errors in a list, see [Rows](../composition/rows#put-server-errors-on-rows).
 
-When a definition has a `schema`, `onSubmit` only runs if the schema passed, and it receives the schema's parsed output, transforms and coercion already applied. The raw values are still on `ctx.input` if you need them.
+## Show every outcome
 
-### Doing it right
+Field errors aren't enough on their own. A `failed` submission puts nothing on the fields.
 
-Make the decoder the schema. If it isn't a Zod or Valibot schema already, a small Standard Schema wrapper turns any function that returns a result into one. Field errors go in `issues` with a `path`, and the form puts each on its field:
+| Status | What happened |
+| --- | --- |
+| `invalid` | A check failed, and `onSubmit` didn't run |
+| `rejected` | `onSubmit` called `reject` |
+| `failed` | `onSubmit` or a check threw, and `error` has the reason |
+| `succeeded` | `onSubmit` returned, and `result` has its value |
 
-```ts
-function providerSchema(existingIds: ReadonlySet<string>): StandardSchemaV1<ProviderDraft, Provider> {
-  return {
-    "~standard": {
-      version: 1,
-      vendor: "app",
-      validate(value) {
-        const result = providerFromDraft(value as ProviderDraft, existingIds);
-        if (result.ok) return { value: result.value };
-        return { issues: Object.entries(result.errors).map(([key, message]) => ({ message, path: [key] })) };
-      },
-    },
-  };
+```tsx framework=react
+import { type FormOf, useSubmitStatus } from "@lunarhue/forms-react";
+
+function SignupStatus({ form }: { form: FormOf<typeof signup> }) {
+  const { status } = useSubmitStatus(form);
+  return (
+    <p role="status">
+      {status === "submitting" && "Creating your account…"}
+      {status === "invalid" && "Check the fields above."}
+      {status === "rejected" && "We couldn't create this account. Check the fields above."}
+      {status === "failed" && "Something went wrong. Try again."}
+    </p>
+  );
 }
-
-export const providerForm = forms.define((options: ProviderFormOptions) => ({
-  defaultValues: { name: "", account: "" },
-  schema: providerSchema(options.existingIds),
-  onSubmit: (provider) => options.onSave(provider.id, provider.config),
-}));
 ```
 
-`provider` is typed as `Provider`, the schema's output.
+```tsx framework=solid
+import type { FormOf } from "@lunarhue/forms-solid";
+
+function SignupStatus(props: { form: FormOf<typeof signup> }) {
+  const status = () => props.form.status().status;
+  return (
+    <p role="status">
+      {status() === "submitting" && "Creating your account…"}
+      {status() === "invalid" && "Check the fields above."}
+      {status() === "rejected" && "We couldn't create this account. Check the fields above."}
+      {status() === "failed" && "Something went wrong. Try again."}
+    </p>
+  );
+}
+```
+
+If you cancel or reset a pending submission, the form's status goes back to `idle`. The promise from `form.submit()` resolves with `cancelled`.
 
 <Only framework="react">
 
-This works on `/mini` too.
+To show that a debounced check is still running, call `useFieldPending(form.field("username"))`.
 
 </Only>
 
-## When the server refuses a save
+<Only framework="solid">
 
-### What goes wrong
+To show that a debounced check is still running, call `createFieldPending(form.field("username"))`, which returns an accessor.
 
-Say your API call reports a refusal as a value instead of throwing, and `onSubmit` passes it along:
+</Only>
 
-```ts
-onSubmit: async (draft) => {
-  const refusal = await submitReview(draft);
-  return refusal; // "The host refused the review." or undefined
-},
-```
+## Convert values once
 
-The submission ends `"succeeded"`. `baselineOnSubmit()` moves the baseline to the refused draft, so the form reads as clean. A submit handler that clears the draft on success clears it, and the user's text is gone along with the save that never happened.
-
-Throwing instead isn't much better. The submit ends `"failed"`, which is meant for errors you didn't expect, like a dropped connection. The message only shows if you render `submission.error`, and focus stays where it was.
-
-### Why
-
-The form decides how a submit ended from what `onSubmit` does. Returning means it worked. Throwing means it broke. The way to say "the server checked this and said no" is `setErrors`.
-
-### Doing it right
+An input holds text. Let the field's schema turn it into a number or a date, and use the result in `onSubmit` as it is:
 
 ```ts
-onSubmit: async (draft, { store }) => {
-  const refusal = await options.onSubmitDraft(draft);
-  if (refusal !== undefined) store.setErrors({ form: { message: refusal } });
-},
+import { z } from "zod";
+
+const seats = z.string().regex(/^[1-9]\d*$/, "Enter a whole number above 0").transform(Number);
+
+export const booking = defineForm({
+  fields: { seats: field("1", seats) },
+  onSubmit: (values) => bookSeats(values.seats), // A number
+});
 ```
 
-When `onSubmit` sets errors, the submit ends `"invalid"`. `baselineOnSubmit()` leaves the draft dirty, focus moves to the first field with an error (or to the `<form>` for form-level errors), and your success path doesn't run.
+`z.coerce.number<string>()` is shorter, but it turns a blank input into `0`. Keep the `<string>`, or the field's value is `unknown`.
 
-Render root errors somewhere, since a `form` error lives on `form.root`, not on a field. Server errors don't block the next attempt: each clears when the user edits that field, and all of them clear when the next submit starts. Use `fields` in `setErrors` to put a message on the field the server objected to. [Submit](../basics/submit#when-the-server-says-no) covers unknown field names.
+Don't parse the values again in `onSubmit`. A second pass through a schema with transforms gets the output where it expects the input, and fails. If you need the original text, it is in the second argument as `input`.
+
+Still validate on the server. Anyone can call your API without the form.

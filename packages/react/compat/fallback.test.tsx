@@ -1,13 +1,13 @@
 import * as React from "react";
 import { useLayoutEffect } from "react";
 import { expect, it } from "vitest";
-import { createForms, type LeafHandle, useField, useForm } from "../src/index.js";
+import { define, type StateHandle, useFieldState, useForm } from "../src/index.js";
 import { modern, render } from "./render.js";
 
-const profile = createForms().define({ defaultValues: { name: "before" } });
+const profile = define({ defaultValues: { name: "before" } });
 
 /** Writes to the store in its layout effect, which runs before its parent's and before any effect subscribes. */
-function Writer(props: { readonly name: LeafHandle<string> }) {
+function Writer(props: { readonly name: StateHandle<string> }) {
   const { name } = props;
   useLayoutEffect(() => {
     name.setValue("after");
@@ -17,8 +17,8 @@ function Writer(props: { readonly name: LeafHandle<string> }) {
 
 function Reader() {
   const form = useForm(profile);
-  const name = form.root.at("name");
-  const value = useField(name, (snapshot) => snapshot.value);
+  const name = form.field("name");
+  const { value } = useFieldState(name);
   return (
     <>
       <p>{value}</p>

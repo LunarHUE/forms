@@ -1,299 +1,384 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { useEffect, useState } from "react";
+import { type ReactNode, StrictMode, Suspense, use, useState } from "react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  debounced,
-  validateOn,
-  Items,
-  createForms,
-  type FieldApi,
-  type FormOf,
-  inputProps,
-  type NamedLeafHandle,
-  type StandardSchemaV1,
-  useField,
+  checkboxProps,
+  define,
+  each,
+  errorId,
+  field,
+  fieldset,
+  type FieldsetView,
+  type FieldView,
+  fieldTiming,
+  type HeadlessForm,
+  type MountedForm,
+  pipe,
+  type TextFieldView,
+  textProps,
   useForm,
-  useFormState,
-  useItems,
-  useValidator,
-  type ValidatorInput,
+  useRows,
+  validate,
+  withFields,
+  withRows,
+  withTimedValidation,
 } from "./index.js";
-import { type Commits, countListeners, type Listeners, settle, useCommits } from "./test/helpers.js";
-import { arrays } from "./plugins.js";
+import { type Commits, useCommits } from "./__tests__/helpers.js";
 
-const commits: Commits = new Map();
-beforeEach(() => commits.clear());
-
-function TextField(props: { readonly field: FieldApi<string>; readonly label: string }) {
-  useCommits(commits, props.label);
-  return (
-    <label>
-      {props.label}
-      <input {...inputProps(props.field)} />
-    </label>
-  );
+interface Values {
+  name: string;
+  nickname?: string;
+  bio: string;
+  agree: boolean;
 }
+type Form = MountedForm<HeadlessForm<Values, undefined>>;
+const defaultValues: Values = { name: "Ada", bio: "Math", agree: false };
+const contact = define({ defaultValues });
 
-const forms = createForms({ plugins: [arrays()], fields: { TextField } });
-const order = forms.define({
-  defaultValues: { customer: "", email: "", lines: [{ item: "pen" }, { item: "ink" }] },
-});
+const onForm = vi.fn<(form: Form) => void>();
+beforeEach(() => onForm.mockReset());
+const form = () => {
+  const made = onForm.mock.lastCall?.[0];
+  if (!made) throw new Error("No form is mounted.");
+  return made;
+};
 
-function Line(props: { readonly item: NamedLeafHandle<string>; readonly name: string }) {
-  useCommits(commits, props.name);
-  return <input aria-label={props.name} {...inputProps(useField(props.item))} />;
-}
-
-function Lines(props: { readonly form: FormOf<typeof order> }) {
-  const { form } = props;
-  return (
-    <Items handle={form.root.at("lines")}>
-      {(line, index) => {
-        return (
-          <>
-            <ItemsProbe />
-            <Line item={line.at("item")} name={`line ${index}`} />
-          </>
-        );
-      }}
-    </Items>
-  );
-}
-
-// Commits once per render of Items' children, since Items renders it fresh each time.
-function ItemsProbe() {
-  useCommits(commits, "items");
-  return null;
-}
-
-function OrderPage(props: { readonly onLive?: (live: Listeners) => void }) {
-  const form = useForm(order);
-  const [live] = useState(() => countListeners(form.store));
-  useCommits(commits, "page");
-  const { onLive } = props;
+// No `<form>` and no web submit.
+function Contact() {
+  const made = useForm(contact);
   return (
     <>
-      <form.TextField name="customer" label="Customer" />
-      <form.TextField name="email" label="Email" />
-      <Lines form={form} />
-      <button type="button" onClick={() => onLive?.(live)}>
-        live
-      </button>
+      <made.Field name="name">{(name) => <input {...textProps(name, { id: "name" })} aria-label="name" />}</made.Field>
+      <made.Field name="nickname">{(nickname) => <input {...textProps(nickname)} aria-label="nickname" />}</made.Field>
+      <made.Field name="bio">{(bio) => <textarea {...textProps(bio)} aria-label="bio" />}</made.Field>
+      <made.Field name="agree">{(agree) => <input {...checkboxProps(agree)} aria-label="agree" />}</made.Field>
+      <button type="button" onClick={() => onForm(made)}>form</button>
     </>
   );
 }
+const input = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
+const expose = () => fireEvent.click(screen.getByText("form"));
 
-describe("re-render isolation", () => {
-  it("typing in one field re-renders only that field", () => {
-    render(<OrderPage />);
-    commits.clear();
-    fireEvent.change(screen.getByLabelText("Customer"), { target: { value: "Ada" } });
-    expect(screen.getByLabelText<HTMLInputElement>("Customer").value).toBe("Ada");
-    expect(Object.fromEntries(commits)).toEqual({ Customer: 1 });
-
-    commits.clear();
-    fireEvent.change(screen.getByLabelText("line 0"), { target: { value: "pencil" } });
-    expect(Object.fromEntries(commits)).toEqual({ "line 0": 1 });
-  });
-
-  it("a selector that returns the same value causes no re-render", () => {
-    const profile = createForms({ plugins: [arrays(), arrays()] }).define({ defaultValues: { name: "", age: 1 } });
-    const holder: { form?: FormOf<typeof profile> } = {};
-    function Empty() {
-      const form = useForm(profile);
-      useEffect(() => {
-        holder.form = form;
-      });
-      const empty = useField(form.root.at("name"), (snapshot) => snapshot.value === "");
-      const submitting = useFormState(form, (snapshot) => snapshot.submitting);
-      useCommits(commits, "empty");
-      return <p>{`${empty} ${submitting}`}</p>;
-    }
-    render(<Empty />);
-    const root = holder.form?.root;
-    commits.clear();
-    act(() => root?.at("name").setValue("a"));
-    expect(Object.fromEntries(commits)).toEqual({ empty: 1 });
-    expect(screen.getByText("false false")).toBeTruthy();
-    commits.clear();
-    act(() => root?.at("name").setValue("ab"));
-    act(() => root?.at("age").setValue(2));
-    act(() => root?.at("name").handleBlur());
-    expect(Object.fromEntries(commits)).toEqual({});
-  });
-});
-
-describe("useItems", () => {
-  it("keeps its list while the keys stay, and follows push", () => {
-    const list = createForms({ plugins: [arrays(), arrays()] }).define({ defaultValues: { tags: ["a", "b"] } });
-    const holder: { form?: FormOf<typeof list> } = {};
-    const lists: (readonly unknown[])[] = [];
-    function Tags() {
-      const form = useForm(list);
-      const items = useItems(form.root.at("tags"));
-      useEffect(() => {
-        holder.form = form;
-      });
-      useEffect(() => {
-        lists.push(items);
-      }, [items]);
-      useCommits(commits, "tags");
-      return <p>{items.map((item) => item.key).join(",")}</p>;
-    }
-    render(<Tags />);
-    const tags = holder.form?.root.at("tags");
-    const before = lists.length;
-    commits.clear();
-    act(() => tags?.item(tags.peek().keys[0] ?? "").setValue("z"));
-    expect(commits.get("tags")).toBeUndefined();
-    act(() => tags?.push("c"));
-    expect(commits.get("tags")).toBe(1);
-    expect(lists.length).toBe(before + 1);
-    expect(lists[lists.length - 1]).toHaveLength(3);
-  });
-});
-
-const toError = (message: string | undefined) => (message === undefined ? undefined : { message });
-type Check = (value: string) => string | undefined;
-const signup = createForms({ plugins: [arrays(), arrays()] }).define({ defaultValues: { name: "" } });
-
-function Name(props: { readonly validator: Check; readonly debounce?: number }) {
-  const form = useForm(signup);
-  const name = form.root.at("name");
-  const input: ValidatorInput<string> =
-    props.debounce === undefined ? (value) => toError(props.validator(value)) : debounced((value) => toError(props.validator(value)), props.debounce);
-  useValidator(name, input);
-  const errors = useField(name, (snapshot) => snapshot.errors.map((error) => error.message).join(","));
-  return (
-    <>
-      <input aria-label="name" {...inputProps(useField(name))} />
-      <p role="status">{errors}</p>
-      <button type="button" onClick={() => void name.validate()}>
-        check
-      </button>
-    </>
+/** Shows the value of a field, by its name or its handle. */
+function Value({ name, own }: { readonly name: "name" | "bio"; readonly own?: boolean }) {
+  const made = useForm(contact);
+  return own ? (
+    <made.Field field={made.field(name)}>{({ value }) => <output>{value}</output>}</made.Field>
+  ) : (
+    <made.Field name={name}>{({ value }) => <output>{value}</output>}</made.Field>
   );
 }
+const text = () => screen.getByRole("status").textContent;
 
-/** Writes a new schema object on every render and wraps it inline. */
-function InlineSchema(props: { readonly validate: (value: unknown) => StandardSchemaV1.Result<unknown> }) {
-  const form = useForm(signup);
-  const name = form.root.at("name");
-  const schema: StandardSchemaV1<string, unknown> = { "~standard": { version: 1, vendor: "test", validate: props.validate } };
-  useValidator(name, validateOn(schema, "blur"));
-  const errors = useField(name, (snapshot) => snapshot.errors.map((error) => error.message).join(","));
-  return (
-    <>
-      <input aria-label="name" {...inputProps(useField(name))} />
-      <p role="status">{errors}</p>
-    </>
-  );
-}
-
-describe("useValidator", () => {
-  it("registers once for a schema wrapped inline", () => {
-    const validate = vi.fn<(value: unknown) => StandardSchemaV1.Result<unknown>>((value) => (value === "" ? { issues: [{ message: "required" }] } : { value }));
-    render(<InlineSchema validate={validate} />);
-    const input = screen.getByLabelText("name");
-    fireEvent.change(input, { target: { value: "a" } });
-    fireEvent.blur(input);
-    // The blur armed the registration. Had a render registered it again, typing would run nothing.
-    fireEvent.change(input, { target: { value: "" } });
-    expect(screen.getByRole("status").textContent).toBe("required");
-    expect(validate).toHaveBeenCalledTimes(2);
-  });
-
-  it("registers once for an inline function and calls the latest one", async () => {
-    const first = vi.fn<Check>((value) => (value === "" ? "first" : undefined));
-    const second = vi.fn<Check>((value) => (value === "" ? "second" : undefined));
-    const { rerender } = render(<Name validator={first} />);
-    rerender(<Name validator={second} />);
-    rerender(<Name validator={second} />);
-    await act(async () => {
-      fireEvent.click(screen.getByText("check"));
-      await settle();
-    });
-    expect(screen.getByRole("status").textContent).toBe("second");
-    expect(first).not.toHaveBeenCalled();
-    // One registration: a second registered validator would add a second error.
-    expect(second).toHaveBeenCalledTimes(1);
-  });
-
-  it("removes the validator, its errors and its timers on unmount", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const check = vi.fn<Check>((value) => (value.length < 3 ? "short" : undefined));
-    const { unmount } = render(<Name validator={check} debounce={200} />);
-    fireEvent.change(screen.getByLabelText("name"), { target: { value: "a" } });
-    fireEvent.blur(screen.getByLabelText("name"));
-    fireEvent.change(screen.getByLabelText("name"), { target: { value: "ab" } });
-    expect(vi.getTimerCount()).toBeGreaterThan(0);
-    unmount();
-    expect(vi.getTimerCount()).toBe(0);
-    await act(async () => {
-      await vi.runAllTimersAsync();
-    });
-    expect(check).not.toHaveBeenCalled();
-    vi.useRealTimers();
-  });
-});
-
-function Toggle() {
-  const [shown, setShown] = useState(true);
-  return (
-    <>
-      <button type="button" onClick={() => setShown(!shown)}>
-        toggle
-      </button>
-      {shown && <OrderPage />}
-    </>
-  );
-}
-
-describe("StrictMode lifecycle", () => {
-  it("leaves no listeners after unmount", () => {
-    let live: Listeners | undefined;
-    const { unmount } = render(
-      <OrderPage
-        onLive={(counts) => {
-          live = counts;
-        }}
-      />,
-    );
-    fireEvent.click(screen.getByText("live"));
-    expect(live?.fields).toBeGreaterThan(0);
-    unmount();
-    expect(live).toEqual({ fields: 0, form: 0 });
-  });
-
-  it("leaves no form listeners after unmount", () => {
-    const status = createForms({ plugins: [arrays(), arrays()] }).define({ defaultValues: { name: "" } });
-    let live: Listeners | undefined;
-    function Status() {
-      const form = useForm(status);
-      const [counts] = useState(() => countListeners(form.store));
-      const submitting = useFormState(form, (snapshot) => snapshot.submitting);
+describe("form.Field", () => {
+  it("passes the field's state, its handle and the handle's members", () => {
+    const seen: unknown[] = [];
+    function Page() {
+      const made = useForm(contact);
       return (
-        <button type="button" onClick={() => (live = counts)}>
-          {String(submitting)}
-        </button>
+        <made.Field name="name">
+          {(name) => (
+            <button
+              type="button"
+              onClick={() => {
+                seen.push([name.key, name.value, name.dirty, name.touched, name.errors, name.handle === made.field("name")]);
+                name.setValue("Grace");
+                name.setTouched();
+                name.setErrors({ message: "Taken" });
+              }}
+            >
+              edit
+            </button>
+          )}
+        </made.Field>
       );
     }
-    const { unmount } = render(<Status />);
-    fireEvent.click(screen.getByText("false"));
-    expect(live?.form).toBe(1);
-    unmount();
-    expect(live?.form).toBe(0);
+    render(<Page />);
+    fireEvent.click(screen.getByText("edit"));
+    fireEvent.click(screen.getByText("edit"));
+    expect(seen).toEqual([
+      ["name", "Ada", false, false, [], true],
+      ["name", "Grace", true, true, [{ message: "Taken" }], true],
+    ]);
   });
 
-  it("works after unmount and remount", () => {
-    render(<Toggle />);
-    fireEvent.change(screen.getByLabelText("Customer"), { target: { value: "Ada" } });
-    fireEvent.click(screen.getByText("toggle"));
-    expect(screen.queryByLabelText("Customer")).toBeNull();
-    fireEvent.click(screen.getByText("toggle"));
-    const input = screen.getByLabelText<HTMLInputElement>("Customer");
-    expect(input.value).toBe("");
-    fireEvent.change(input, { target: { value: "Bo" } });
-    expect(input.value).toBe("Bo");
+  it("is one component for the life of the form, and renders only its own field again", () => {
+    const commits: Commits = new Map();
+    const components = new Set<unknown>();
+    function Shown({ name, children }: { readonly name: string; readonly children?: ReactNode }) {
+      useCommits(commits, name);
+      return <>{children}</>;
+    }
+    function Page({ render: count }: { readonly render: number }) {
+      const made = useForm(contact);
+      return (
+        <Shown name="page">
+          <made.Field name="name">{(name) => <Shown name="name"><input {...textProps(name)} aria-label="name" /></Shown>}</made.Field>
+          <made.Field name="bio">{(bio) => <Shown name="bio">{bio.value}</Shown>}</made.Field>
+          <button type="button" onClick={() => components.add(made.Field)}>{`read ${count}`}</button>
+        </Shown>
+      );
+    }
+    const { rerender } = render(<Page render={1} />);
+    const element = input("name");
+    fireEvent.click(screen.getByText("read 1"));
+    commits.clear();
+    fireEvent.change(element, { target: { value: "Grace" } });
+    expect(Object.fromEntries(commits)).toEqual({ name: 1 });
+    rerender(<Page render={2} />);
+    fireEvent.click(screen.getByText("read 2"));
+    expect([components.size, input("name") === element, element.value]).toEqual([1, true, "Grace"]);
+  });
+
+  it("follows another name or handle", () => {
+    const { rerender } = render(<Value name="name" />);
+    expect(text()).toBe("Ada");
+    rerender(<Value name="bio" />);
+    expect(text()).toBe("Math");
+    rerender(<Value name="name" own />);
+    expect(text()).toBe("Ada");
+  });
+
+  it("binds the fields of rows and nested fieldsets by their handles", () => {
+    const team = pipe(define, withFields, withRows)({
+      fields: {
+        address: fieldset({ city: field("Oslo") }),
+        members: each({ id: field(0), email: field("") }, { keyOf: ({ id }) => id }),
+      },
+      defaultValues: { members: [{ id: 1, email: "a" }, { id: 2, email: "b" }] },
+    });
+    const read = vi.fn<(values: unknown) => void>();
+    function Team() {
+      const made = useForm(team);
+      const members = made.rows("members");
+      const rows = useRows(members);
+      return (
+        <>
+          {rows.map((row, index) => (
+            <made.Field key={row.id} field={members.field(row, "email")}>
+              {(email) => <input {...textProps(email)} aria-label={`email ${index}`} />}
+            </made.Field>
+          ))}
+          <made.Field field={made.field("address").field("city")}>{(city) => <input {...textProps(city)} aria-label="city" />}</made.Field>
+          <button type="button" onClick={() => read([made.get().values, members.get().rows.map((row) => members.field(row, "email").get().touched)])}>read</button>
+        </>
+      );
+    }
+    render(<Team />);
+    fireEvent.change(input("email 1"), { target: { value: "c" } });
+    fireEvent.blur(input("email 1"));
+    fireEvent.change(input("city"), { target: { value: "Bergen" } });
+    fireEvent.click(screen.getByText("read"));
+    const values = { address: { city: "Bergen" }, members: [{ id: 1, email: "a" }, { id: 2, email: "c" }] };
+    expect(read.mock.calls).toEqual([[[values, [false, true]]]]);
+  });
+
+  it("subscribes a fieldset's view to the group, and each child only where a Field reads it", () => {
+    const address = fieldset({ street: field("Main"), city: field("Oslo") });
+    const customer = pipe(define, withFields)({ fields: { name: field("Ada"), address } });
+    const commits: Commits = new Map();
+    const subscribed = vi.fn<(key: string) => void>();
+    const Text = ({ field: view, label }: { readonly field: FieldView<string>; readonly label: string }) => {
+      useCommits(commits, label);
+      return <input {...textProps(view)} aria-label={label} />;
+    };
+    /** Reads the group's state, and takes the handle of a child without rendering it. */
+    const Summary = ({ view }: { readonly view: FieldsetView<typeof address> }) => {
+      useCommits(commits, "group");
+      const street = view.field("street");
+      return <output>{`${street.key} ${view.value.city} ${view.dirty}`}</output>;
+    };
+    function Page() {
+      const made = useForm(customer);
+      const group = made.field("address");
+      // The same function on each render, since another one subscribes again.
+      const [spied] = useState(() => {
+        const watch = <H extends { readonly key: string; subscribe(this: void, listener: () => void): () => void }>(handle: H): H => ({
+          ...handle,
+          subscribe: (listener: () => void) => {
+            subscribed(handle.key);
+            return handle.subscribe(listener);
+          },
+        });
+        const street = watch(group.field("street"));
+        const cityHandle = watch(group.field("city"));
+        const children = new Map<string, object>([["street", street], ["city", cityHandle]]);
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+        return { ...watch(group), field: ((key: string) => children.get(key)) as typeof group.field };
+      });
+      return (
+        <>
+          <made.Field field={spied}>{(view) => <Summary view={view} />}</made.Field>
+          <made.Field field={spied.field("city")}>{(view) => <Text field={view} label="city" />}</made.Field>
+          <made.Field name="name">{(view) => <Text field={view} label="name" />}</made.Field>
+        </>
+      );
+    }
+    render(<Page />);
+    expect(new Set(subscribed.mock.calls.map(([key]) => key))).toEqual(new Set(["address", "city"]));
+    expect(text()).toBe("street Oslo false");
+    commits.clear();
+    fireEvent.change(input("name"), { target: { value: "Grace" } });
+    expect(Object.fromEntries(commits)).toEqual({ name: 1 });
+    commits.clear();
+    fireEvent.change(input("city"), { target: { value: "Bergen" } });
+    expect(Object.fromEntries(commits)).toEqual({ group: 1, city: 1 });
+    expect(text()).toBe("street Bergen true");
+  });
+});
+
+describe("textProps and checkboxProps", () => {
+  it.each([null, undefined])("shows %s as unchecked without writing a default", (initial) => {
+    const defaults: { agree: boolean | null | undefined } = { agree: initial };
+    const definition = define({ defaultValues: defaults });
+    function Page() {
+      const made = useForm(definition);
+      return <made.Field name="agree">{(view) => (
+        <input {...checkboxProps(view)} aria-label="agree" data-value={String(view.value)} />
+      )}</made.Field>;
+    }
+    render(<Page />);
+    expect(input("agree").checked).toBe(false);
+    expect(input("agree").dataset.value).toBe(String(initial));
+    fireEvent.click(input("agree"));
+    expect(input("agree").dataset.value).toBe("true");
+  });
+
+  it("bind text, a missing value, a textarea and a checkbox both ways", () => {
+    render(<Contact />);
+    expose();
+    expect([input("name").value, input("nickname").value, input("bio").value]).toEqual(["Ada", "", "Math"]);
+    expect([input("agree").type, input("agree").checked]).toEqual(["checkbox", false]);
+    fireEvent.change(input("name"), { target: { value: "Grace" } });
+    fireEvent.change(input("nickname"), { target: { value: "Ace" } });
+    fireEvent.change(input("bio"), { target: { value: "Navy" } });
+    fireEvent.click(input("agree"));
+    expect(form().get().values).toEqual({ name: "Grace", nickname: "Ace", bio: "Navy", agree: true });
+    act(() => form().reset());
+    expect([input("name").value, input("nickname").value, input("bio").value, input("agree").checked]).toEqual(["Ada", "", "Math", false]);
+  });
+
+  it("mark a blurred field touched in a form without timed checks", () => {
+    render(<Contact />);
+    expose();
+    fireEvent.blur(input("agree"));
+    expect([form().field("agree").get().touched, form().field("name").get().touched]).toEqual([true, false]);
+  });
+
+  it("link the errors only while there are some", () => {
+    render(<Contact />);
+    expose();
+    const aria = (name: string) => [input(name).getAttribute("aria-invalid"), input(name).getAttribute("aria-describedby")];
+    expect([input("name").id, aria("name")]).toEqual(["name", ["false", null]]);
+    act(() => {
+      form().field("name").setErrors({ message: "Taken" });
+      form().field("agree").setErrors({ message: "Required" });
+    });
+    expect([aria("name"), aria("agree")]).toEqual([["true", errorId("name")], ["true", errorId(input("agree").id)]]);
+    act(() => form().field("name").setErrors([]));
+    expect(aria("name")).toEqual(["false", null]);
+  });
+
+  it("run the first check of a timed form on blur", () => {
+    const signup = pipe(define, withFields, withTimedValidation(fieldTiming()))({
+      fields: { name: field("", validate((value: string) => (value ? undefined : { message: "Required" }))) },
+    });
+    function Signup() {
+      const made = useForm(signup);
+      return <made.Field name="name">{(name) => <input {...textProps(name)} aria-label="name" />}</made.Field>;
+    }
+    render(<Signup />);
+    expect(input("name").getAttribute("aria-invalid")).toBe("false");
+    fireEvent.blur(input("name"));
+    expect(input("name").getAttribute("aria-invalid")).toBe("true");
+    fireEvent.change(input("name"), { target: { value: "Ada" } });
+    expect(input("name").getAttribute("aria-invalid")).toBe("false");
+  });
+
+  it("give a field the same ref on each render, and don't search for textareas on the client", () => {
+    const query = vi.spyOn(document, "querySelectorAll");
+    const refs = new Set<unknown>();
+    function Page() {
+      const made = useForm(contact);
+      return (
+        <made.Field name="name">
+          {(name) => {
+            const props = textProps(name);
+            return <input {...props} aria-label="name" onFocus={() => refs.add(props.ref)} />;
+          }}
+        </made.Field>
+      );
+    }
+    render(<Page />);
+    expect(query.mock.calls.filter(([selector]) => selector === "textarea")).toEqual([]);
+    query.mockRestore();
+    fireEvent.focus(input("name"));
+    fireEvent.change(input("name"), { target: { value: "Grace" } });
+    fireEvent.focus(input("name"));
+    expect(refs.size).toBe(1);
+  });
+});
+
+/** Puts the server's HTML of `page` in the document. What it returns hydrates it, and fails on a mismatch. */
+function serve(page: ReactNode) {
+  const container = document.body.appendChild(document.createElement("div"));
+  container.innerHTML = renderToString(page);
+  return async () => {
+    const onRecoverableError = vi.fn<(error: unknown) => void>();
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const root = await act(async () => hydrateRoot(container, page, { onRecoverableError }));
+    expect([onRecoverableError.mock.calls, consoleError.mock.calls]).toEqual([[], []]);
+    consoleError.mockRestore();
+    return () => {
+      act(() => root.unmount());
+      container.remove();
+    };
+  };
+}
+
+const waiting: { promise: Promise<void> | undefined } = { promise: undefined };
+function Area({ view }: { readonly view: TextFieldView }) {
+  if (waiting.promise) use(waiting.promise);
+  return <textarea {...textProps(view)} aria-label="bio" />;
+}
+
+function LatePage() {
+  const made = useForm(contact);
+  return (
+    <>
+      <made.Field name="bio">{(bio) => <Suspense fallback="Wait"><Area view={bio} /></Suspense>}</made.Field>
+      <button type="button" onClick={() => onForm(made)}>form</button>
+    </>
+  );
+}
+
+describe("hydration", () => {
+  it("has no mismatch and keeps text typed before", async () => {
+    const hydrate = serve(<StrictMode><Contact /></StrictMode>);
+    const served = input("name");
+    served.value = "Ada!";
+    input("bio").value = "Math!";
+    const unmount = await hydrate();
+    expose();
+    expect(form().get().values).toEqual({ name: "Ada!", bio: "Math!", agree: false });
+    expect([input("name"), served.value]).toEqual([served, "Ada!"]);
+    unmount();
+  });
+
+  it("keeps what somebody typed while a boundary inside the field waited", async () => {
+    const hydrate = serve(<LatePage />);
+    let release: (() => void) | undefined;
+    waiting.promise = new Promise((resolve) => {
+      release = resolve;
+    });
+    const unmount = await hydrate();
+    input("bio").value = "Math!";
+    await act(async () => release?.());
+    expose();
+    expect([form().get().values.bio, input("bio").value]).toEqual(["Math!", "Math!"]);
+    waiting.promise = undefined;
+    unmount();
   });
 });

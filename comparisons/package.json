@@ -1,0 +1,27 @@
+{
+  "name": "@lunarhue/forms-comparisons",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "build:business-app": "node business-app/scripts/build.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@formisch/react": "^1.2.0",
+    "valibot": "catalog:",
+    "@lunarhue/forms-core": "workspace:*",
+    "@lunarhue/forms-react": "workspace:*",
+    "@tanstack/react-form": "^1.33.5",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "react-hook-form": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}

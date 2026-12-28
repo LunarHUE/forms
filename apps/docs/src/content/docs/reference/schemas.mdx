@@ -1,0 +1,242 @@
+---
+title: Schemas
+description: Standard Schema fields, whole-form schemas, and defaults from Zod and Valibot.
+section: reference
+order: 5
+---
+
+Any [Standard Schema](https://standardschema.dev) works on a single field or on the whole form, sync or async. The form holds the schema's input, and `onSubmit` gets its output.
+
+Every form with a schema needs `withValidation` or `withTimedValidation`. Without one, TypeScript reports the field. See [Schema validation](../basics/schema-validation) for a walkthrough.
+
+## A schema on one field
+
+```ts
+field(defaultValue, schema, ...steps)
+schemaField(schema, defaultValue?)
+```
+
+Both declare a field that the schema validates. `schemaField` can leave out the default, and then `defaultValues` has to give it. Neither needs `withSchema`. `field(schema)` is a type error, since the first argument is a default.
+
+```ts
+import { z } from "zod";
+
+const seats = z.string().regex(/^[1-9]\d*$/, "Enter a whole number above 0").transform(Number);
+
+const defineForm = pipe(define, withFields, withValidation);
+
+const booking = defineForm({
+  fields: { email: schemaField(z.email("Enter a valid email")), seats: field("1", seats) },
+  defaultValues: { email: "" },
+  // `seats` is a string in the form and a number here.
+  onSubmit: ({ email, seats }) => console.log(email, seats + 1),
+});
+```
+
+The schema runs before the field's other checks. Those get the input, not the schema's output.
+
+## `withSchema`
+
+```ts
+withSchema()
+withSchema(zodReader, options?: { defaultOf?, keysOf? })
+withSchema(valibotReader, options?: { defaultOf?, keysOf? })
+withSchema(reader: { defaultOf?, keysOf? })
+```
+
+Goes after the validation step. It lets `fields` take schemas in two ways. Pass a reader to start the form from the defaults your schemas declare.
+
+**Schemas as fields.** Put a schema straight into `fields`, or spread a map of them.
+
+```ts
+import { z } from "zod";
+
+const user = z.object({ name: z.string().min(1, "Required"), email: z.email("Enter a valid email") });
+
+const defineForm = pipe(define, withFields, withValidation, withSchema());
+
+const invite = defineForm({
+  fields: { ...user.shape, note: field("") },
+  defaultValues: { name: "", email: "" },
+});
+```
+
+Spreading `user.shape` takes only the field schemas, so a refinement on the object doesn't run. Use `merge` for that. A form that never calls `merge` leaves its code out of the bundle.
+
+**One schema for the form.** Pass it to `merge`, and its refinements run too.
+
+## `merge`
+
+```ts
+merge(schema, fields?)
+```
+
+Makes the `fields` of a form from one schema. The second argument takes changes to the schema's fields and new ones in the same object.
+
+```ts
+import { zodReader } from "@lunarhue/forms-core/zod";
+import { z } from "zod";
+
+const userSchema = z.object({
+  username: z.string().min(3, "Use at least 3 characters").default("guest"),
+  email: z.email("Enter a valid email"),
+});
+
+const checkAvailable = async (name: string) => (name === "root" ? { message: "That name is taken" } : undefined);
+const accepted = (value: boolean) => (value ? undefined : { message: "Accept the terms" });
+
+const defineForm = pipe(define, withFields, withValidation, withSchema(zodReader));
+
+const registration = defineForm({
+  fields: merge(userSchema, {
+    username: field(debounce(300, validateAsync(checkAvailable))),
+    email: field(""),
+    acceptTerms: field(false, validate(accepted)),
+  }),
+  onSubmit: (values) => console.log(values.username, values.acceptTerms),
+});
+```
+
+| Name in `fields` | What it does |
+| --- | --- |
+| One the schema has | Adds a default, checks or rows to that field. Its value has to fit the schema's input. It can't have a schema or `submitWhen` of its own. |
+| Any other | Adds a field. The schema never gets it. Its output joins the schema's, which has to be an object without that name. |
+
+`username` keeps the schema's `"guest"`, since its `field` gives no default. A field's own default wins over the schema's, and `defaultValues` wins over both.
+
+The schema has to take one object that names its keys. A union or a record doesn't fit. Some schemas don't say everything about their input.
+
+- If the input's type is `unknown`, as with `z.preprocess`, declare every field in `merge`. Those decide the names and types, and all of them go to the schema.
+- A loose object gives the form only the keys it names.
+- An optional key can hold `undefined`. An exact optional one, such as `z.string().exactOptional()`, refuses it, so give that field a value.
+
+An issue without a path, such as one from a refinement that doesn't name a field, is in the errors of `form.field("")`.
+
+Don't spread what `merge` returns. The other fields go in its second argument. TypeScript refuses `{ ...merge(schema), terms }`, and the form throws.
+
+## `zodReader`
+
+```ts
+import { zodReader } from "@lunarhue/forms-core/zod";
+```
+
+Reads Zod 4 and `zod/mini`. `defaultValues` only needs the defaults your schemas don't declare.
+
+```ts
+import { zodReader } from "@lunarhue/forms-core/zod";
+import { z } from "zod";
+
+const defineForm = pipe(define, withFields, withValidation, withSchema(zodReader));
+
+const invite = defineForm({
+  fields: merge(
+    z.object({
+      email: z.email("Enter a valid email"),
+      role: z.enum(["admin", "member"]).default("member"),
+      seats: z.string().transform(Number).prefault("1"),
+    }),
+  ),
+  defaultValues: { email: "" },
+  onSubmit: ({ role, seats }) => console.log(role, seats + 1),
+});
+```
+
+`.default()` on a schema with a transform gives an output, which the form can't edit. Use `.prefault()` there, as `seats` does.
+
+## `valibotReader`
+
+```ts
+import { valibotReader } from "@lunarhue/forms-core/valibot";
+```
+
+The same for Valibot. It reads the second argument of `optional`, `nullable`, `nullish`, `undefinedable` and `exactOptional`.
+
+```ts
+import { valibotReader } from "@lunarhue/forms-core/valibot";
+import * as v from "valibot";
+
+const defineForm = pipe(define, withFields, withValidation, withSchema(valibotReader));
+
+const invite = defineForm({
+  fields: merge(
+    v.object({
+      email: v.pipe(v.string(), v.email("Enter a valid email")),
+      role: v.optional(v.picklist(["admin", "member"]), "member"),
+    }),
+  ),
+  defaultValues: { email: "" },
+});
+```
+
+## Defaults of your own
+
+Neither reader makes up a value. A string schema without a default has none, so TypeScript asks for it. Pass `defaultOf` to supply them by schema type. It is also called with other schemas, so check what you got and return `undefined` for the rest.
+
+```ts
+import { zodReader } from "@lunarhue/forms-core/zod";
+import { z } from "zod";
+
+const emptyStrings = withSchema(zodReader, {
+  defaultOf: (schema: z.ZodString) => (schema instanceof z.ZodString ? { value: "" } : undefined),
+});
+
+const defineForm = pipe(define, withFields, withValidation, emptyStrings);
+
+const contact = defineForm({
+  fields: merge(z.object({ name: z.string().min(1, "Required"), message: z.string() })),
+});
+```
+
+## Schemas a reader can't list
+
+To add a field, `merge` has to know which names the schema has. `zodReader` lists objects, intersections, lazy schemas and pipes that start with one. `valibotReader` lists objects and intersections. Behind `z.preprocess` they use the inner object, as long as it has every name in `merge`.
+
+For anything else, such as `z.custom` or `v.lazy`, a form with fields in `merge` throws when it is made. Otherwise the schema could drop a field you added, and you would never see its value. Pass `keysOf` to list the names yourself. It runs before the reader. Return `undefined` to leave a schema to the reader.
+
+```ts
+import { zodReader } from "@lunarhue/forms-core/zod";
+import { z } from "zod";
+
+// Takes `first` and gives the object `name`.
+const person = z.preprocess(
+  (input: { first: string }) => ({ name: input.first }),
+  z.object({ name: z.string().min(1, "Required") }),
+);
+
+const defineForm = pipe(
+  define,
+  withFields,
+  withValidation,
+  withSchema(zodReader, { keysOf: (schema) => (schema === person ? ["first"] : undefined) }),
+);
+
+const contact = defineForm({
+  fields: merge(person, { first: field(""), subscribe: field(false) }),
+  onSubmit: (values) => console.log(values.name, values.subscribe),
+});
+```
+
+`keysOf(schema, names)` also gets the names in `merge`.
+
+## A reader for another library
+
+A reader is an object with `defaultOf` and `keysOf`, both optional. Without `keysOf`, `merge` can change the schema's fields but not add any. TypeScript reports an added field. In plain JavaScript nothing does, and a schema that strips unknown keys drops its value.
+
+```ts
+interface Described extends StandardSchemaV1<{ name: string }> {
+  readonly keys: readonly string[];
+  readonly initial: { readonly name: string };
+}
+declare const described: Described;
+
+const reader = {
+  defaultOf: (schema: Described) => ({ value: schema.initial }),
+  keysOf: (schema: StandardSchemaV1) => ("keys" in schema ? (schema as Described).keys : undefined),
+};
+
+const defineForm = pipe(define, withFields, withValidation, withSchema(reader));
+
+const profile = defineForm({ fields: merge(described, { newsletter: field(false) }) });
+```
+
+The two library entries also export the types `ZodReader`, `PlainZod`, `DeclaredZodDefault`, `ZodWithDefault`, `ZodKeys`, `ValibotReader`, `ValibotSchema`, `DeclaredValibotDefault`, `ValibotWithDefault` and `ValibotKeys`, which appear in inferred types.

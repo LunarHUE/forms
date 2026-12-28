@@ -1,187 +1,278 @@
 ---
-title: Field components, UI libraries, and React Compiler
-description: Choose between inputProps and field pieces, pass ref so React Compiler keeps optimizing, and type dynamic forms without casts.
+title: Components, refs and the compiler
+description: Bind component libraries, keep the form's ref, and write field components that stay live.
 section: best-practices
 order: 5
 navTitle: Components and refs
 ---
 
-Field components are where the form meets your design system. The rules here are small, but getting them wrong costs you focus handling, accessibility wiring or compiler optimizations without any error to tell you.
+## Match the binding to the control
 
-## `inputProps` or field pieces
+`textProps` and `checkboxProps` return props for native elements. Use them on an `<input>`, a `<textarea>`, or a styled component that passes its props straight to one.
 
-### What goes wrong
+A switch, select or date picker from a component library reports values, not DOM events. Give it the field's parts:
 
-<Only framework="react">
+```tsx title="switch-field.tsx" framework=react
+import type { CheckboxFieldView } from "@lunarhue/forms-react";
+import { Switch } from "./ui/switch";
 
-`inputProps(field)` spread onto a headless primitive:
-
-```tsx
-<Field.Root>
-  <Field.Label>Email</Field.Label>
-  <Input {...inputProps(field)} />
-  <Field.Error />
-</Field.Root>
-```
-
-```tsx
-<Checkbox.Root {...checkboxProps(field)} />
-```
-
-The props helpers set `id`, `aria-invalid` and `aria-describedby` for a plain `<input>`, and Base UI's `Field` sets the same attributes for its own label and error parts. The two fight over the IDs. A checkbox primitive that renders a `<button>` has no use for `checked` and `onChange` from a native checkbox, so clicking it doesn't update the form.
-
-</Only>
-
-<Only framework="solid">
-
-`inputProps(field)` spread onto a headless primitive that renders its own label and error parts, or that isn't a native input at all. The helper sets `id`, `aria-invalid` and `aria-describedby` for a plain `<input>`, and the primitive sets the same attributes for its own parts. A checkbox primitive that renders a `<button>` has no use for native `checked` and `onChange`, so clicking it doesn't update the form.
-
-</Only>
-
-### Why
-
-The props helpers are for native elements. A primitive library already owns its labels, IDs and ARIA, and talks in values and change callbacks rather than DOM events.
-
-### Doing it right
-
-The test is what the component renders and who owns its attributes:
-
-- **A styled wrapper around a native `<input>`**, like an `Input` that forwards every prop to the element: use `inputProps`. You get `ref`, `disabled`, `readOnly` and the ARIA wiring for free.
-- **A primitive with its own value API** (Base UI, Radix, React Aria, Kobalte): bind the pieces. `field.text` and `field.setText(text, event)` for text, `field.handleBlur` for blur, `field.ref` so the form can focus it, and `field.value` with `field.setValue` for checkboxes, switches and selects.
-
-<Only framework="react">
-
-```tsx
-const { ref } = field;
-
-<Input ref={ref} value={field.text} onValueChange={(text, details) => field.setText(text, details.event)} onBlur={field.handleBlur} />
-
-<Checkbox.Root ref={ref} checked={field.value} onCheckedChange={(checked) => field.setValue(checked)} />
-```
-
-</Only>
-
-<Only framework="solid">
-
-```tsx
-<input
-  ref={field.ref}
-  value={field.text}
-  onInput={(event) => field.setText(event.currentTarget.value, event)}
-  onBlur={field.handleBlur}
-/>
-```
-
-</Only>
-
-Bind `text`, not `value`, for text inputs: it includes a mask's formatting, and `setText` keeps the caret where the user put it. For numbers, `numberPieces(field)` gives you the same three pieces and handles in-progress text like `-` and `12.`. [Binding UI component libraries](../basics/fields#binding-ui-component-libraries) has a working demo.
-
-Don't skip `ref`. Without it, focus on invalid submit, `isFocused`, `rules()`-driven `disabled` and devtools inspection all miss the input, and nothing warns you.
-
-<Only framework="react">
-
-## Passing `ref` under React Compiler
-
-### What goes wrong
-
-```tsx
-function EmailInput({ field }: EmailInputProps) {
-  return <input ref={field.ref} name={field.name} value={field.text} onBlur={field.handleBlur} />;
-}
-```
-
-It works, but React Compiler skips the component.
-
-### Why
-
-The compiler sees `ref={field.ref}` and decides `field` itself is a ref. Reading a ref during render isn't allowed, so it bails out of compiling the whole component rather than risk it. You lose the memoization and get no error, just a slower component.
-
-### Doing it right
-
-Take `ref` out of `field` before JSX uses it, or get it from `useFieldRef(handle)` when the component receives a handle:
-
-```tsx
-function EmailInput({ field }: EmailInputProps) {
-  const { ref } = field;
-  return <input ref={ref} name={field.name} value={field.text} onBlur={field.handleBlur} />;
-}
-```
-
-`inputProps(field)` already does this, and so does a `<form.Field>` render callback: the compiler doesn't treat callbacks as render code, so `ref={field.ref}` inside one is fine. The library's own test suite compiles every one of these bindings with `panicThreshold: "all_errors"`, and keeps a test that confirms `ref={field.ref}` in render code still bails out, so this advice gets revisited when the compiler changes.
-
-</Only>
-
-## Forms whose fields come from data
-
-### What goes wrong
-
-A settings page renders whatever fields the server describes, so the value is a `Record<string, unknown>`. The quick fix for the types is a cast:
-
-<Only framework="react">
-
-```tsx
-<input {...inputProps(field as unknown as FieldApi<string>)} />
-```
-
-</Only>
-
-<Only framework="solid">
-
-```tsx
-<input {...inputProps(field as unknown as FieldApi<string>)} />
-```
-
-</Only>
-
-The cast lies. If the server sends a number or `undefined` for that key, the input shows `"undefined"` or the form stores a string where a number used to be, and TypeScript has stopped checking.
-
-### Why
-
-`inputProps` needs a field whose value is a string, because it writes strings. A field of a `Record<string, unknown>` form holds `unknown`, so the compiler is right to refuse.
-
-### Doing it right
-
-Keep `unknown` and bind the pieces, which work on any field. `field.text` is the display string, falling back to the field's value, and `setText` writes what the user typed. For other controls, narrow the value where you read it:
-
-<Only framework="react">
-
-```tsx
-type SettingHandle = FieldHandle<unknown, typeof dirty | typeof rebase>;
-
-function SettingRow({ handle, label }: SettingRowProps) {
-  const field = useField(handle);
-  const { ref } = field;
+export function SwitchField({ field, label }: { field: CheckboxFieldView; label: string }) {
   return (
-    <label>
-      {label}
-      <input ref={ref} name={field.name} value={field.text} onChange={(event) => field.setText(event.target.value, event)} onBlur={field.handleBlur} />
-    </label>
-  );
-}
-
-<form.Field handle={form.root.at("autoUpdate")}>
-  {(field) => <Switch ref={field.ref} checked={Boolean(field.value)} onCheckedChange={(checked) => field.setValue(checked)} />}
-</form.Field>
-```
-
-</Only>
-
-<Only framework="solid">
-
-```tsx
-type SettingHandle = FieldHandle<unknown, typeof dirty | typeof rebase>;
-
-function SettingRow(props: SettingRowProps) {
-  const field = createField(props.handle);
-  return (
-    <label>
-      {props.label}
-      <input ref={field.ref} name={field.name} value={field.text} onInput={(event) => field.setText(event.currentTarget.value, event)} onBlur={field.handleBlur} />
-    </label>
+    <div>
+      <label htmlFor={field.id}>{label}</label>
+      <Switch
+        id={field.id}
+        checked={field.value ?? false}
+        onCheckedChange={(checked) => field.setValue(checked)}
+        onBlur={() => (field.handleBlur ? field.handleBlur() : field.setTouched())}
+        aria-invalid={field.errors.length > 0}
+        aria-describedby={field.errors.length > 0 ? field.errorId : undefined}
+      />
+      {field.errors.length > 0 && <p id={field.errorId}>{field.errors[0]?.message}</p>}
+    </div>
   );
 }
 ```
 
+```tsx title="switch-field.tsx" framework=solid
+import type { CheckboxFieldView } from "@lunarhue/forms-solid";
+import { Show } from "solid-js";
+import { Switch } from "./ui/switch";
+
+export function SwitchField(props: { field: CheckboxFieldView; label: string }) {
+  return (
+    <div>
+      <label for={props.field.id}>{props.label}</label>
+      <Switch
+        id={props.field.id}
+        checked={props.field.value ?? false}
+        onCheckedChange={(checked) => props.field.setValue(checked)}
+        onBlur={() => (props.field.handleBlur ? props.field.handleBlur() : props.field.setTouched())}
+        aria-invalid={props.field.errors.length > 0 ? "true" : undefined}
+        aria-describedby={props.field.errors.length > 0 ? props.field.errorId : undefined}
+      />
+      <Show when={props.field.errors.length > 0}>
+        <p id={props.field.errorId}>{props.field.errors[0]?.message}</p>
+      </Show>
+    </div>
+  );
+}
+```
+
+- Wrap `setValue` in a function. Many libraries pass an event as a second argument, and `setValue` would read that as its options.
+- `handleBlur` exists when the form has timed checks, and runs the field's blur check. `setTouched` only marks the field.
+- If the library makes its own IDs and error text, leave out `field.id` and `field.errorId` and pass it the message.
+
+Then use it like any other [field component](../composition/field-components).
+
+## Keep handlers and refs from `textProps`
+
+A prop after the spread replaces the one from `textProps`. If you need your own blur handler, call the original in it:
+
+```tsx framework=react
+import { type TextFieldView, textProps } from "@lunarhue/forms-react";
+
+function SearchField({ field, onLeave }: { field: TextFieldView; onLeave: () => void }) {
+  const input = textProps(field);
+  return (
+    <input
+      {...input}
+      aria-label="Search"
+      onBlur={() => {
+        input.onBlur();
+        onLeave();
+      }}
+    />
+  );
+}
+```
+
+```tsx framework=solid
+import { type TextFieldView, textProps } from "@lunarhue/forms-solid";
+
+function SearchField(props: { field: TextFieldView; onLeave: () => void }) {
+  const input = textProps(props.field);
+  return (
+    <input
+      {...input}
+      aria-label="Search"
+      onBlur={() => {
+        input.onBlur();
+        props.onLeave();
+      }}
+    />
+  );
+}
+```
+
+<Only framework="react">
+
+The same goes for `onChange` and `onCompositionEnd`, which a [mask](../composition/masks) relies on.
+
 </Only>
 
-`form.root.at(key)` takes any string key on a record form and returns a handle to `unknown`. Type the row's handle prop with `FieldHandle<unknown, ...>` and list the plugins it relies on in the second argument, the same way a [shared component](../plugin-composition/components) declares them.
+<Only framework="solid">
+
+The same goes for `onInput` and `onCompositionEnd`, which a [mask](../composition/masks) relies on.
+
+</Only>
+
+`textProps` also returns a `ref`. It keeps text that someone typed into server-rendered HTML before the page hydrated. If you need the element too, call both:
+
+```tsx framework=react
+import { useCallback, useRef } from "react";
+
+function CodeField({ field }: { field: TextFieldView }) {
+  const element = useRef<HTMLInputElement>(null);
+  const { ref: keepTyped, ...input } = textProps(field);
+  const setElement = useCallback((node: HTMLInputElement | null) => {
+    keepTyped(node);
+    element.current = node;
+  }, [keepTyped]);
+  return (
+    <>
+      <input {...input} ref={setElement} aria-label="Code" />
+      <button type="button" onClick={() => element.current?.select()}>Select</button>
+    </>
+  );
+}
+```
+
+```tsx framework=solid
+function CodeField(props: { field: TextFieldView }) {
+  let element: HTMLInputElement | undefined;
+  const input = textProps(props.field);
+  return (
+    <>
+      <input
+        {...input}
+        ref={(node) => {
+          input.ref(node);
+          element = node;
+        }}
+        aria-label="Code"
+      />
+      <button type="button" onClick={() => element?.select()}>Select</button>
+    </>
+  );
+}
+```
+
+If your input component doesn't forward `ref`, everything else works, but text typed before hydration is lost.
+
+<Only framework="react">
+
+## Read state through hooks
+
+React Compiler works with the hooks, `form.Field`, `Subscribe` and components from `withUI`. You don't need `useMemo` around them.
+
+What it can't fix is a component that reads the form without subscribing. `form.get()` and `handle.get()` return the current state, but nothing renders the component again, with or without the compiler:
+
+```tsx
+import { type FieldHandle, useFieldState } from "@lunarhue/forms-react";
+
+function Greeting({ name }: { name: FieldHandle<string> }) {
+  const { value } = useFieldState(name); // Not name.get()
+  return <p>Hello, {value}</p>;
+}
+```
+
+Use `get()` in event handlers and effects. For the other hooks, see [Subscriptions](../composition/subscriptions).
+
+</Only>
+
+<Only framework="solid">
+
+## Don't destructure what changes
+
+The field's `value`, `errors`, `touched` and `dirty` are getters, and so are the props from `textProps`. Destructuring reads them once, and the page stops updating:
+
+```tsx
+import { createFieldState, type FieldHandle } from "@lunarhue/forms-solid";
+
+function Greeting(props: { name: FieldHandle<string> }) {
+  const state = createFieldState(props.name); // Not const { value } = state()
+  return <p>Hello, {state().value}</p>;
+}
+```
+
+`createFieldState` keeps the handle it was given. If the component can get another handle, render it under a keyed `<Show>`.
+
+React Compiler has no part in a Solid app. Components run once, so you don't need to memoize anything here.
+
+</Only>
+
+## Write components for any form
+
+`useFormContext()` without a definition returns the closest form as `AnyMountedForm`. That is enough to read its state or reset it:
+
+```tsx framework=react
+import { useFormContext, useSelector } from "@lunarhue/forms-react";
+
+function DiscardButton() {
+  const form = useFormContext();
+  const edited = useSelector(form, ({ dirty }) => Object.keys(dirty).length > 0);
+  return <button type="button" disabled={!edited} onClick={() => form.reset()}>Discard changes</button>;
+}
+```
+
+```tsx framework=solid
+import { createSelection, useFormContext } from "@lunarhue/forms-solid";
+
+function DiscardButton() {
+  const form = useFormContext();
+  const edited = createSelection(form, ({ dirty }) => Object.keys(dirty).length > 0);
+  return <button type="button" disabled={!edited()} onClick={() => form.reset()}>Discard changes</button>;
+}
+```
+
+TypeScript doesn't know the fields here, so their values are `unknown`. You can't write them, call `submit` or pass values to `reset`. Pass the definition for that, as in `useFormContext(contact)`, or take a prop typed `FormOf<typeof contact>`.
+
+<Only framework="react">
+
+A generic component can also mount a definition it gets as a prop. It has to spread the form's props into `useForm`, and React Compiler refuses a hook call with a spread. Put the call in a small hook that opts out:
+
+```tsx
+import { type FormOf, type MountableDefinition, type PropsOf, type ResolveArgs, useForm } from "@lunarhue/forms-react";
+
+function useAnyForm<D extends MountableDefinition>(definition: D, args: ResolveArgs<PropsOf<D>>): FormOf<D> {
+  "use no memo";
+  return useForm(definition, ...args);
+}
+```
+
+Call it with a list, as in `useAnyForm(contact, [])`, or `useAnyForm(editProfile, [{ id, profile }])` for a definition with props. The compiler still handles the components that call it.
+
+</Only>
+
+<Only framework="solid">
+
+A generic function can also mount a definition it gets, and the caller keeps that form's types:
+
+```tsx
+import { createForm, type FormOf, type MountableDefinition, type PropsOf, type ResolveArgs } from "@lunarhue/forms-solid";
+
+function createAnyForm<D extends MountableDefinition>(definition: D, args: ResolveArgs<PropsOf<D>>): FormOf<D> {
+  return createForm(definition, ...args);
+}
+```
+
+</Only>
+
+## Declare components outside others
+
+Give `withUI` components from module scope, and don't define a field component inside another component.
+
+<Only framework="react">
+
+A component made during render is a new type each time, so React remounts its input and the user loses focus.
+
+</Only>
+
+<Only framework="solid">
+
+A component made inside another belongs to that instance, so other forms can't share it.
+
+</Only>
+
+Pass handles down, not values and setters. A handle stays the same for the life of the form, and the component that reads it is the only one that updates.

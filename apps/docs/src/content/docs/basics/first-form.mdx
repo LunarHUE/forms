@@ -1,162 +1,182 @@
 ---
 title: Your first form
-description: A sign-up form with two inputs and a submit handler, and no plugins.
+description: Define a sign-up form, bind two fields and show the result of a submit.
 section: basics
 order: 1
 navTitle: First form
 ---
 
-import Install from "@/components/mdx/Install.astro";
+This page builds a sign-up form with a name, an email and a status message. [Install](../install) the package for your framework first.
 
-Let's build a small sign-up form from scratch. Here is what we're building. Try filling it in and submitting to see it work.
+## Define the form
 
-<Demo name="first-form/sign-up" />
+Put the definition outside your component, in its own file or at the top of the module:
 
-Everything in Basics uses just the framework adapter on its own, with no plugins or extra setup. If you haven't installed it yet:
+```ts title="sign-up.ts" framework=react
+import { define, field, pipe, validate, withFields, withValidation } from "@lunarhue/forms-react";
 
-<Install adapter />
+const defineForm = pipe(define, withFields, withValidation);
 
-## 1. Create a forms instance
+const required = validate((value: string) => (value.trim() ? undefined : { message: "Required" }));
 
-Start by calling `createForms()`. This object holds whatever your forms share: plugins, reusable field components, and default settings. For now, an empty call is all we need.
-
-```ts title="sign-up.tsx" framework=react
-import { createForms } from "@lunarhue/forms-react";
-
-const forms = createForms();
-```
-
-```ts title="sign-up.tsx" framework=solid
-import { createForms } from "@lunarhue/forms-solid";
-
-const forms = createForms();
-```
-
-## 2. Define the form
-
-Next, describe the form's shape and submit handler with `forms.define()`. Defining forms outside your component keeps them reusable and separates form logic from rendering.
-
-```ts title="sign-up.tsx"
-const signUp = forms.define({
-  defaultValues: { name: "", email: "" },
-  onSubmit: (value) => `Signed up ${value.name}.`,
+export const signUp = defineForm({
+  fields: {
+    name: field("", required),
+    email: field("", required),
+  },
+  onSubmit: async (values) => {
+    const response = await fetch("/api/sign-up", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(values),
+    });
+    if (!response.ok) throw new Error("Could not sign up");
+    return values.name;
+  },
 });
 ```
 
-`defaultValues` sets the starting values for every field, and TypeScript infers the form's value type (`{ name: string; email: string }`) from it. When the user submits, `onSubmit` receives a fresh copy of those values.
+```ts title="sign-up.ts" framework=solid
+import { define, field, pipe, validate, withFields, withValidation } from "@lunarhue/forms-solid";
 
-## 3. Render the form
+const defineForm = pipe(define, withFields, withValidation);
+
+const required = validate((value: string) => (value.trim() ? undefined : { message: "Required" }));
+
+export const signUp = defineForm({
+  fields: {
+    name: field("", required),
+    email: field("", required),
+  },
+  onSubmit: async (values) => {
+    const response = await fetch("/api/sign-up", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(values),
+    });
+    if (!response.ok) throw new Error("Could not sign up");
+    return values.name;
+  },
+});
+```
+
+`pipe` passes `define` through each step and returns your own `defineForm`. `withFields` adds the `fields` option and `withValidation` runs their checks on submit. You can export `defineForm` and use it for every form that needs the same steps.
+
+`field("", required)` starts as an empty string and has one check. A check returns an error, or `undefined` when the value passes. The type of `values` comes from the fields, here `{ name: string; email: string }`.
+
+## Render it
 
 <Only framework="react">
 
-Inside your component, pass the definition to `useForm` to create a live form instance:
+`useForm` makes one form for the life of the component. `form.Field` finds a field by name and passes it to its child.
 
-```tsx title="sign-up.tsx"
-import { inputProps, useForm } from "@lunarhue/forms-react";
+</Only>
 
-export default function SignUpForm() {
+<Only framework="solid">
+
+`createForm` makes one form and disposes it with the component. `form.Field` finds a field by name and passes it to its child.
+
+</Only>
+
+```tsx title="sign-up-form.tsx" framework=react
+import { handleSubmit, textProps, useForm, useSubmitStatus } from "@lunarhue/forms-react";
+import { signUp } from "./sign-up";
+
+export function SignUpForm() {
   const form = useForm(signUp);
+  const submission = useSubmitStatus(form);
+
   return (
-    <form {...form.formProps}>
+    <form method="post" noValidate onSubmit={handleSubmit(form)}>
       <form.Field name="name">
-        {(field) => (
-          <label>
-            Name
-            <input {...inputProps(field)} />
-          </label>
+        {(name) => (
+          <div>
+            <label htmlFor={name.id}>Name</label>
+            <input {...textProps(name)} autoComplete="name" />
+            {name.errors.length > 0 && <p id={name.errorId}>{name.errors[0]?.message}</p>}
+          </div>
         )}
       </form.Field>
       <form.Field name="email">
-        {(field) => (
-          <label>
-            Email
-            <input {...inputProps(field, { type: "email" })} />
-          </label>
+        {(email) => (
+          <div>
+            <label htmlFor={email.id}>Email</label>
+            <input {...textProps(email)} type="email" autoComplete="email" />
+            {email.errors.length > 0 && <p id={email.errorId}>{email.errors[0]?.message}</p>}
+          </div>
         )}
       </form.Field>
-      <button type="submit">Sign up</button>
+      <button type="submit" disabled={submission.status === "submitting"}>Sign up</button>
+      <p role="status">
+        {submission.status === "succeeded" && `Welcome, ${submission.result}.`}
+        {submission.status === "failed" && "Could not sign up. Try again."}
+      </p>
     </form>
   );
 }
 ```
 
-</Only>
+```tsx title="sign-up-form.tsx" framework=solid
+import { createForm, handleSubmit, textProps } from "@lunarhue/forms-solid";
+import { Show } from "solid-js";
+import { signUp } from "./sign-up";
 
-<Only framework="solid">
-
-Inside your component, pass the definition to `createForm` to create a live form instance:
-
-```tsx title="sign-up.tsx"
-import { createForm, inputProps } from "@lunarhue/forms-solid";
-
-export default function SignUpForm() {
+export function SignUpForm() {
   const form = createForm(signUp);
+  const message = () => {
+    const submission = form.status();
+    if (submission.status === "succeeded") return `Welcome, ${submission.result}.`;
+    if (submission.status === "failed") return "Could not sign up. Try again.";
+    return "";
+  };
+
   return (
-    <form {...form.formProps}>
+    <form method="post" novalidate onSubmit={handleSubmit(form)}>
       <form.Field name="name">
-        {(field) => (
-          <label>
-            Name
-            <input {...inputProps(field)} />
-          </label>
+        {(name) => (
+          <div>
+            <label for={name.id}>Name</label>
+            <input {...textProps(name)} autocomplete="name" />
+            <Show when={name.errors.length > 0}>
+              <p id={name.errorId}>{name.errors[0]?.message}</p>
+            </Show>
+          </div>
         )}
       </form.Field>
       <form.Field name="email">
-        {(field) => (
-          <label>
-            Email
-            <input {...inputProps(field, { type: "email" })} />
-          </label>
+        {(email) => (
+          <div>
+            <label for={email.id}>Email</label>
+            <input {...textProps(email)} type="email" autocomplete="email" />
+            <Show when={email.errors.length > 0}>
+              <p id={email.errorId}>{email.errors[0]?.message}</p>
+            </Show>
+          </div>
         )}
       </form.Field>
-      <button type="submit">Sign up</button>
+      <button type="submit" disabled={form.status().status === "submitting"}>Sign up</button>
+      <p role="status">{message()}</p>
     </form>
   );
 }
 ```
 
-</Only>
+`textProps` sets the input's value, id, event handlers and ARIA attributes. While the field has errors, it points `aria-describedby` at `errorId`, so put that id on your error message.
 
-Here is what each piece does:
-
-- **`form.formProps`** hooks up the `<form>`'s `onSubmit` handler and sets `noValidate` so the browser's built-in popups don't fight with your own error UI.
-- **`form.Field`** subscribes to a single field by name and passes its state to your render function. Because field names are type-checked against `defaultValues`, a typo like `name="emial"` fails at compile time.
-- **`inputProps(field)`** wires up the standard `<input>` attributes for you: `value`, `name`, `id`, change and blur handlers, `ref`, and ARIA error attributes.
-
-## 4. Show the submit result
-
-Anything you return from `onSubmit` becomes `submission.result` on the form's state. Render it right below the button:
-
-```tsx framework=react
-<form.State select={(state) => state.submission}>
-  {(submission) => (
-    <p role="status">{submission.status === "succeeded" ? submission.result : null}</p>
-  )}
-</form.State>
-```
-
-```tsx framework=solid
-<p role="status">
-  <Show when={form.state.submission.status === "succeeded" && form.state.submission}>
-    {(submission) => submission().result}
-  </Show>
-</p>
-```
-
-<Only framework="react">
-
-`form.State` only re-renders its children, and only when the selected `submission` value changes.
-
-</Only>
+`handleSubmit(form)` stops the browser's own submit and calls `form.submit()`. The `noValidate` attribute turns off the browser's validation messages so that yours show instead.
 
 <Only framework="solid">
 
-Because `form.state` is fine-grained reactive, only that text node updates when the submission changes.
+Solid writes the attribute as `novalidate`. A field's `value` and `errors` are getters. Read them as `name.value` and `name.errors`. If you destructure them, they stop updating.
 
 </Only>
 
-A submission can be `"idle"`, `"submitting"`, `"invalid"`, `"failed"`, or `"succeeded"`. If `onSubmit` throws, the status becomes `"failed"` and `submission.error` holds whatever was thrown. We cover the full lifecycle on the [Submit](./submit) page.
+## Try it
 
-## Next
+Submit the empty form. Both fields show "Required", and `onSubmit` doesn't run. With `withValidation` those errors stay until the next submit. To clear them while the user types, change one step as shown in [Validation](./validation#choose-when-checks-run).
 
-Right now, the form accepts empty inputs. Head over to [Validation](./validation) to add rules and show error messages.
+Whatever `onSubmit` returns becomes `submission.result`, and an error it throws makes the status `failed`. [Submit](./submit) covers every status and how to put a server's error on a field.
+
+Keep `defineForm(...)` outside the component. If the starting values depend on props, see [Definitions and lifecycle](../best-practices/definitions-and-lifecycle).
+
+Next, bind checkboxes, selects and number inputs in [Fields](./fields).

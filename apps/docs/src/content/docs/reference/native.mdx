@@ -1,0 +1,105 @@
+---
+title: Native forms
+description: Read FormData and URLSearchParams into typed objects, without a form definition.
+section: reference
+order: 10
+---
+
+`@lunarhue/forms-core/native` is for forms the browser manages. It has no state and doesn't need `define` or an adapter. See [Native forms](../basics/native) for when to pick it.
+
+```ts
+import { checkbox, integer, multiple, parseForm, text } from "@lunarhue/forms-core/native";
+
+const parseTicket = parseForm({
+  subject: text(),
+  quantity: integer(1),
+  urgent: checkbox(),
+  labels: multiple(),
+});
+
+export async function createTicket(request: Request) {
+  const ticket = parseTicket(await request.formData());
+  if (!ticket.subject || ticket.quantity === undefined) {
+    return Response.json({ message: "Enter a subject and a whole quantity" }, { status: 400 });
+  }
+  return Response.json(ticket, { status: 201 });
+}
+```
+
+## `parseForm`
+
+```ts
+parseForm(readers): (data: FormData | URLSearchParams) => values
+```
+
+Makes a parser from one reader per name. It reads only the names you list. Reuse it in the browser, on a server and for query strings.
+
+## Readers
+
+| Reader | What it returns |
+| --- | --- |
+| `text(fallback = "")` | The first text entry, or `fallback` when there is none. An empty string counts as an entry. |
+| `integer(fallback?)` | A whole number. `fallback` when the entry is missing or blank, and `undefined` when it isn't a safe integer. |
+| `checkbox()` | `true` when the name is there, whatever its value. |
+| `multiple()` | Every text entry under the name, in order. |
+| `file()` | The file, or `undefined` for an empty file input. |
+
+Readers turn entries into values. They don't validate. Pass the result to a schema for that.
+
+## Readers of your own
+
+A `Reader<T>` is a function of the data and the name.
+
+```ts
+import { parseForm, type Reader, text } from "@lunarhue/forms-core/native";
+
+const oneOf =
+  <const Option extends string>(options: readonly Option[], fallback: NoInfer<Option>): Reader<Option> =>
+  (data, key) => {
+    const value = data.get(key);
+    return options.find((option) => option === value) ?? fallback;
+  };
+
+export const parseSearch = parseForm({
+  q: text(),
+  sort: oneOf(["newest", "price", "rating"], "newest"),
+});
+```
+
+## `handleFormData`
+
+```ts
+handleFormData(save: (data: FormData) => void): (event) => void
+```
+
+Makes the submit handler of a `<form>`. It prevents the page load and passes on the form's data, with the button that submitted it.
+
+```tsx framework=react
+import { handleFormData, parseForm, text } from "@lunarhue/forms-core/native";
+
+const parseSearch = parseForm({ q: text() });
+
+export function Search({ onSearch }: { readonly onSearch: (query: string) => void }) {
+  return (
+    <form onSubmit={handleFormData((data) => onSearch(parseSearch(data).q))}>
+      <input name="q" type="search" aria-label="Search" />
+      <button type="submit">Search</button>
+    </form>
+  );
+}
+```
+
+```tsx framework=solid
+import { handleFormData, parseForm, text } from "@lunarhue/forms-core/native";
+
+const parseSearch = parseForm({ q: text() });
+
+export function Search(props: { readonly onSearch: (query: string) => void }) {
+  return (
+    <form onSubmit={handleFormData((data) => props.onSearch(parseSearch(data).q))}>
+      <input name="q" type="search" aria-label="Search" />
+      <button type="submit">Search</button>
+    </form>
+  );
+}
+```

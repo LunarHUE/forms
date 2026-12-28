@@ -12,12 +12,14 @@ on:
     branches: [main]
     paths:
       - "apps/docs/**"
+      - "comparisons/**"
       - "packages/**"
       - "bun.lock"
       - ".github/workflows/docs-deploy.yml"
   pull_request:
     paths:
       - "apps/docs/**"
+      - "comparisons/**"
       - "packages/**"
       - "bun.lock"
       - ".github/workflows/docs-deploy.yml"
@@ -36,6 +38,7 @@ jobs:
     # requests must come from a branch of this repo.
     if: >-
       github.repository == 'LunarHUE/forms'
+      && vars.FORMS_DOCS_READY == 'true'
       && (github.event_name != 'pull_request'
       || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest

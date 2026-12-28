@@ -7,8 +7,8 @@ export interface Version {
   readonly latest: boolean;
 }
 
-/** The adapters release together, so the React package's version is the docs version. */
-export const LATEST_VERSION: string = reactPackage.version;
+/** The guides target 0.3 while the release branch still carries 0.2 manifests. */
+export const LATEST_VERSION: string = reactPackage.version.startsWith("0.2.") ? "0.3.0" : reactPackage.version;
 
 /** Newest first. */
 export const VERSIONS: readonly Version[] = [{ id: LATEST_VERSION, latest: true }];

@@ -21,17 +21,21 @@ Packages read each other from source, so you never build before you test.
 
 ## The checks
 
-Seven checks run on every pull request. Run them from the repo root before you
-push.
+The `checks` job in CI runs these in this order. Run them from the repo root
+before you push.
 
 ```sh
 bun run typecheck
 bun run lint
 bun run test
 bun run build
-bun run check:package
+bun run examples:size --check
 bun run size
-bun run size:forms
+bun scripts/check-feature-retention.mjs
+bun run check:package
+bun run check:consumer-types
+bun test ./packages/core/test/boundaries.test.mjs
+node packages/core/test/consumer.mjs
 ```
 
 `typecheck` also writes declarations for the fixtures in `scripts/fixtures`,
@@ -47,11 +51,22 @@ bun run e2e:changed   # the majors your change can reach
 bun run e2e           # every major
 ```
 
-CI runs `e2e:changed` on a pull request and the full suite on `main`, one job
-per browser. Chromium runs every major, and only `e2e (chromium)` must pass
-to merge. Firefox and WebKit run the newest major of each framework (React
-19, Solid 2). A red Firefox or WebKit job still deserves a look before you
-ask for review. Once a week every major runs in all three.
+CI has one browser job for Chromium, one for Firefox and one for WebKit.
+
+| Run | What it tests |
+| --- | --- |
+| Pull request into `main` | `e2e:changed`. Firefox and WebKit run only the newest major of each framework (React 19, Solid 2). |
+| Pull request into `next/0.3.0` | `e2e:changed` in Chromium only |
+| Pull request from `next/0.3.0` into `main` | Every major in all three browsers |
+| Push to `main` | Every major in Chromium, and the newest in Firefox and WebKit |
+| Once a week, or a manual run | Every major in all three browsers |
+
+A merge into `main` needs three green checks: `checks`, `e2e (chromium)` and
+`changeset`. A red Firefox or WebKit job still deserves a look before you ask
+for review. If a pull request changes only `.md` files, changesets, issue
+templates or licenses, `checks` and the browser jobs pass without running
+anything. The docs site's `.mdx` pages don't count as docs here.
+
 [e2e/README.md](e2e/README.md) explains how the suite is laid out and how it
 picks.
 
@@ -66,8 +81,8 @@ picks.
    "Keep the caret when a mask reformats", not "fixes" or "Updated mask.ts".
 4. **Add a changeset** if your change reaches a published package. See below.
 
-A pull request merges when the checks and the Chromium browser suite pass and a
-maintainer has read it.
+A pull request merges when the required checks pass and a maintainer has read
+it.
 
 ## Changesets
 
@@ -97,10 +112,10 @@ Maintainers do these, by hand for now.
 
 1. Each merge to `main` updates a "Version Packages" pull request. It collects
    the pending changesets, bumps the versions and writes the changelogs. Merge
-   it when you want a release. It runs the six checks and skips the browser
-   suite, which already ran on the same source on `main`.
-2. Wait for CI on `main`, which runs the browser suite in every browser. Then,
-   on an up-to-date `main`, log in to npm and publish:
+   it when you want a release. It runs `checks` and skips the browser suite,
+   which already ran on the same source on `main`.
+2. Wait for CI on `main`. Then, on an up-to-date `main`, log in to npm and
+   publish:
 
    ```sh
    npm login
@@ -108,40 +123,38 @@ Maintainers do these, by hand for now.
    git push --follow-tags
    ```
 
-`bun run release` builds, packs each package with Bun and publishes the
-tarballs in dependency order. It skips versions already on npm, so it is safe
-to run again after a failure. Never run `npm publish` inside a package
+`bun run release` deletes `.release`, builds, packs each package with Bun and
+publishes the tarballs in dependency order. It skips versions already on npm,
+so it is safe to run again after a failure. Never run `npm publish` inside a package
 folder. That ships `workspace:` versions nobody can install.
 
-Pushing the tags also deploys the docs for the release.
+## Docs site
+
+The site is in [`apps/docs`](apps/docs), and its [README](apps/docs/README.md)
+says how to edit and check it. `bun run test` includes its unit tests. No
+workflow runs its `typecheck` or `test:e2e` scripts, so run those yourself.
+
+| Site | What deploys it |
+| --- | --- |
+| Pull request preview | A push to a branch of this repo that touches the docs, comparisons, packages or `bun.lock`. Forks get none. |
+| [next.forms.lunarhue.dev](https://next.forms.lunarhue.dev) | A push to `main` that touches the same files |
+| [forms.lunarhue.dev](https://forms.lunarhue.dev) | A pushed `@lunarhue/forms-core@*` release tag, or a manual run of "Docs production" |
+
+All three deploy only while the repository variable `FORMS_DOCS_READY` is
+`true` and the Cloudflare secrets are set. Otherwise the workflow skips the
+deploy and still passes, so check the variable before you push a release tag. If
+you set it afterwards, run "Docs production" by hand. It deploys the latest
+release tag unless you give it a `ref`.
 
 ## Size
 
-Each entry point has a limit in its package's `size-limit` list, and
-`bun run size` fails when an entry goes over.
+Every pull request except "Version Packages" gets installable preview packages.
+Every one that changes code also gets a size report, as a comment or, from a
+fork, only in the job summary.
 
-- A feature should cost nothing for people who don't use it. Put it in a
-  plugin or its own entry point before you put it in core.
-- A limit is a guard, not a budget to fill. Keep limits at clean round
-  numbers with practical headroom (~15–25%, or ~0.5–2 kB depending on the
-  entry) so normal fixes can drift a few hundred bytes without churn while
-  architectural regressions and broken tree-shaking still fail CI. If your
-  change needs more room, raise the limit in the same pull request and say by
-  how much and why.
-- Readable code wins over a few bytes. Don't golf core to stay under.
-- The "everything on" lines have no limit. They are printed so the total
-  stays in view.
-
-`bun run size:forms` measures whole forms instead: the fixtures in
-`scripts/fixtures`, built from source with Vite in production and in
-development. It prints a table and has no limits.
-
-You don't paste size tables into a pull request. The size report workflow
-measures both checks on your branch and on its merge base, then posts one
-comment with what moved and edits it on each push. A pull request from a fork
-gets the same report in the workflow's job summary instead, since its token
-can't comment. The report lists raised limits, but the reason for each still
-goes in the description.
+CI enforces size limits and tree shaking. After building, run `bun run size`
+and `bun scripts/check-feature-retention.mjs` to check
+which features reach a consumer bundle.
 
 ## Code style
 
@@ -154,8 +167,14 @@ oxlint enforces most of it. The rest:
 - No higher-order components. Share adapter code as plain functions and plain
   components.
 - Comments say why, not what.
-- A message the user can hit goes through `problem()` and gets an entry in
-  [apps/docs/src/content/errors.mdx](apps/docs/src/content/errors.mdx).
+- An error the user can hit goes through a helper that adds the path of the
+  packaged guide in development. Core and Solid throw `misuse(message)`. React
+  uses `problem(code)` and `warn(code)`.
+- When you add or change such an error, update
+  [apps/docs/src/content/errors.mdx](apps/docs/src/content/errors.mdx) and the
+  package's guide under `skills/`. Each React code needs one
+  `<a id="react:<code>"></a>` anchor there, and a test checks that. Don't rename
+  a code, since installed versions link to it.
 
 ## Tests
 
@@ -167,21 +186,6 @@ oxlint enforces most of it. The rest:
 - Behaviour a user can see in a browser belongs in the `e2e` suite, written
   once and run against every adapter. If a spec passes on one adapter and
   fails on another, that is a bug, not a difference to document.
-
-## Plugins
-
-There are three tiers, and which one a plugin belongs to decides where it
-lives.
-
-- **First class**: no dependencies, lives in core under
-  `packages/core/src/plugins` and is exported from the `./plugins` entry.
-- **Third party**: needs a dependency, so it gets its own package in this
-  repo. The schema plugins are these.
-- **Community**: yours, in your own package, named `forms-plugin-<name>`.
-
-A plugin depends on core and never on an adapter.
-[Writing a plugin](https://forms.lunarhue.dev/react/writing-plugins/first-plugin)
-has the rules.
 
 ## Adapters
 

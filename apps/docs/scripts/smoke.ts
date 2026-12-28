@@ -26,22 +26,17 @@ const SITE = "LunarHUE Forms";
 const PAGES: readonly Page[] = [
   { path: "/react/introduction", title: `Introduction · React · ${SITE}` },
   { path: "/react/install", title: `Install · React · ${SITE}` },
-  { path: "/react/plugins/masks", title: `Masks · React · ${SITE}` },
-  { path: "/react/compared/signup", title: `Sign-up form · React · ${SITE}` },
+  { path: "/react/composition/masks", title: `Masks · React · ${SITE}` },
+  { path: "/react/integrations/ai", title: `Using Forms with AI assistants · React · ${SITE}` },
   { path: "/solid/introduction", title: `Introduction · Solid · ${SITE}` },
   { path: "/solid/basics/first-form", title: `Your first form · Solid · ${SITE}` },
-  { path: "/solid/integrations/solid-signals", title: `Solid signals · Solid · ${SITE}` },
+  { path: "/solid/composition/rows", title: `Rows · Solid · ${SITE}` },
   { path: "/errors", title: `Errors · ${SITE}` },
 ];
-
-/**
- * Files that must return 200, checked for status only.
- *
- * TODO(agent routes): once /llms.txt, /agents.txt and the per-page `.md`
- * routes are on main, add them here, e.g. "/llms.txt", "/agents.txt" and
- * "/react/introduction.md".
- */
-const FILES: readonly string[] = ["/pagefind/pagefind.js", "/compare/signup/lunarhue", "/compare/signup/tanstack"];
+const FILES = [
+  "/pagefind/pagefind.js", "/llms.txt", "/agents.txt", "/llms-full.txt",
+  "/react/llms-full.txt", "/solid/llms-full.txt", "/react/introduction.md", "/errors.md",
+];
 
 /** Pagefind's manifest. A build that indexed nothing still writes it, so the page count is checked too. */
 const SEARCH_ENTRY = "/pagefind/pagefind-entry.json";

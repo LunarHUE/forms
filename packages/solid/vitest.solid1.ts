@@ -4,7 +4,7 @@ import { packageTests } from "../../vitest.base.ts";
 
 declare module "vitest" {
   interface ProvidedContext {
-    /** The Solid 1 version a project runs on. See src/tests/solid1.ts. */
+    /** The Solid 1 version a project runs on. See src/__tests__/solid1.ts. */
     solid1: Solid1;
   }
 }
@@ -26,7 +26,7 @@ const solid1Condition = "@lunarhue/solid1";
 /**
  * Runs the tests on the Solid 1 of the fixture package `compat/solid-<version>`:
  * `solid-js` and its subpaths resolve from the fixture, the tests' own Solid
- * calls come from src/tests/solid1.ts instead of solid.ts, and the fixture's
+ * calls come from src/__tests__/solid1.ts instead of solid.ts, and the fixture's
  * babel-preset-solid compiles the JSX, so the compiled output matches the
  * `solid-js/web` it calls.
  */
@@ -47,8 +47,8 @@ function solid1From(version: Solid1, mode: Solid1Mode): Plugin {
       ];
     },
     resolveId(source, importer, options) {
-      if (source === "./solid.js" && importer?.includes("/src/tests/")) return this.resolve("./solid1.ts", importer, options);
-      if (source === "../tests/solid.js" && importer?.includes("/src/bench/")) return this.resolve("../tests/solid1.ts", importer, options);
+      if (source === "./solid.js" && importer?.includes("/src/__tests__/")) return this.resolve("./solid1.ts", importer, options);
+      if (source === "../__tests__/solid.js" && importer?.includes("/src/bench/")) return this.resolve("../__tests__/solid1.ts", importer, options);
       if (!/^solid-js(\/|$)/.test(source)) return null;
       return this.resolve(source, fixture, { ...options, skipSelf: true });
     },

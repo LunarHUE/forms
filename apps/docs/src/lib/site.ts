@@ -24,7 +24,7 @@ export const SITE_URL = CHANNEL_URLS[CHANNEL];
 
 export const GITHUB_URL = "https://github.com/LunarHUE/forms";
 
-export const SITE_DESCRIPTION = "Type-safe forms for React and Solid, with features as plugins.";
+export const SITE_DESCRIPTION = "Type-safe forms for React and Solid. Read native form data or compose reactive fields, validation and submission.";
 
 /** The adapter package a framework installs. */
 export const adapterPackage = (framework: Framework): string => `@lunarhue/forms-${framework}`;

@@ -1,0 +1,154 @@
+---
+title: Form instance
+description: Mounting a definition, the form's members, and field handles.
+section: reference
+order: 7
+---
+
+<Only framework="react">
+
+## `useForm`
+
+```ts
+useForm(definition, props?)
+```
+
+Makes the form on the first render and returns the same object on every render after. The props are required when the definition's config callback needs them, and are read once.
+
+The form doesn't subscribe your component. Read its state through `form.Field` or one of the [hooks](./components#reading-state).
+
+An unmount cancels the pending submission. Call `defineForm` outside the component. If every render makes a new definition, `useForm` keeps the first form and warns in development.
+
+</Only>
+
+<Only framework="solid">
+
+## `createForm`
+
+```ts
+createForm(definition, props?)
+```
+
+Makes the form. Call it in a component body. The props are required when the definition's config callback needs them, and are read once.
+
+When the owner is disposed, the form cancels its pending submission and refuses later ones.
+
+</Only>
+
+## Members
+
+<Only framework="react">
+
+| Member | What it does |
+| --- | --- |
+| `Field` | Renders one field. See [Components](./components#formfield). |
+| `field(name)` | Returns the [handle](#field-handles) of a top-level field, the same one on every call. |
+| `get()` | Returns the current [state](#state). |
+| `subscribe(listener)` | Calls `listener(state, previous)` after each change. Returns the unsubscribe function. |
+| `run(fn)` | Makes several writes one change. A throw in `fn` takes all of them back. |
+| `submit(args?)` | Submits, and resolves to the [result](./submission#results). |
+| `status` | The submission's status, with `get` and `subscribe`. Read it with `useSubmitStatus(form)`. |
+| `reset(options?)` | Goes back to the baseline and cancels the pending submission. |
+| `beforeWrite(hook)` | Calls `hook(next, current)` before each write. A throw refuses the write. The hook must not write. |
+
+</Only>
+
+<Only framework="solid">
+
+| Member | What it does |
+| --- | --- |
+| `Field` | Renders one field. See [Components](./components#formfield). |
+| `field(name)` | Returns the [handle](#field-handles) of a top-level field, the same one on every call. |
+| `get()` | Returns the current [state](#state), untracked. |
+| `subscribe(listener)` | Calls `listener(state, previous)` after each change. Returns the unsubscribe function. |
+| `run(fn)` | Makes several writes one change. A throw in `fn` takes all of them back. |
+| `submit(args?)` | Submits, and resolves to the [result](./submission#results). |
+| `status()` | An accessor of the submission's status. |
+| `reset(options?)` | Goes back to the baseline and cancels the pending submission. |
+| `beforeWrite(hook)` | Calls `hook(next, current)` before each write. A throw refuses the write. The hook must not write. |
+
+</Only>
+
+Some steps add members.
+
+| Member | Added by |
+| --- | --- |
+| `rows(name)` | [`withRows`](./fields#withrows) |
+| `validate(keys?)` | [`withTimedValidation`](./validation#formvalidate) |
+| `history`, `autosave`, `rebase` | The [feature](./features) of that name |
+| The name you gave it | [`withFeature`](./features#withfeature) and [`withUI`](./components#your-own-components) |
+
+Don't call `submit` or `reset` inside `run`. They throw there, because a rollback couldn't undo them.
+
+```ts
+form.run(() => {
+  form.field("city").setValue("Paris");
+  form.field("country").setValue("France");
+});
+```
+
+## State
+
+`form.get()` returns one immutable object. A member keeps its identity until its contents change.
+
+| Member | What it is |
+| --- | --- |
+| `values` | The current values, before any schema transform. |
+| `baseline` | The values that `dirty` compares with and `reset()` goes back to. |
+| `dirty` | The fields that differ from the baseline, as `{ name: true }`. A clean field is missing. |
+| `touched` | The fields the user has left, in the same form. |
+| `errors` | The errors of each field that has any. |
+| `issues` | The validation issues alone, without those from `setErrors` and `reject`. |
+
+`dirty` and `touched` are records, so `Object.keys(form.get().dirty).length > 0` tells whether anything changed.
+
+## Resetting
+
+| Call | What it does |
+| --- | --- |
+| `form.reset()` | Goes back to the baseline. |
+| `form.reset({ to: "initial" })` | Goes back to the values the form started with. |
+| `form.reset({ values })` | Takes new values and makes them the baseline. |
+
+Each one clears the flags, the errors and the status. To take new server data without losing edits, use [`withRebase`](../recipes/rebase).
+
+## Field handles
+
+`form.field(name)`, `group.field(name)` and `rows.field(row, name)` all return a handle. Keep it, pass it to components and use it in event handlers. It is never recreated.
+
+| Member | What it does |
+| --- | --- |
+| `key` | The field's own name. |
+| `get()` | Returns `{ value, errors, dirty, touched }`. |
+| `subscribe(listener)` | Calls `listener` when this field changes. Returns the unsubscribe function. |
+| `setValue(value, options?)` | Writes the value. |
+| `setTouched(touched?)` | Sets the flag. It runs no check. |
+| `setErrors(errors)` | Replaces the errors set by hand. An empty list clears them. The next edit does too. |
+| `field(name)` | Returns the handle of a nested field. Only on a group. |
+| `handleBlur()` | Marks the field touched and runs a blur check. Only with `withTimedValidation`. |
+| `pending` | Whether an async check is on its way, with `get` and `subscribe`. Only on a top-level field with `withTimedValidation`. |
+| `handleInput(text)`, `formatBlur()` | Write masked text. Only on a field with a [`mask`](./fields#mask). |
+
+`setValue` depends on what the field holds.
+
+| The field holds | `setValue` takes |
+| --- | --- |
+| A string, number, date or other single value | The value, or an updater such as `(count) => count + 1`. |
+| An object | A patch that is merged one level deep, or a whole value with `{ replace: true }`. |
+| An array | The whole array. |
+
+When the name is a union, the handle may be any of those fields. You can read it. You can write it if the fields have the same type, and otherwise you narrow the name first.
+
+```ts
+function clear(name: "city" | "guests") {
+  console.log(form.field(name).get().value); // string | number
+  if (name === "city") form.field(name).setValue("");
+  else form.field(name).setValue(0);
+}
+```
+
+A write counts as a user edit, which clears errors set by hand and can run checks. Pass `{ edited: false }` for one that isn't.
+
+For a list you render, use [`rows`](./fields#withrows) instead of writing the array.
+
+A handle's errors have a `message`. In a form with validation they can also have a `path`. To take a handle as a prop or a parameter, see [`FieldHandle` and `FieldsetHandle`](./types#for-component-props).

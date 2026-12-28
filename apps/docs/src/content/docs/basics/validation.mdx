@@ -1,136 +1,230 @@
 ---
 title: Validation
-description: Check fields with your own functions, and choose when errors show.
+description: Write checks, compare two fields, and choose when errors appear.
 section: basics
-order: 2
+order: 4
 ---
 
-Validation is built into the core, so you don't need any plugins or external libraries to check fields and display errors. Try submitting the demo empty, then enter a short username or mismatched passwords to see how errors appear and clear.
+A check gets the field's value and returns an error, or `undefined` when the value passes. Wrap it in `validate` and list it after the field's starting value.
 
-<Demo name="validation/sign-up" />
+```ts title="profile.ts" framework=react
+import { define, field, pipe, validate, withFields, withValidation } from "@lunarhue/forms-react";
 
-## Validating individual fields
+const defineForm = pipe(define, withFields, withValidation);
 
-To check individual fields, pass `fieldValidators({...})` to `validate.fields`. Its shape matches your `defaultValues`, and each validator receives that field's typed value. Return `{ message: "..." }` when something is wrong, or `undefined` when it passes.
+const required = validate((value: string) => (value.trim() ? undefined : { message: "Required" }));
 
-When a field has more than one rule, chain them with `pipe(...checks)` so they run in order and stop at the first failure:
+const maxLength = (max: number) =>
+  validate((value: string) => (value.length > max ? { message: `Use at most ${max} characters` } : undefined));
 
-```ts
-const signUp = forms.define({
-  defaultValues: { username: "", password: "", confirm: "", terms: false },
-  validate: {
-    fields: fieldValidators({
-      username: pipe(
-        (name) => (name.length < 3 ? { message: "Use at least 3 characters." } : undefined),
-        (name) => (/^[a-z0-9_]+$/i.test(name) ? undefined : { message: "Use letters, digits and underscores." }),
-      ),
-      password: (password) => (password.length < 8 ? { message: "Use at least 8 characters." } : undefined),
-    }),
+export const profile = defineForm({
+  fields: {
+    name: field("", required, maxLength(40)),
+    bio: field("", maxLength(280)),
   },
+  onSubmit: (values) => console.log(values),
 });
 ```
 
-You can also pass a Standard Schema (like a single Zod or Valibot field schema) anywhere a validator function is accepted. See [Validating with a schema](./schema-validation) for details.
+```ts title="profile.ts" framework=solid
+import { define, field, pipe, validate, withFields, withValidation } from "@lunarhue/forms-solid";
 
-For array fields, wrap the item validator in a one-element tuple to apply it to every item in the list: `fieldValidators({ lines: [{ sku: checkSku }] })`.
+const defineForm = pipe(define, withFields, withValidation);
 
-## Cross-field (form) validation
+const required = validate((value: string) => (value.trim() ? undefined : { message: "Required" }));
 
-When a rule needs to compare two fields, like checking that `confirm` matches `password`, use `validate.form` with `formValidator(check)`. It receives the whole form value and returns errors keyed by dotted field name so each message lands on the field it belongs to:
+const maxLength = (max: number) =>
+  validate((value: string) => (value.length > max ? { message: `Use at most ${max} characters` } : undefined));
+
+export const profile = defineForm({
+  fields: {
+    name: field("", required, maxLength(40)),
+    bio: field("", maxLength(280)),
+  },
+  onSubmit: (values) => console.log(values),
+});
+```
+
+Checks run in order and stop at the first one that fails. A field takes up to four steps after its starting value. Annotate the check's parameter, because TypeScript can't infer it from the field.
+
+A field with a check or a [schema](./schema-validation) needs `withValidation` or `withTimedValidation` in the `pipe`. Without one nothing would run the check, so TypeScript reports the field. The same goes for `validateWith`, `validateAsync`, `validateWhen` and `submitWhen`. Plain defaults and [masks](../composition/masks) work with `withFields` alone.
+
+`onSubmit` runs only when every check passes. Show the errors with `field.errors`, as in [Your first form](./first-form#render-it).
+
+## Choose when checks run
+
+Pick one validation step per form:
+
+| Step | First check | After that |
+| --- | --- | --- |
+| `withValidation` | Submit | Each submit. Errors stay until the next one |
+| `withTimedValidation(fieldTiming())` | When the user leaves the field | Every edit |
+| `withTimedValidation(fieldTiming({ on: "submit" }))` | Submit | Every edit |
+| `withTimedValidation(fieldTiming({ on: "input" }))` | The first edit | Every edit |
+
+Start with `fieldTiming()`. It doesn't complain while somebody types an email for the first time, and it clears an error as soon as they fix it.
+
+```ts title="login.ts" framework=react
+import { define, field, fieldTiming, pipe, validate, withFields, withTimedValidation } from "@lunarhue/forms-react";
+
+const defineForm = pipe(define, withFields, withTimedValidation(fieldTiming()));
+
+const isEmail = validate((value: string) =>
+  /^\S+@\S+\.\S+$/.test(value) ? undefined : { message: "Enter an email like ada@example.com" },
+);
+
+export const login = defineForm({
+  fields: { email: field("", isEmail) },
+  onSubmit: (values) => console.log(values),
+});
+```
+
+```ts title="login.ts" framework=solid
+import { define, field, fieldTiming, pipe, validate, withFields, withTimedValidation } from "@lunarhue/forms-solid";
+
+const defineForm = pipe(define, withFields, withTimedValidation(fieldTiming()));
+
+const isEmail = validate((value: string) =>
+  /^\S+@\S+\.\S+$/.test(value) ? undefined : { message: "Enter an email like ada@example.com" },
+);
+
+export const login = defineForm({
+  fields: { email: field("", isEmail) },
+  onSubmit: (values) => console.log(values),
+});
+```
+
+A submit checks every field with either step, including fields the user never visited.
+
+`textProps` and `checkboxProps` report the blur for you. On a control you bind yourself, call `field.handleBlur()` from its blur handler. `setTouched()` only sets the flag and runs no check.
+
+## Compare two fields
+
+`validateWith` names the fields a check reads and passes their values as the second argument:
+
+```ts title="change-password.ts" framework=react
+import {
+  define,
+  field,
+  fieldTiming,
+  pipe,
+  validate,
+  validateWith,
+  withFields,
+  withTimedValidation,
+} from "@lunarhue/forms-react";
+
+const defineForm = pipe(define, withFields, withTimedValidation(fieldTiming()));
+
+const longEnough = validate((password: string) =>
+  password.length < 12 ? { message: "Use at least 12 characters" } : undefined,
+);
+
+const matchesPassword = validateWith(["password"], (confirm: string, { password }: { password: string }) =>
+  confirm === password ? undefined : { message: "The passwords don't match" },
+);
+
+export const changePassword = defineForm({
+  fields: {
+    password: field("", longEnough),
+    confirm: field("", matchesPassword),
+  },
+  onSubmit: ({ password }) => console.log(password.length),
+});
+```
+
+```ts title="change-password.ts" framework=solid
+import {
+  define,
+  field,
+  fieldTiming,
+  pipe,
+  validate,
+  validateWith,
+  withFields,
+  withTimedValidation,
+} from "@lunarhue/forms-solid";
+
+const defineForm = pipe(define, withFields, withTimedValidation(fieldTiming()));
+
+const longEnough = validate((password: string) =>
+  password.length < 12 ? { message: "Use at least 12 characters" } : undefined,
+);
+
+const matchesPassword = validateWith(["password"], (confirm: string, { password }: { password: string }) =>
+  confirm === password ? undefined : { message: "The passwords don't match" },
+);
+
+export const changePassword = defineForm({
+  fields: {
+    password: field("", longEnough),
+    confirm: field("", matchesPassword),
+  },
+  onSubmit: ({ password }) => console.log(password.length),
+});
+```
+
+With timed validation, an edit to `password` checks `confirm` again once `confirm` has had its first check. A name that isn't in the form is a type error.
+
+## Check a field only sometimes
+
+`validateWhen` skips a field's checks while its condition is false. `submitWhen` also leaves the field out of what `onSubmit` gets:
+
+```ts title="order.ts" framework=react
+import { define, field, pipe, submitWhen, validate, validateWhen, withFields, withValidation } from "@lunarhue/forms-react";
+
+const defineForm = pipe(define, withFields, withValidation);
+
+const required = validate((value: string) => (value ? undefined : { message: "Required" }));
+const isDelivery = (_address: string, { method }: { method: string }) => method === "delivery";
+
+export const order = defineForm({
+  fields: {
+    method: field("pickup"),
+    address: field("", submitWhen(["method"], isDelivery), validateWhen(["method"], isDelivery), required),
+  },
+  // `address` is optional here and absent for a pickup.
+  onSubmit: ({ method, address }) => console.log(method, address),
+});
+```
+
+```ts title="order.ts" framework=solid
+import { define, field, pipe, submitWhen, validate, validateWhen, withFields, withValidation } from "@lunarhue/forms-solid";
+
+const defineForm = pipe(define, withFields, withValidation);
+
+const required = validate((value: string) => (value ? undefined : { message: "Required" }));
+const isDelivery = (_address: string, { method }: { method: string }) => method === "delivery";
+
+export const order = defineForm({
+  fields: {
+    method: field("pickup"),
+    address: field("", submitWhen(["method"], isDelivery), validateWhen(["method"], isDelivery), required),
+  },
+  // `address` is optional here and absent for a pickup.
+  onSubmit: ({ method, address }) => console.log(method, address),
+});
+```
+
+These steps don't hide the input. Render it only for a delivery, by [reading `method`](./fields#read-a-value-elsewhere). The form keeps the hidden address, so it is still there if the user switches back.
+
+## Check part of a form
+
+A form with timed validation has `form.validate`. Pass the top-level fields you want checked, such as one step of a wizard:
 
 ```ts
-validate: {
-  form: formValidator((value) =>
-    value.confirm === value.password
-      ? undefined
-      : { fields: { confirm: { message: "The passwords don't match." } } },
-  ),
-},
+const result = await form.validate(["email"]);
+if (result.status === "valid") showNextStep();
 ```
 
-You can also include a `form` key in that return object for errors that belong to the form as a whole rather than one field.
+It writes the errors to those fields and doesn't submit.
 
-Both `fieldValidators` and `formValidator` are explicit imports so forms that don't use them don't bundle the tree-walking code. Written inline inside `define()`, they infer the form's value type automatically. If you extract them into standalone constants, pass the value type explicitly: `fieldValidators<SignUp>({ ... })`.
-
-## Adding validators from components
-
-Sometimes a rule only applies while a specific field or step is mounted. You can attach a validator directly to `form.Field` with its `validate` prop. It registers on mount and removes both itself and its errors on unmount:
-
-```tsx
-<form.Field name="terms" validate={(accepted) => (accepted ? undefined : { message: "Accept the terms." })}>
-  {(field) => <input {...checkboxProps(field)} />}
-</form.Field>
-```
-
-<Only framework="react">
-
-You can do the same thing imperatively inside a component with `useValidator(handle, validator)`. Passing `undefined`, `null`, or `false` skips registration, which makes conditional checks easy without breaking the rules of hooks:
+## Set an error yourself
 
 ```ts
-useValidator(form.root.at("terms"), requireTerms ? mustAccept : undefined);
+form.field("email").setErrors({ message: "This address bounced" });
 ```
 
-</Only>
+An error you set this way doesn't block a submit, and the user's next edit of the field clears it. For an error that comes back from a submit, use [`reject`](./submit#put-server-errors-on-fields) instead.
 
-<Only framework="solid">
-
-You can do the same thing inside a component with `createValidator(handle, validator)`, tied to the current reactive owner. To make it conditional, mount it inside a `<Show>`:
-
-```ts
-createValidator(form.root.at("terms"), mustAccept);
-```
-
-</Only>
-
-Keep in mind that unmounted component validators don't run on submit. If a rule must always hold (even on hidden wizard steps), put it in the form definition instead. Outside of components, `handle.registerValidator(validator)` attaches a validator programmatically and returns a cleanup function.
-
-## Controlling when validators run
-
-By default, a validator waits until the user blurs the field for the first time, then re-runs on every keystroke after that so errors clear as soon as they're fixed.
-
-To change that default across your whole app, set `validate` on `createForms` to `"input"`, `"blur"`, or `"submit"`. To override it for a single check, wrap the validator in `validateOn`:
-
-```ts
-username: validateOn(checkName, "input"),
-```
-
-There are three validator wrappers: `validateOn`, `debounced`, and `recheckOnSubmit`. They compose in any order around functions, Standard Schemas, or `pipe(...)`, and work everywhere a validator does (`fieldValidators`, `formValidator`, the `validate` prop, and `registerValidator`). We combine them with `pipe` in [Async validation](./async-validation).
-
-Submitting the form always runs every validator and blocks the submit if anything fails. You can also trigger validation on demand with `field.validate()` (for one field) or `form.store.validate()` (for the whole form); both resolve to `true` when valid.
-
-## Deciding when to show errors
-
-Every field exposes two error arrays:
-- **`field.errors`** holds every active error on the field.
-- **`field.shownErrors`** holds only the errors that should be visible to the user right now (`aria-invalid` follows this one).
-
-In your UI, render `field.shownErrors`. Which errors make it through is controlled by the `show` option on `createForms` (global) or `define` (per form):
-
-| `show` | When errors appear |
-| --- | --- |
-| `"touched-or-submitted"` | After the field is blurred or the form has been submitted (default) |
-| `"touched"` | After the field is blurred |
-| `"submitted"` | After the first submit attempt |
-| `"always"` | Immediately, even before interaction |
-
-Need custom logic? Pass a function instead. It receives `{ touched, edited, dirty, submitCount }` and returns `true` when errors should show.
-
-If you'd rather work with custom error objects (like i18n keys or error codes) instead of `{ message: string }`, pass a `mapError` option on `createForms` to normalize schema issues and validator errors into your own shape.
-
-## Setting errors manually and telling error kinds apart
-
-`field.invalid` is `true` whenever a field has any error, including errors you set manually with `setErrors` (for example, server-side validation failures). Manual errors also appear in `field.userErrors`. Unlike validator errors, they don't block the next submit, and they clear automatically as soon as the user edits the field. See [Submit](./submit) for the full server-error flow.
-
-Inside `field.errors`, errors always appear in a fixed order: schema errors first, then form validator errors, then field validator errors (in registration order), and finally user errors. If you need to tell validation sources apart, `errorsByKind(handle)` returns `{ schema, form, field }` (excluding `userErrors`). It's a one-time snapshot read, so call it again when `field.errors` changes:
-
-```ts framework=react
-import { errorsByKind } from "@lunarhue/forms-react";
-
-const { schema, form, field } = errorsByKind(store.root.at("email"));
-```
-
-```ts framework=solid
-import { errorsByKind } from "@lunarhue/forms-solid";
-
-const { schema, form, field } = errorsByKind(store.root.at("email"));
-```
+Next, ask a server about a value in [Async validation](./async-validation), or reuse a [schema](./schema-validation).

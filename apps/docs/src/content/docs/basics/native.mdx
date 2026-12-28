@@ -1,0 +1,150 @@
+---
+title: Native forms
+description: Read a plain HTML form, a URL or a server request into a typed object without form state.
+section: basics
+order: 2
+navTitle: Native forms
+---
+
+import Install from "@/components/mdx/Install.astro";
+
+If you only need values when the user submits, let the browser hold them. `parseForm` turns `FormData` into a typed object, and `handleFormData` calls you on submit. There is no definition to write.
+
+<Install packages="@lunarhue/forms-core" />
+
+## Handle a submit
+
+Give each input a `name`, then list those names in `parseForm`:
+
+```tsx title="search.tsx" framework=react
+import { checkbox, handleFormData, parseForm, text } from "@lunarhue/forms-core/native";
+import { useState } from "react";
+
+const parseSearch = parseForm({ q: text(), archived: checkbox() });
+
+export function Search() {
+  const [message, setMessage] = useState("");
+
+  return (
+    <form
+      role="search"
+      onSubmit={handleFormData((data) => {
+        const { q, archived } = parseSearch(data);
+        setMessage(`Searching for ${q}${archived ? " in all articles" : ""}`);
+      })}
+    >
+      <label>Search <input name="q" type="search" required /></label>
+      <label><input name="archived" type="checkbox" /> Include archived</label>
+      <button type="submit">Search</button>
+      <p role="status">{message}</p>
+    </form>
+  );
+}
+```
+
+```tsx title="search.tsx" framework=solid
+import { checkbox, handleFormData, parseForm, text } from "@lunarhue/forms-core/native";
+import { createSignal } from "solid-js";
+
+const parseSearch = parseForm({ q: text(), archived: checkbox() });
+
+export function Search() {
+  const [message, setMessage] = createSignal("");
+
+  return (
+    <form
+      role="search"
+      onSubmit={handleFormData((data) => {
+        const { q, archived } = parseSearch(data);
+        setMessage(`Searching for ${q}${archived ? " in all articles" : ""}`);
+      })}
+    >
+      <label>Search <input name="q" type="search" required /></label>
+      <label><input name="archived" type="checkbox" /> Include archived</label>
+      <button type="submit">Search</button>
+      <p role="status">{message()}</p>
+    </form>
+  );
+}
+```
+
+`handleFormData` prevents the page load and passes you the form's data. The browser enforces attributes such as `required` before that, so leave `noValidate` off here.
+
+`handleFormData` doesn't wait for a promise or track its errors. If you send a request, catch its failure yourself and store any pending state in your component.
+
+## Choose a reader
+
+Each reader decides what a missing or malformed entry becomes. `parseForm` ignores names you didn't list.
+
+| Reader | Returns | When the entry is missing |
+| --- | --- | --- |
+| `text(fallback?)` | The first text value | The fallback, or `""` |
+| `integer(fallback?)` | A whole number, or `undefined` for text that isn't one | The fallback, or `undefined`. A blank entry does the same |
+| `checkbox()` | `true` when the name is present | `false` |
+| `multiple()` | Every text value as `string[]` | `[]` |
+| `file()` | A `File` | `undefined`. An empty file input does the same |
+
+A reader is a function of the data and a name, so you can write your own. This one accepts only known options:
+
+```ts title="parse-sort.ts"
+import { parseForm, type Reader } from "@lunarhue/forms-core/native";
+
+type Sort = "newest" | "price";
+
+const sort: Reader<Sort> = (data, key) => (data.get(key) === "price" ? "price" : "newest");
+
+export const parseSort = parseForm({ sort });
+```
+
+## Tell submit buttons apart
+
+The button that submitted the form is part of its data. Give the buttons one name and different values:
+
+```tsx title="save-form.tsx"
+import { handleFormData, parseForm, text } from "@lunarhue/forms-core/native";
+
+const parsePost = parseForm({ title: text(), action: text("draft") });
+
+export function PostForm() {
+  return (
+    <form onSubmit={handleFormData((data) => console.log(parsePost(data)))}>
+      <label>Title <input name="title" required /></label>
+      <button type="submit" name="action" value="draft">Save draft</button>
+      <button type="submit" name="action" value="publish">Publish</button>
+    </form>
+  );
+}
+```
+
+## Read a URL or a request
+
+The same parser takes `URLSearchParams`:
+
+```ts title="filters.ts"
+import { integer, multiple, parseForm, text } from "@lunarhue/forms-core/native";
+
+const parseFilters = parseForm({ q: text(), page: integer(1), tag: multiple() });
+
+// "/products?q=lamp&tag=desk&tag=sale" gives { q: "lamp", page: 1, tag: ["desk", "sale"] }
+export const readFilters = (url: URL) => parseFilters(url.searchParams);
+```
+
+It also runs on a server that has the standard `Request`. Readers give values the right type but don't decide whether they are acceptable, so check them there:
+
+```ts title="create-ticket.ts"
+import { integer, parseForm, text } from "@lunarhue/forms-core/native";
+
+const parseTicket = parseForm({ subject: text(), quantity: integer(1) });
+
+export async function createTicket(request: Request): Promise<Response> {
+  const ticket = parseTicket(await request.formData());
+  if (!ticket.subject || ticket.quantity === undefined || ticket.quantity < 1) {
+    return Response.json({ message: "Enter a subject and a quantity above 0" }, { status: 400 });
+  }
+  return Response.json(ticket, { status: 201 });
+}
+```
+
+## When to define a form instead
+
+Move to a [form definition](./first-form) when another part of the page depends on a value as it changes, when you want your own errors beside each field, or when the form has rows to add and remove.

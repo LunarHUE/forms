@@ -1,0 +1,17 @@
+---
+/** The account settings page's viewer and sizes. */
+import { BrowserSizes } from "./BrowserSizes";
+import { ComparisonDemo } from "./ComparisonDemo";
+import { browserSizes, hasPreview } from "./files";
+import { BROWSER_VERSIONS } from "./implementations";
+---
+
+<ComparisonDemo
+  client:visible={{ rootMargin: "600px" }}
+  scenario="account-settings"
+  title="Account settings"
+  versions={BROWSER_VERSIONS}
+  preview={hasPreview("account-settings", "lunarhue")}
+  tall
+/>
+<BrowserSizes client:visible versions={BROWSER_VERSIONS} sizes={browserSizes("account-settings")} />

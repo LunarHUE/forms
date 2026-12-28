@@ -1,0 +1,17 @@
+---
+/** The invoice page's viewer and sizes. */
+import { BrowserSizes } from "./BrowserSizes";
+import { ComparisonDemo } from "./ComparisonDemo";
+import { browserSizes, hasPreview } from "./files";
+import { BROWSER_VERSIONS } from "./implementations";
+---
+
+<ComparisonDemo
+  client:visible={{ rootMargin: "600px" }}
+  scenario="invoice"
+  title="Invoice"
+  versions={BROWSER_VERSIONS}
+  preview={hasPreview("invoice", "lunarhue")}
+  tall
+/>
+<BrowserSizes client:visible versions={BROWSER_VERSIONS} sizes={browserSizes("invoice")} />

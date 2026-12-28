@@ -1,0 +1,78 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 24px;
+  background: #fff;
+  color: #1c1f23;
+  font: 16px/1.5 system-ui, sans-serif;
+}
+
+form {
+  display: grid;
+  gap: 16px;
+  max-width: 320px;
+  margin: 0 auto;
+}
+
+label {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #767b82;
+  border-radius: 4px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
+input[aria-invalid="true"] {
+  border-color: #b3261e;
+}
+
+input:focus-visible,
+button:focus-visible {
+  outline: 2px solid #1a56c4;
+  outline-offset: 2px;
+}
+
+button {
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 4px;
+  background: #1a56c4;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:disabled {
+  background: #5f6670;
+  cursor: default;
+}
+
+p {
+  margin: 0;
+}
+
+[role="alert"] {
+  margin-top: 4px;
+  color: #b3261e;
+  font-size: 14px;
+}
+
+/* Keeps its height while empty, so the form doesn't move on success. */
+[role="status"] {
+  min-height: 1.5em;
+  color: #1b6b3a;
+}

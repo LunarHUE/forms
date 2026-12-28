@@ -12,5 +12,5 @@
     "paths": { "#lunarhue/react": ["./src/react18.ts"] }
   },
   "include": ["src"],
-  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test", "src/**/*.test-d.ts", "src/**/*.test-d.tsx", "src/**/*.bench.ts", "src/bench"]
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/__tests__", "src/**/*.test-d.ts", "src/**/*.test-d.tsx", "src/**/*.bench.ts", "src/bench"]
 }

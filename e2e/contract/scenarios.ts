@@ -1,30 +1,15 @@
-import { arraysScenario } from "./scenarios/arrays.js";
-import { asyncScenario } from "./scenarios/async.js";
-import { basicScenario } from "./scenarios/basic.js";
-import { bindScenario } from "./scenarios/bind.js";
-import { dirtyScenario } from "./scenarios/dirty.js";
-import { historyScenario } from "./scenarios/history.js";
-import { inspectScenario } from "./scenarios/inspect.js";
-import { maskScenario } from "./scenarios/mask.js";
-import { persistScenario } from "./scenarios/persist.js";
-import { rendersScenario } from "./scenarios/renders.js";
-import { rulesScenario } from "./scenarios/rules.js";
-import { saveScenario } from "./scenarios/save.js";
+import { scenario } from "./scenario.js";
+import { maskedScenario } from "./scenarios/masked.js";
+import { rowsScenario } from "./scenarios/rows.js";
+import { standaloneScenario } from "./scenarios/standalone.js";
 
 /** Every scenario, in the order the index lists them. */
 export const scenarios = [
-  basicScenario,
-  arraysScenario,
-  rulesScenario,
-  saveScenario,
-  dirtyScenario,
-  asyncScenario,
-  rendersScenario,
-  historyScenario,
-  maskScenario,
-  persistScenario,
-  bindScenario,
-  inspectScenario,
+  standaloneScenario,
+  rowsScenario,
+  scenario("submission", "Submit a post", { values: { Title: "" } }),
+  maskedScenario,
+  scenario("nested", "Shipping address", { values: { City: "", Street: "" } }),
 ] as const;
 
 export type ScenarioId = (typeof scenarios)[number]["id"];

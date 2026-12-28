@@ -1,0 +1,28 @@
+---
+/*
+ * One chart of the business app article:
+ *
+ *   import DaybookChart from "@/components/mdx/DaybookChart.astro";
+ *
+ *   <DaybookChart chart="steps" />
+ *
+ * Keep the tag on a line of its own. The page's Markdown copy replaces it with
+ * a table of the same numbers (src/lib/daybook.ts). Without metrics.json the
+ * chart says which command measures it.
+ */
+import { FirstVisit } from "@/components/daybook/FirstVisit";
+import { JavaScriptGrowth } from "@/components/daybook/JavaScriptGrowth";
+import { JavaScriptSteps } from "@/components/daybook/JavaScriptSteps";
+import { DAYBOOK_CHARTS, readDaybookMetrics, type DaybookChart } from "@/lib/daybook";
+
+interface Props {
+  chart: DaybookChart;
+}
+
+const { chart } = Astro.props;
+const props = { metrics: readDaybookMetrics(), title: DAYBOOK_CHARTS[chart] };
+---
+
+{chart === "growth" && <JavaScriptGrowth client:visible {...props} />}
+{chart === "steps" && <JavaScriptSteps client:visible {...props} />}
+{chart === "first-visit" && <FirstVisit client:visible {...props} />}

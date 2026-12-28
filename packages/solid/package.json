@@ -2,7 +2,7 @@
   "name": "@lunarhue/forms-solid",
   "license": "MIT",
   "version": "0.2.0",
-  "description": "Type-safe forms for Solid, with features as plugins.",
+  "description": "Type-safe forms for Solid. Add only the features a form uses.",
   "keywords": ["form", "forms", "solid", "solid-js", "typescript", "validation"],
   "homepage": "https://github.com/LunarHUE/forms#readme",
   "bugs": "https://github.com/LunarHUE/forms/issues",
@@ -15,9 +15,8 @@
   },
   "files": [
     "dist",
-    "v1",
-    "plugins",
-    "text"
+    "skills",
+    "v1"
   ],
   "main": "./dist/cjs/index.js",
   "module": "./dist/esm/index.js",
@@ -51,28 +50,6 @@
         "default": "./dist/v1/cjs/index.js"
       }
     },
-    "./plugins": {
-      "@lunarhue/source": "./src/plugins.ts",
-      "import": {
-        "types": "./dist/esm/plugins.d.ts",
-        "default": "./dist/esm/plugins.js"
-      },
-      "require": {
-        "types": "./dist/cjs/plugins.d.ts",
-        "default": "./dist/cjs/plugins.js"
-      }
-    },
-    "./text": {
-      "@lunarhue/source": "./src/text.ts",
-      "import": {
-        "types": "./dist/esm/text.d.ts",
-        "default": "./dist/esm/text.js"
-      },
-      "require": {
-        "types": "./dist/cjs/text.d.ts",
-        "default": "./dist/cjs/text.js"
-      }
-    },
     "./package.json": "./package.json"
   },
   "dependencies": {
@@ -88,12 +65,10 @@
     }
   },
   "devDependencies": {
-    "@lunarhue/forms-schema": "workspace:^",
     "@solidjs/vite-plugin": "catalog:",
     "@solidjs/web": "catalog:",
     "jsdom": "catalog:",
-    "solid-js": "catalog:",
-    "valibot": "catalog:"
+    "solid-js": "catalog:"
   },
   "publishConfig": {
     "access": "public"
@@ -106,62 +81,81 @@
   },
   "size-limit": [
     {
-      "name": "solid, fields bound by hand",
+      "name": "solid, define",
       "import": {
-        "dist/esm/index.js": "{ createForms, createForm }"
+        "dist/esm/index.js": "{ define, createForm }"
       },
-      "limit": "12 kB"
+      "limit": "4 kB"
     },
     {
-      "name": "solid + inputProps",
+      "name": "solid, define + another engine",
       "import": {
-        "dist/esm/index.js": "{ createForms, createForm, inputProps }"
+        "dist/esm/index.js": "{ withEngine, createForm }"
       },
-      "limit": "12.5 kB"
+      "limit": "3.5 kB"
     },
     {
-      "name": "solid + every props function",
+      "name": "solid, define + field state",
       "import": {
-        "dist/esm/index.js": "{ createForms, createForm, inputProps, textareaProps, selectProps, numberProps, rangeProps, checkboxProps, checkboxGroupProps, radioProps, numberPieces }"
+        "dist/esm/index.js": "{ define, createForm, createFieldState }"
       },
-      "limit": "13.5 kB"
+      "limit": "4 kB"
     },
     {
-      "name": ".",
-      "path": "dist/esm/index.js",
-      "import": "*",
-      "limit": "15.5 kB"
-    },
-    {
-      "name": "./v1",
-      "path": "dist/v1/esm/index.js",
-      "import": "*",
-      "limit": "15.5 kB"
-    },
-    {
-      "name": "solid + valibot()",
+      "name": "solid, define + field state + text ref",
       "import": {
-        "dist/esm/index.js": "*",
-        "../schema/dist/esm/valibot.js": "{ valibot }"
+        "dist/esm/index.js": "{ define, createForm, createFieldState, createTextRef }"
       },
-      "limit": "16 kB"
+      "limit": "4 kB"
     },
     {
-      "name": "solid + dirty()",
+      "name": "./v1, define",
       "import": {
-        "dist/esm/index.js": "*",
-        "dist/esm/plugins.js": "{ dirty }"
+        "dist/v1/esm/index.js": "{ define, createForm }"
       },
-      "limit": "16 kB"
+      "limit": "4 kB"
     },
     {
-      "name": "solid, everything on",
+      "name": "solid, define + keyed rows",
       "import": {
-        "dist/esm/index.js": "*",
-        "../schema/dist/esm/valibot.js": "{ valibot }",
-        "dist/esm/plugins.js": "{ history, persist, rules, rebase, bind, dirty, baselineOnSubmit }",
-        "dist/esm/text.js": "{ masked }"
-      }
+        "dist/esm/index.js": "{ define, each, field, withFields, withRows, createForm, createFieldState, createTextRef, createRows }"
+      },
+      "limit": "7.5 kB"
+    },
+    {
+      "name": "solid, define + keyed rows + submit validation",
+      "import": {
+        "dist/esm/index.js": "{ define, each, field, withFields, withRows, createForm, createFieldState, createTextRef, createRows, validate, withValidation }"
+      },
+      "limit": "9.25 kB"
+    },
+    {
+      "name": "solid, define + keyed rows + timed validation",
+      "import": {
+        "dist/esm/index.js": "{ define, each, field, withFields, withRows, createForm, createFieldState, createTextRef, createRows, createFieldPending, fieldTiming, validate, withTimedValidation }"
+      },
+      "limit": "11 kB"
+    },
+    {
+      "name": "./v1, define + keyed rows + timed validation",
+      "import": {
+        "dist/v1/esm/index.js": "{ define, each, field, withFields, withRows, createForm, createFieldState, createTextRef, createRows, createFieldPending, fieldTiming, validate, withTimedValidation }"
+      },
+      "limit": "10.75 kB"
+    },
+    {
+      "name": "solid, define + fields + submit validation",
+      "import": {
+        "dist/esm/index.js": "{ define, field, withFields, createForm, createFieldState, createTextRef, validate, withValidation }"
+      },
+      "limit": "6.5 kB"
+    },
+    {
+      "name": "solid, define + fields + submit validation + withSchema + merge",
+      "import": {
+        "dist/esm/index.js": "{ define, field, merge, withFields, createForm, createFieldState, createTextRef, validate, withSchema, withValidation }"
+      },
+      "limit": "8 kB"
     }
   ]
 }

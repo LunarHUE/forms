@@ -51,19 +51,12 @@ export default defineConfig({
   },
   overrides: [
     {
-      // The adapter, the e2e React apps, the React fixtures in scripts, the
-      // comparison apps and the docs site's React code, the README's example included, follow the same
-      // rules. The docs' Solid demos live in src/demos/solid and stay out.
       files: [
         "packages/react/**",
         "e2e/apps/react*/**",
         "scripts/fixtures/react/**",
-        "examples/compare/**/*.tsx",
-        "apps/docs/src/components/**",
-        "apps/docs/src/devtools/**",
-        "apps/docs/src/demos/react/**",
-        "apps/docs/src/layouts/**",
-        "apps/docs/src/readme/**",
+        "examples/react/**",
+        "examples/recipes/react/**",
       ],
       // An override's `plugins` replaces the base list.
       plugins: [...basePlugins, "react"],
@@ -77,6 +70,6 @@ export default defineConfig({
       },
     },
   ],
-  // shadcn generates apps/docs/src/components/ui; it isn't edited by hand.
-  ignorePatterns: ["**/dist/**", "**/coverage/**", "**/.astro/**", "apps/docs/src/components/ui/**"],
+  // Astro components use a separate type checker.
+  ignorePatterns: ["**/dist/**", "**/coverage/**", "**/.astro/**", "apps/docs/**"],
 });

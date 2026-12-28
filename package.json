@@ -5,13 +5,14 @@
   "type": "module",
   "workspaces": {
     "packages": [
+      "apps/docs",
+      "comparisons",
       "packages/*",
       "packages/react/compat/*",
       "packages/solid/compat/*",
-      "apps/*",
-      "examples/*",
       "e2e",
       "e2e/apps/*",
+      "examples",
       "scripts"
     ],
     "catalog": {
@@ -25,18 +26,15 @@
       "@solidjs/web": "2.0.0",
       "@testing-library/dom": "10.4.2",
       "@testing-library/react": "16.3.3",
-      "@testing-library/user-event": "14.6.12",
       "@types/node": "24.19.2",
       "@types/react": "19.3.0",
       "@types/react-dom": "19.3.0",
       "babel-plugin-react-compiler": "1.0.0",
       "eslint-plugin-react-hooks": "7.1.1",
       "jsdom": "31.0.1",
-      "lucide-preact": "1.75.0",
       "oxlint": "1.94.0",
       "oxlint-tsgolint": "7.0.2007",
       "pkg-pr-new": "0.0.94",
-      "preact": "11.2.0",
       "publint": "0.3.25",
       "react": "19.3.1",
       "react-dom": "19.3.1",
@@ -47,8 +45,7 @@
       "valibot": "1.5.0",
       "vite": "8.3.8",
       "vitest": "5.1.0",
-      "zod": "4.6.7",
-      "zustand": "5.1.0"
+      "zod": "4.6.7"
     },
     "catalogs": {
       "react16": {
@@ -80,14 +77,15 @@
   },
   "scripts": {
     "build": "bun run --filter './packages/*' build",
-    "typecheck": "tsc -p tsconfig.json && bun run --filter './packages/*' --filter './apps/*' --filter './examples/*' --filter './e2e' --filter './e2e/apps/*' --filter './scripts' typecheck",
+    "typecheck": "tsc -p tsconfig.json && bun run --filter './packages/*' --filter './e2e' --filter './e2e/apps/*' --filter './scripts' --filter './examples' --filter './comparisons' typecheck",
     "lint": "oxlint",
     "test": "vitest run",
-    "check:package": "bun run --filter './packages/*' check:package",
+    "check:package": "bun run --filter './packages/*' check:package && bun run check:packed",
+    "check:packed": "bun scripts/check-packed.ts",
     "check:consumer-types": "bun scripts/check-consumer-types.ts",
+    "examples:size": "node examples/scripts/measure.ts",
+    "comparisons:build": "bun run build && bun run --cwd comparisons typecheck && bun run --cwd comparisons build && bun run --cwd comparisons build:business-app",
     "size": "bun run --filter './packages/*' size",
-    "size:forms": "bun scripts/size-forms.ts",
-    "size:compare": "bun scripts/size-compare.ts",
     "bench": "vitest bench --run",
     "e2e": "bun e2e/run.ts --all",
     "e2e:changed": "bun e2e/run.ts",

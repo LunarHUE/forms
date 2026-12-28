@@ -1,0 +1,342 @@
+---
+title: Migrate from 0.2 to 0.3
+navTitle: Migrate from 0.2
+description: Replace createForms and its plugins with a define function you build from steps.
+section: start
+order: 3
+---
+
+import Install from "@/components/mdx/Install.astro";
+
+0.3 replaces `createForms`, `forms.define` and plugins. You now build a define function with `pipe`, and add only the steps your forms use. There is no compatibility entry, so every 0.2 form needs these changes.
+
+## 1. Update the packages
+
+<Only framework="react">
+
+<Install packages="@lunarhue/forms-react@0.3" />
+
+</Only>
+
+<Only framework="solid">
+
+<Install packages="@lunarhue/forms-solid@0.3" />
+
+</Only>
+
+If you import `@lunarhue/forms-core/zod`, `/valibot` or `/native`, also install `@lunarhue/forms-core@0.3`.
+
+Remove these packages. They stay on 0.2 and don't work with 0.3.
+
+| 0.2 package | In 0.3 |
+| --- | --- |
+| `@lunarhue/forms-schema` | `zodReader` from `@lunarhue/forms-core/zod`, or `valibotReader` from `@lunarhue/forms-core/valibot` |
+| `@lunarhue/forms-bind` | [`withStore`](recipes/external-store) |
+| `@lunarhue/forms-devtools` | No replacement |
+
+The `/plugins`, `/text` and `/mini` entries are gone too. Import everything from the package root.
+
+<Only framework="solid">
+
+On Solid 1, keep importing from `@lunarhue/forms-solid/v1`.
+
+</Only>
+
+## 2. Convert a form
+
+This is a 0.2 form:
+
+```tsx title="sign-up.tsx (0.2)" framework=react
+import { createForms, fieldValidators, inputProps, useForm } from "@lunarhue/forms-react";
+
+const forms = createForms();
+
+const signUp = forms.define({
+  defaultValues: { email: "" },
+  validate: {
+    fields: fieldValidators({ email: (email) => (email ? undefined : { message: "Required" }) }),
+  },
+  onSubmit: (value) => console.log(value.email),
+});
+
+export function SignUp() {
+  const form = useForm(signUp);
+  return (
+    <form {...form.formProps}>
+      <form.Field name="email">
+        {(email) => (
+          <>
+            <label htmlFor={email.id}>Email</label>
+            <input {...inputProps(email, { type: "email" })} />
+            {email.shownErrors.length > 0 && <p id={email.errorId}>{email.shownErrors[0]?.message}</p>}
+          </>
+        )}
+      </form.Field>
+      <button type="submit">Sign up</button>
+    </form>
+  );
+}
+```
+
+```tsx title="sign-up.tsx (0.2)" framework=solid
+import { createForm, createForms, fieldValidators, inputProps } from "@lunarhue/forms-solid";
+import { Show } from "solid-js";
+
+const forms = createForms();
+
+const signUp = forms.define({
+  defaultValues: { email: "" },
+  validate: {
+    fields: fieldValidators({ email: (email) => (email ? undefined : { message: "Required" }) }),
+  },
+  onSubmit: (value) => console.log(value.email),
+});
+
+export function SignUp() {
+  const form = createForm(signUp);
+  return (
+    <form {...form.formProps}>
+      <form.Field name="email">
+        {(email) => (
+          <>
+            <label for={email.id}>Email</label>
+            <input {...inputProps(email, { type: "email" })} />
+            <Show when={email.shownErrors.length > 0}>
+              <p id={email.errorId}>{email.shownErrors[0]?.message}</p>
+            </Show>
+          </>
+        )}
+      </form.Field>
+      <button type="submit">Sign up</button>
+    </form>
+  );
+}
+```
+
+And this is the same form in 0.3:
+
+```tsx title="sign-up.tsx" framework=react
+import {
+  define,
+  field,
+  fieldTiming,
+  handleSubmit,
+  pipe,
+  textProps,
+  useForm,
+  validate,
+  withFields,
+  withTimedValidation,
+} from "@lunarhue/forms-react";
+
+const defineForm = pipe(define, withFields, withTimedValidation(fieldTiming()));
+
+const required = validate((value: string) => (value ? undefined : { message: "Required" }));
+
+const signUp = defineForm({
+  fields: { email: field("", required) },
+  onSubmit: (values) => console.log(values.email),
+});
+
+export function SignUp() {
+  const form = useForm(signUp);
+  return (
+    <form noValidate onSubmit={handleSubmit(form)}>
+      <form.Field name="email">
+        {(email) => (
+          <>
+            <label htmlFor={email.id}>Email</label>
+            <input type="email" name="email" {...textProps(email)} />
+            {email.errors.length > 0 && <p id={email.errorId}>{email.errors[0]?.message}</p>}
+          </>
+        )}
+      </form.Field>
+      <button type="submit">Sign up</button>
+    </form>
+  );
+}
+```
+
+```tsx title="sign-up.tsx" framework=solid
+import {
+  createForm,
+  define,
+  field,
+  fieldTiming,
+  handleSubmit,
+  pipe,
+  textProps,
+  validate,
+  withFields,
+  withTimedValidation,
+} from "@lunarhue/forms-solid";
+import { Show } from "solid-js";
+
+const defineForm = pipe(define, withFields, withTimedValidation(fieldTiming()));
+
+const required = validate((value: string) => (value ? undefined : { message: "Required" }));
+
+const signUp = defineForm({
+  fields: { email: field("", required) },
+  onSubmit: (values) => console.log(values.email),
+});
+
+export function SignUp() {
+  const form = createForm(signUp);
+  return (
+    <form novalidate onSubmit={handleSubmit(form)}>
+      <form.Field name="email">
+        {(email) => (
+          <>
+            <label for={email.id}>Email</label>
+            <input type="email" name="email" {...textProps(email)} />
+            <Show when={email.errors.length > 0}>
+              <p id={email.errorId}>{email.errors[0]?.message}</p>
+            </Show>
+          </>
+        )}
+      </form.Field>
+      <button type="submit">Sign up</button>
+    </form>
+  );
+}
+```
+
+Export one `defineForm` and use it for every form that needs the same steps. The [step order](reference/definitions#step-order) matters.
+
+## 3. Move the validation
+
+`fieldTiming()` runs the first check when the user leaves a field, as 0.2 did by default.
+
+| 0.2 | 0.3 |
+| --- | --- |
+| `fieldValidators({ email: check })` | `field("", validate(check))` |
+| `pipe(first, second)` around checks | `field("", validate(first), validate(second))`. `pipe` now builds define functions. |
+| `formValidator(check)` | [`validateWith`](basics/validation#compare-two-fields), or a refinement in a schema |
+| `debounced(check, 300)` | `debounce(300, validateAsync(check))`. The arguments swapped places. |
+| `validateOn`, or `validate` on `createForms` | `fieldTiming({ on: "input" })` or `fieldTiming({ on: "submit" })`, for the whole form |
+| `field.shownErrors` and the `show` option | `field.errors`. The timing decides when they appear. |
+
+<Only framework="react">
+
+Replace `field.validating` with `useFieldPending(handle)`.
+
+</Only>
+
+<Only framework="solid">
+
+Replace `field.validating` with `createFieldPending(handle)`.
+
+</Only>
+
+The `validate` prop and the validator hooks are gone. Put those checks in `fields`, and use [`validateWhen`](basics/validation#check-a-field-only-sometimes) for the ones that depend on another field.
+
+### Whole-form schemas
+
+`schema` moves into `fields` as `merge(schema)`. Pass changes to the schema's fields, and any fields it lacks, as the second argument.
+
+```ts title="0.2"
+const forms = createForms({ plugins: [zod()] });
+
+const account = forms.define({ schema: accountSchema, onSubmit: save });
+```
+
+```ts title="0.3"
+const defineForm = pipe(define, withFields, withTimedValidation(fieldTiming()), withSchema(zodReader));
+
+const account = defineForm({
+  fields: merge(accountSchema, { name: field(""), tags: field<string[]>([]) }),
+  onSubmit: save,
+});
+```
+
+Adding a field the schema lacks needs `zodReader`, `valibotReader` or a [`keysOf`](basics/schema-validation#use-another-library) of your own.
+
+After `withSchema`, a config that still has `schema`, or the `extraFields` of earlier 0.3 previews, throws when the form is made. The message is ``Use fields: merge(schema, fields), not "schema".``
+
+`zodReader` and `valibotReader` read only the defaults your schema declares. The 0.2 plugins also started strings at `""`, booleans at `false` and arrays at `[]`. Give those in `merge`, in `defaultValues`, or for every form with [`defaultOf`](reference/schemas#defaults-of-your-own).
+
+## 4. Replace the plugins
+
+Features go on a finished definition, as in `withFeatures(account, withHistory())`.
+
+| 0.2 | 0.3 |
+| --- | --- |
+| `dirty()` | Built in. `field.dirty` always works, and `form.get().dirty` lists the changed fields. |
+| `arrays()` | [`each` and `withRows`](composition/rows) |
+| `baselineOnSubmit()` | `withBaselineOnSubmit()` |
+| `history()`, `form.plugins.history.undo()` | [`withHistory()`](recipes/history), `form.history.undo()` |
+| `persist(key)` | [`withPersist(key)`](recipes/persistence) |
+| `rebase()`, `form.plugins.rebase(form.root, incoming, resolve)` | [`withRebase()`](recipes/rebase), `form.rebase(incoming, resolve)`. The resolver gets `dirty` and not `edited`. A form with rows needs `withRebase(rebaseRows)`. |
+| `bind()`, `zustand()`, `signal()` | [`withStore`](recipes/external-store) |
+| `rules()` | Render the field conditionally. Use `submitWhen` and `validateWhen` to leave it out of the submit and its checks. |
+| `masked()`, `cleaned()`, `displayed()` | [`mask`](composition/masks) on the field |
+| `definePlugin` | [`withFeature`](recipes/custom-features) |
+| `defineField`, `createForms({ fields })` | [`withUI`](composition/field-components) |
+
+### Masks change what the form stores
+
+In 0.2 a masked phone field could store `5551234567` and show `(555) 123-4567`. In 0.3 it stores the text the user sees. Strip the formatting in `onSubmit` or in a schema transform before you send it.
+
+`withPersist` can restore drafts that 0.2 saved. Change its key if a field now holds another format, and for forms whose shape changed.
+
+### Rows are objects, not indexes
+
+| 0.2 | 0.3 |
+| --- | --- |
+| `form.root.at("tasks")` | `form.rows("tasks")` |
+| `task.at("title")` | `tasks.field(row, "title")` |
+| `push(item)` | `append(item)` |
+| `remove(index)`, `move(from, to)` | `remove(row)`, `move(row, index)` |
+
+<Only framework="react">
+
+`<Items>` and `useItems` are gone. Call `useRows(tasks)` and map over the rows, with `row.id` as the key.
+
+</Only>
+
+<Only framework="solid">
+
+`<Items>` and `createItems` are gone. Pass `createRows(tasks)` to a `<For>`.
+
+</Only>
+
+## 5. Update components and submits
+
+| 0.2 | 0.3 |
+| --- | --- |
+| `{...form.formProps}` | `onSubmit={handleSubmit(form)}`. Add `noValidate` in React or `novalidate` in Solid. |
+| `inputProps`, `textareaProps` | `textProps`. Set `type` and `name` on the element. |
+| `numberProps`, `selectProps`, `radioProps` and the others | `field.value` and `field.setValue`. See [selects and numbers](basics/fields#selects). |
+| `name="address.city"` | `field={form.field("address").field("city")}`, with [`fieldset`](composition/fieldsets) in the definition |
+| `form.root.at("email")`, `handle.peek()` | `form.field("email")`, `handle.get()` |
+| `form.store.reset()`, `form.store.batch(fn)` | `form.reset()`, `form.run(fn)` |
+| `<form.Form>` | `<FormProvider form={form}>` |
+| `store.setErrors({ fields })` in `onSubmit` | `return reject(errors)`, after adding [`withReject`](basics/submit#put-server-errors-on-fields) |
+| `form.submit("draft")` with a typed `ctx.intent` | `form.submit({ action: "draft" })`, after adding [`withIntent<{ action: "draft" \| "publish" }>()`](basics/submit#use-several-submit-buttons). The argument has to be an object. |
+
+<Only framework="react">
+
+`useField(handle)` is now `useFieldState(handle)`. Read the submission with `useSubmitStatus(form)`, and anything else from the form with `useSelector` or `Subscribe` in place of `useFormState` and `form.State`.
+
+</Only>
+
+<Only framework="solid">
+
+`createField(handle)` is now `createFieldState(handle)`, which returns an accessor. Read the submission from `form.status()`, and anything else with `createSelection(form, selector)` in place of `form.state`.
+
+</Only>
+
+## 6. Check what changed at runtime
+
+TypeScript finds most of the renames. It doesn't find these:
+
+- A refused submit no longer moves focus to the first invalid field. Do that in your own form component if you relied on it.
+- `onSubmit` gets the objects the form holds, not a copy. Don't change them in place.
+- A submit that `reject` refuses ends as `rejected`, not `invalid`. One that a reset or an unmount stops ends as `cancelled`.
+- Forms have no `disabled` or `readOnly` flags. Set those on your controls.
+- `textProps` doesn't set `name`. Password managers and forms that submit before your JavaScript loads need it.
+
+Then run your type check and submit each form once with bad values and once with good ones.
+
+If a coding assistant does the migration, [give it the installed skills](integrations/ai) first, so it doesn't write 0.2 code.

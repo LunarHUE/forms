@@ -22,7 +22,7 @@ bun run e2e:changed --base <ref>           # ... since another ref
 bun run e2e:changed --framework react17    # only the majors named, repeatable
 bun run e2e:changed --newest               # only react19 and solid2, combinable with the rest
 bun run e2e:changed --dry-run              # print the choice and why, run nothing
-bun run e2e -- -- --grep arrays            # anything after the second -- goes to Playwright
+bun run e2e -- -- --grep rows              # anything after the second -- goes to Playwright
 ```
 
 Playwright needs Chromium once: `bunx playwright install chromium` in `e2e`.
@@ -38,8 +38,22 @@ Each run builds the apps it needs once, in production mode, and starts one
 server per major on the port in `contract/frameworks.ts`. Playwright stops
 them when the run ends. Specs run in parallel.
 
-When a run ends, the list reporter is followed by every skipped spec and why
-it was skipped (see [Capabilities](#capabilities)).
+A run fails when it has no major to run. `--framework` fails on an unknown
+name, and when `--newest` drops every major it named. `E2E_FRAMEWORKS`,
+which `run.ts` sets for the Playwright config, fails the same way when it is
+empty. Only `e2e:changed` without `--framework` can run nothing and pass, when
+the changed files reach no major. It prints why.
+
+Firefox runs with form history off (`browser.formfill.enable`). Specs in a
+worker share one Firefox profile, so a value one spec submits would otherwise
+be suggested in a later one, and the suggestion popup can swallow a click's
+`mousedown`.
+
+A Firefox spec that fails unexpectedly attaches `firefox-input-events` to its
+report. It lists the last 200 pointer, mouse, click and focus events the
+current document saw, with each one's target and the active element. It holds
+no field values or page text. In CI it is in the `playwright-report-firefox`
+artifact.
 
 ## The matrix in CI
 
@@ -49,6 +63,8 @@ CI runs one job per browser: `e2e (chromium)`, `e2e (firefox)` and
 | Run | Chromium | Firefox and WebKit |
 | --- | --- | --- |
 | Pull request | every major the changes reach | `react19` and `solid2`, if the changes reach them |
+| Pull request into `next/0.3.0` | every major the changes reach | not run |
+| Pull request from `next/0.3.0` into `main` | every major | every major |
 | Push to `main` | every major | `react19` and `solid2` |
 | Weekly, and manual runs | every major | every major |
 
@@ -59,9 +75,7 @@ the newest major of each framework, marked `newest` in
 run also catches a new browser build that breaks something when no code
 changed.
 
-Run Playwright directly from `e2e` only with
-`NODE_OPTIONS=--conditions=@lunarhue/source`, since the specs import the
-contract and the contract imports the library from source. `run.ts` sets it.
+`bun x playwright test` in `e2e` works too, and runs every major.
 
 ## How `e2e:changed` picks
 
@@ -70,18 +84,18 @@ untracked), then:
 
 - Docs (Markdown anywhere, changesets, `LICENSE`, issue templates)
   count for nothing. Docs alone run nothing. CI uses the same rule to skip
-  its checks on a docs-only change.
-- A file outside every workspace package, such as root config or `bun.lock`,
-  runs every framework.
+  its checks on a docs-only change, except on the pull request from
+  `next/0.3.0` into `main`, which runs everything.
+- A file outside every workspace package, such as root config, `bun.lock` or
+  a file of a package that was deleted, runs every framework.
 - A file inside a package runs every major whose app depends on that
   package, directly or through others. The graph comes from the workspace
   `package.json` files. Each major's package depends on its framework's
   shared app, so a change to the React adapter or to `apps/react-shared`
   runs every React major, and a change to `apps/react17` runs only
-  `react17`. Every app
-  depends on this package, so a change to the specs, the contract or the
-  server runs everything, and so does a change to core, schema or bind,
-  which the contract uses.
+  `react17`. Every app depends on this package, so a change to the specs, the
+  contract or the server runs everything. So does a change to core, which
+  both adapters depend on.
 
 It prints one line per major saying why it runs or why it was skipped.
 `--newest` then drops every major that isn't the newest, and says which.
@@ -91,14 +105,15 @@ which run in the root `test`.
 ## Layout
 
 - `contract/`: everything apps and specs share, with no framework in it. The
-  scenario list, each scenario's schema, starting values, labels, plugins and
-  expected server HTML (`contract/scenarios/*.ts`), the fake server, the
-  state probe, the render counter and the list of framework majors with what
-  each one is expected to do.
+  scenario list, each scenario's starting values, labels and expected server
+  HTML (`contract/scenarios/*.ts`), the state probe and the list of framework
+  majors with the specs each one is known to fail. It imports nothing from the
+  library.
 - `apps/react-shared`, `apps/solid-shared`: each framework's shared app,
-  never built or run on its own. `src/parts.tsx` has the field components,
-  the probe and the render counter. `src/pages/*.tsx` has one page per scenario. `src/app.tsx`
-  exports `App`, the page for a path.
+  never built or run on its own. `src/pages/*.tsx` has one page per scenario,
+  with each input bound by hand. `src/source-probe.tsx` has the state probe.
+  `src/app.tsx` exports `App`, the page for a path. Pages import the library
+  from the adapter's root only.
 - `apps/react16` to `apps/react19`, `apps/solid1`, `apps/solid2`: one thin
   package per major. Its `package.json` installs that major (React 16 to 18
   come from the root `react16`, `react17` and `react18` catalogs, Solid 1
@@ -122,27 +137,25 @@ which run in the root `test`.
   or 17 app must, so the adapter takes its fallback hooks.
 - `specs/`: the Playwright specs. They find things through the contract only:
   roles, labels and test ids.
-- `skips.ts`: the reporter that lists skipped specs with their reasons.
 - `changed/` and `run.ts`: the changed-files command.
 
-Every page has a state probe, `data-testid="probe"`, that holds the form
-snapshot as JSON once the page is live: the value, every field's errors and
-flags, the array keys, the submission, and what the fake server was asked.
-Specs read it with `probe(page)`. Every field has a render counter,
-`data-testid="renders-<field name>"`. React counts each render. Solid
-components run once, so its counters stay at 1, and the contract's
-`rerendersOnChange` says which a framework does.
+Every page has a state probe, `data-testid="probe"`, that holds what the
+form's `get()` returns as JSON once the page is live. Specs read its values
+and dirty flags with `formState(page)`.
+
+Any page opened with `?later` gets a second root with the same content, in
+`#later`. It stays server HTML until the spec dispatches `hydrateLaterEvent`
+on the document. With `?later=together` both roots hydrate in one task.
 
 ## Adding a scenario
 
 1. Add `contract/scenarios/<id>.ts`: start it with `scenario("<id>", title,
-   serverView)`, then its labels, its `definition` (what `forms.define`
+   serverView)`, then its labels, its `definition` (what `define`
    takes) and anything its pages share. Add it to the list in
    `contract/scenarios.ts` and export it from `contract/index.ts`.
 2. Add `src/pages/<id>.tsx` to each shared app (`apps/react-shared`,
    `apps/solid-shared`) and put it in that app's `pages` in `src/app.tsx`. Until every app has
-   it, `typecheck` fails. In the React app, pass `serverId(scenario.id)` to
-   `useForm`, as the other pages do.
+   it, `typecheck` fails.
 3. Add `specs/<id>.spec.ts`. The server spec already checks the new page's
    server HTML and hydration from its server view.
 
@@ -163,10 +176,10 @@ Say React 15, as `react15`:
    as `@solidjs/web` to `solid-js/web` in `apps/solid1`, or to a file, as
    `apps/react16` does for its JSX runtime. Whatever the shared app uses
    that the major can't provide that way needs a branch in the shared app,
-   as `serverId` is in the React one and `afterHydration` in the Solid one.
+   as `afterHydration` is in the Solid one.
 3. Add an entry to `frameworks` in `contract/frameworks.ts`: its name, a free
-   port, whether it is the newest major of its framework, whether its
-   components run again on a change, and the capabilities it lacks.
+   port and whether it is the newest major of its framework. Add the name to
+   the list in `changed/select.test.ts`.
 4. Run `bun install`, then `bun run e2e:changed --framework react15`.
 
 No spec changes. `e2e:changed` finds the new package through its
@@ -182,21 +195,6 @@ each major as above. Each major's package has a `build` script that writes
 `dist/client/assets/client.js` and `dist/server/entry-server.js` (see
 `vite.base.ts`). Its server entry exports `render` as `RenderPage` types it,
 and its client entry hydrates `#app`.
-
-## Capabilities
-
-Some specs need something not every major has. Each such need is a
-`Capability` in `contract/frameworks.ts`. A major lists the ones it lacks in
-`lacks`, each with the reason, and a spec that needs one calls
-`requires(framework, "<capability>")` first. On a major that lacks it the
-spec is skipped, and the reason shows in the run's list of skips.
-
-| Capability | Lacked by | Why |
-| --- | --- | --- |
-| `generatedIds` | `react16`, `react17` | React before 18 has no `useId`, so a form with no `id` gets a different id on the server and the client. The React pages pass `serverId(scenario.id)` to `useForm`, which gives the form an `id` before 18, as the adapter's docs say, and leaves it out from 18. The one spec that checks generated ids skips on 16 and 17. |
-
-Use a capability for something the major can't do. A spec that should pass
-and doesn't is a known failure, below.
 
 ## When a spec fails on one major
 

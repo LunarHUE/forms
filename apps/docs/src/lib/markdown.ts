@@ -2,13 +2,6 @@ import { installCommand } from "../components/mdx/install/commands";
 
 import type { Framework } from "./frameworks";
 
-/** One file of a demo, as the page's code tabs show it. */
-export interface DemoSource {
-  /** The path inside the demo folder, like `contact.tsx`. */
-  readonly name: string;
-  readonly code: string;
-}
-
 export interface MarkdownPage {
   readonly title: string;
   readonly description: string;
@@ -18,20 +11,24 @@ export interface MarkdownPage {
   readonly framework?: Framework;
   /** The page's absolute URL. Relative links resolve against it. */
   readonly url: string;
-  /** The files of a `<Demo name>`, entry file first. */
-  readonly demo?: (name: string) => readonly DemoSource[];
-  /** A `<Compare app>` block as Markdown: its sizes table and both libraries' files. */
-  readonly compare?: (app: string) => string;
+  /** What the business app article's own components become. Without it they link to the page. */
+  readonly daybook?: {
+    /** A `<DaybookChart>`, by its `chart`. */
+    readonly chart: (name: string) => string;
+    /** The `<DaybookTakeaway />`. */
+    readonly takeaway: () => string;
+  };
 }
 
 const FENCE = /^(\s*)(`{3,}|~{3,})(.*)$/;
 const ONLY_OPEN = /^<Only\s+framework="([\w-]+)"\s*>\s*$/;
 const ONLY_CLOSE = /^<\/Only>\s*$/;
-const DEMO = /^<Demo\s+name="([^"]+)"\s*\/>\s*$/;
-const COMPARE = /^<Compare\b(.*?)\/>\s*$/;
 const INSTALL = /^<Install\b(.*?)\/>\s*$/;
 const CALLOUT_OPEN = /^<Callout\b(.*?)>\s*$/;
 const CALLOUT_CLOSE = /^<\/Callout>\s*$/;
+const COMPARISON = /^<(?:\w+Comparison|DaybookViewer)\b.*\/>\s*$/;
+const CHART = /^<DaybookChart\b(.*?)\/>\s*$/;
+const TAKEAWAY = /^<DaybookTakeaway\s*\/>\s*$/;
 const ESM = /^(import|export)\s/;
 const LINK = /\]\(([^)\s]+)\)/g;
 
@@ -71,18 +68,18 @@ function fence(lang: string, code: string, title?: string): string {
  * The page as plain Markdown, for the `.md` routes and llms-full.txt.
  *
  * Works on the MDX source line by line, the way the docs write it:
- * `<Only>`, `<Demo>`, `<Install>` and `<Callout>` each sit on lines of their
- * own. For `framework`:
+ * `<Only>`, `<Install>`, `<Callout>`, the `<…Comparison>` and the `<Daybook…>` components
+ * each sit on lines of their own. For `framework`:
  * - `<Only>` blocks and tagged fences for other frameworks are dropped.
- * - `<Demo name>` becomes its files, each in a fence titled with its name.
- * - `<Compare app>` becomes its sizes table and both libraries' files.
  * - `<Install>` becomes an npm command.
  * - `<Callout>` becomes a blockquote.
+ * - `<LoginComparison>` and its siblings, and `<DaybookViewer>`, become a link to the page.
+ * - `<DaybookChart>` becomes a table and `<DaybookTakeaway>` a paragraph, both from `daybook`.
  * - Links become absolute, and links to docs pages point at their `.md`.
  * The MDX imports go. A `Source:` line with the page's URL follows the
  * description.
  */
-export function toMarkdown({ title, description, body, framework, url, demo, compare }: MarkdownPage): string {
+export function toMarkdown({ title, description, body, framework, url, daybook }: MarkdownPage): string {
   const base = new URL(url);
   const out: string[] = [];
   const shown: boolean[] = [];
@@ -128,20 +125,18 @@ export function toMarkdown({ title, description, body, framework, url, demo, com
     if (shown.includes(false)) continue;
 
     if (ESM.test(line)) continue;
-
-    const demoName = DEMO.exec(line)?.[1];
-    if (demoName !== undefined) {
-      const files = demo?.(demoName) ?? [];
-      if (files.length === 0) throw new Error(`${url}: <Demo name="${demoName}"> has no files for ${framework}`);
-      push(files.map((file) => fence(file.name.split(".").at(-1) ?? "", file.code, file.name)).join("\n\n"));
+    if (COMPARISON.test(line)) {
+      push(`[Open the interactive comparison and source files](${url})`);
       continue;
     }
 
-    const compareTag = COMPARE.exec(line)?.[1];
-    if (compareTag !== undefined) {
-      const app = attribute(compareTag, "app");
-      if (app === undefined || compare === undefined) throw new Error(`${url}: <Compare> needs an app and a compare source`);
-      push(compare(app));
+    const figure = CHART.exec(line)?.[1];
+    if (figure !== undefined) {
+      push(daybook?.chart(attribute(figure, "chart") ?? "") ?? `[Open the interactive chart](${url})`);
+      continue;
+    }
+    if (TAKEAWAY.test(line)) {
+      push(daybook?.takeaway() ?? `[Read the measurements](${url})`);
       continue;
     }
 

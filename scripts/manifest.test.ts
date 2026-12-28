@@ -9,7 +9,7 @@ describe("withoutCondition", () => {
       name: "pkg",
       exports: {
         ".": { src: "./src/index.ts", import: { types: "./a.d.ts", default: "./a.js" }, require: "./a.cjs" },
-        "./plugins": { src: "./src/plugins.ts", default: "./plugins.js" },
+        "./v1": { src: "./src/v1.ts", default: "./v1.js" },
         "./package.json": "./package.json",
       },
       files: ["dist"],
@@ -18,7 +18,7 @@ describe("withoutCondition", () => {
       name: "pkg",
       exports: {
         ".": { import: { types: "./a.d.ts", default: "./a.js" }, require: "./a.cjs" },
-        "./plugins": { default: "./plugins.js" },
+        "./v1": { default: "./v1.js" },
         "./package.json": "./package.json",
       },
       files: ["dist"],

@@ -1,0 +1,187 @@
+---
+title: Custom features
+description: Add your own methods to mounted forms, and clean up when they unmount.
+section: recipes
+order: 1
+---
+
+`withFeature` puts an API of your own on every form of a definition. Use it for behavior that belongs to the form itself, not to one component.
+
+## Warn about unsaved edits
+
+This feature asks before the page closes with unsaved edits. It also adds `form.unsaved.check()`, for the links inside your app.
+
+```ts framework=react title="note-form.ts"
+import { define, field, pipe, withFeature, withFields } from "@lunarhue/forms-react";
+
+const defineForm = pipe(define, withFields);
+
+const note = defineForm({
+  fields: { title: field(""), text: field("") },
+});
+
+export const guardedNote = withFeature(note, "unsaved", (form, onConnect) => {
+  const check = () => Object.keys(form.get().dirty).length > 0;
+
+  const warn = (event: BeforeUnloadEvent) => {
+    if (check()) event.preventDefault();
+  };
+  onConnect(() => {
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  });
+
+  return { check };
+});
+```
+
+```ts framework=solid title="note-form.ts"
+import { define, field, pipe, withFeature, withFields } from "@lunarhue/forms-solid";
+
+const defineForm = pipe(define, withFields);
+
+const note = defineForm({
+  fields: { title: field(""), text: field("") },
+});
+
+export const guardedNote = withFeature(note, "unsaved", (form, onConnect) => {
+  const check = () => Object.keys(form.get().dirty).length > 0;
+
+  const warn = (event: BeforeUnloadEvent) => {
+    if (check()) event.preventDefault();
+  };
+  onConnect(() => {
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  });
+
+  return { check };
+});
+```
+
+The setup function runs once for each form, while the component renders. It runs on the server too, so the listener has to wait for `onConnect`. That callback runs after the component mounts, and its cleanup runs on unmount.
+
+The form has the feature wherever you mount it.
+
+```tsx framework=react title="note-editor.tsx"
+import { textProps, useForm } from "@lunarhue/forms-react";
+import { guardedNote } from "./note-form.js";
+
+export function NoteEditor({ onClose }: { readonly onClose: () => void }) {
+  const form = useForm(guardedNote);
+
+  const close = () => {
+    if (!form.unsaved.check() || window.confirm("Discard your changes?")) onClose();
+  };
+
+  return (
+    <form>
+      <form.Field name="title">{(title) => <input {...textProps(title)} aria-label="Title" />}</form.Field>
+      <form.Field name="text">{(text) => <textarea {...textProps(text)} aria-label="Text" />}</form.Field>
+      <button type="button" onClick={close}>Close</button>
+    </form>
+  );
+}
+```
+
+```tsx framework=solid title="note-editor.tsx"
+import { createForm, textProps } from "@lunarhue/forms-solid";
+import { guardedNote } from "./note-form.js";
+
+export function NoteEditor(props: { readonly onClose: () => void }) {
+  const form = createForm(guardedNote);
+
+  const close = () => {
+    if (!form.unsaved.check() || window.confirm("Discard your changes?")) props.onClose();
+  };
+
+  return (
+    <form>
+      <form.Field name="title">{(title) => <input {...textProps(title)} aria-label="Title" />}</form.Field>
+      <form.Field name="text">{(text) => <textarea {...textProps(text)} aria-label="Text" />}</form.Field>
+      <button type="button" onClick={close}>Close</button>
+    </form>
+  );
+}
+```
+
+`dirty` only clears when the baseline changes. If the user stays on the page after a save, add [`withBaselineOnSubmit`](../reference/features#withbaselineonsubmit) so the form is clean again.
+
+## Reuse a feature
+
+Leave out the definition and `withFeature` returns a step for `withFeatures`. Type the `form` parameter with only what the feature uses, and it fits every form that has that.
+
+```ts framework=react title="log-changes.ts"
+import { type HeadlessForm, withFeature } from "@lunarhue/forms-react";
+
+/** Reports which fields differ from the baseline after each change. */
+export const withChangeLog = (report: (names: readonly string[]) => void) =>
+  withFeature("changeLog", (form: Pick<HeadlessForm<object, unknown>, "get" | "subscribe">, onConnect) => {
+    onConnect(() => form.subscribe(({ dirty }) => report(Object.keys(dirty))));
+    return { changed: () => Object.keys(form.get().dirty) };
+  });
+```
+
+```ts framework=solid title="log-changes.ts"
+import { type HeadlessForm, withFeature } from "@lunarhue/forms-solid";
+
+/** Reports which fields differ from the baseline after each change. */
+export const withChangeLog = (report: (names: readonly string[]) => void) =>
+  withFeature("changeLog", (form: Pick<HeadlessForm<object, unknown>, "get" | "subscribe">, onConnect) => {
+    onConnect(() => form.subscribe(({ dirty }) => report(Object.keys(dirty))));
+    return { changed: () => Object.keys(form.get().dirty) };
+  });
+```
+
+```ts framework=react title="logged-note.ts"
+import { define, field, pipe, withFeatures, withFields, withHistory } from "@lunarhue/forms-react";
+import { withChangeLog } from "./log-changes.js";
+
+const defineForm = pipe(define, withFields);
+
+const note = defineForm({
+  fields: { title: field(""), text: field("") },
+});
+
+export const loggedNote = withFeatures(note, withHistory(), withChangeLog((names) => console.log(names)));
+```
+
+```ts framework=solid title="logged-note.ts"
+import { define, field, pipe, withFeatures, withFields, withHistory } from "@lunarhue/forms-solid";
+import { withChangeLog } from "./log-changes.js";
+
+const defineForm = pipe(define, withFields);
+
+const note = defineForm({
+  fields: { title: field(""), text: field("") },
+});
+
+export const loggedNote = withFeatures(note, withHistory(), withChangeLog((names) => console.log(names)));
+```
+
+A feature that writes to certain fields asks for `field` as well. List `get` along with it, as in `Pick<HeadlessForm<{ title: string }, unknown>, "field" | "get">`.
+
+## Only listen
+
+A feature doesn't need an API. If its setup returns nothing, the form's type has no member for it:
+
+```ts
+export const trackedNote = withFeature(note, "track", (form, onConnect) => {
+  onConnect(() => form.subscribe(({ values }) => console.log(values.title)));
+});
+```
+
+The built-in `withPersist`, `withStore` and `withBaselineOnSubmit` work this way too, so there is no `form.persist`.
+
+## Choose a name
+
+The name becomes a member of the form, unless the setup returns nothing. Either way no other feature can use it. TypeScript refuses one that is taken, such as `reset`. `connection` and `journal` are reserved too.
+
+A function works as an API when there is only one thing to do. Return it from the setup, and the call is `form.clearTitle()`.
+
+## Things to watch for
+
+- Don't write to the form in the setup function. Do it in `onConnect` or in a method.
+- Pass `{ edited: false }` to `setValue` for a write the user didn't make, or it clears server errors.
+- Group several writes in `form.run`. They are then one change and one undo step.
+- Before you write a feature, check the [built-in ones](../reference/features).

@@ -26,7 +26,7 @@ import { Hint, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/t
 import { assistantLinks, type Assistant } from "./assistants";
 
 export interface CopyPageProps {
-  /** Path of the page's Markdown copy, as in `/react/plugins/masks.md`. Copy, View and the assistants use it. */
+  /** Path of the page's Markdown copy, as in `/react/composition/masks.md`. Copy, View and the assistants use it. */
   markdownHref: string;
 }
 

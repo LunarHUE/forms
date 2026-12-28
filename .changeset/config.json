@@ -7,10 +7,7 @@
     [
       "@lunarhue/forms-core",
       "@lunarhue/forms-react",
-      "@lunarhue/forms-solid",
-      "@lunarhue/forms-schema",
-      "@lunarhue/forms-bind",
-      "@lunarhue/forms-devtools"
+      "@lunarhue/forms-solid"
     ]
   ],
   "linked": [],

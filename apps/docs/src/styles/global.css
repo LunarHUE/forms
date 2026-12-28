@@ -9,7 +9,7 @@
 /*
  * Colours come from the tokens in the Forms Paper file. One accent (--brand)
  * for the active nav item, links, focus and the selected form outline; red
- * only for errors. The devtools stay dark in both themes.
+ * only for errors. The tooltips stay dark in both themes.
  */
 :root {
   color-scheme: light;
@@ -47,10 +47,10 @@
   --sidebar-border: #e4e4e0;
   --sidebar-ring: #4c7dff;
 
-  --devtools: #18191c;
-  --devtools-foreground: #e6e6e3;
-  --devtools-muted: #8b8d93;
-  --devtools-border: #2c2e33;
+  --tooltip: #18191c;
+  --tooltip-foreground: #e6e6e3;
+  --tooltip-muted: #8b8d93;
+  --tooltip-border: #2c2e33;
 
   --radius: 0.5rem;
 }
@@ -129,10 +129,10 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
-  --color-devtools: var(--devtools);
-  --color-devtools-foreground: var(--devtools-foreground);
-  --color-devtools-muted: var(--devtools-muted);
-  --color-devtools-border: var(--devtools-border);
+  --color-tooltip: var(--tooltip);
+  --color-tooltip-foreground: var(--tooltip-foreground);
+  --color-tooltip-muted: var(--tooltip-muted);
+  --color-tooltip-border: var(--tooltip-border);
 
   /* Paper: 6px for controls, tabs and nav items; 8px for blocks, panels and
      popovers. Rows in a popover sit 4px in from its 8px corner, so they take

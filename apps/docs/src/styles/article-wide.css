@@ -1,0 +1,65 @@
+/*
+ * The comparison pages (`wide` in components/page/Article.astro). From 56rem
+ * of room, headings sit in a left column with their text on the right.
+ * Viewers, charts, code and any other component span both columns. Below that
+ * the page is one column and prose.css alone styles it.
+ *
+ * MDX renders headings and text as siblings, so the grid places them without
+ * wrappers. A heading spans a few rows. A short section leaves the extra ones
+ * empty, and a tall heading doesn't push its paragraphs apart. Outside the
+ * layers, so this beats the `my-*` utilities of components.
+ */
+@container (min-width: 56rem) {
+  .article-wide {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    column-gap: clamp(2.5rem, 5cqi, 4.5rem);
+    align-items: start;
+  }
+  /* Their children are the grid's items. */
+  .article-wide > .prose,
+  .article-wide > .prose > astro-island {
+    display: contents;
+  }
+  .article-wide > *,
+  .article-wide > .prose > *,
+  .article-wide > .prose > astro-island > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .article-wide > header,
+  .article-wide > .prose > h2 {
+    grid-column: 1;
+    grid-row: span 4;
+  }
+  .article-wide > header {
+    margin-bottom: 1.5rem;
+  }
+  .article-wide > .prose > :is(p, ul, ol, blockquote, h3, h4) {
+    grid-column: 2;
+  }
+
+  /* Grid margins don't collapse, so each block only has space below it. */
+  .article-wide > .prose > :is(p, ul, ol, blockquote) {
+    margin-block: 0 1rem;
+  }
+  .article-wide > .prose > p:first-child {
+    margin-top: 0.5rem;
+  }
+  .article-wide > .prose > h2 {
+    margin-block: 3rem 1rem;
+    font-size: 1.625rem;
+    line-height: 2rem;
+  }
+  .article-wide > .prose > h2 + :is(p, ul, ol, blockquote) {
+    margin-top: 3.125rem;
+  }
+}
+
+@container (min-width: 76rem) {
+  .article-wide > .prose {
+    font-size: 1.0625rem;
+    line-height: 1.8125rem;
+  }
+}

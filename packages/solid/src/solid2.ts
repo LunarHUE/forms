@@ -5,29 +5,36 @@
 // `dist/v1`, so each copy imports only its own Solid. Both files export the
 // same names with the same types, and everything else the adapter imports
 // from `solid-js` is the same in both majors.
-import type { Context, Owner } from "solid-js";
+import type { DefinitionInstance, HeadlessForm } from "@lunarhue/forms-core";
+import type { Component, Context, createComponent, Owner } from "solid-js";
 
 export { isServer } from "@solidjs/web";
 export { createMemo, createSignal, isHydrating, merge, omit } from "solid-js";
-import { isDisposed } from "solid-js";
+import { createEffect, isDisposed } from "solid-js";
+
+type SolidElement = ReturnType<typeof createComponent>;
 
 /** Returns a check that is true once `owner` is disposed. */
 export const disposal = (owner: Owner): (() => boolean) => () => isDisposed(owner);
 
-/** The component that provides `context`. In Solid 2 that is the context itself. */
-export const providerOf = <T>(context: Context<T>) => context;
-
-/** True when `children` is a render function. In Solid 2 no element is a function. */
-export const isRenderFunction = <T>(children: T): children is Extract<T, (...args: never) => unknown> => typeof children === "function";
-
-/**
- * Runs `fn`. Solid 2 already holds every write until the next flush, so the
- * DOM doesn't change under code that reads it right after a write.
- */
-export const batch = <T>(fn: () => T): T => fn();
+/** Returns the form of `instance`. Solid 2 holds every write until the next flush, so its commits need no batch. */
+export const batched = (instance: DefinitionInstance): HeadlessForm<unknown, unknown> =>
+  // `define` mounts a headless form.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  instance.form as HeadlessForm<unknown, unknown>;
 
 /**
- * Runs `fn` from a ref callback. Solid 2 sets a spread's props right after
- * its ref, in the same pass, so it runs `fn` at once.
+ * Runs `fn` after the first render, before the effects made after this call. Never on the server, but it takes
+ * a hydration id there too. Not `onSettled`, which runs after every effect.
  */
-export const afterProps = (fn: () => void): void => fn();
+export const onMounted = (fn: () => void): void => {
+  createEffect(() => {}, fn);
+};
+
+/** Runs `fn` after each change of `source` is in the DOM, in the flush that made it. Takes a hydration id, as `onMounted` does. */
+export const onRendered = (source: () => unknown, fn: () => void): void => {
+  createEffect(source, () => fn());
+};
+
+/** Returns the component that provides `context`, which in Solid 2 is the context itself. */
+export const provider = <T>(context: Context<T>): Component<{ readonly value: T; readonly children: SolidElement }> => context;

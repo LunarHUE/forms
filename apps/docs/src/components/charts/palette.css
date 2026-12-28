@@ -1,0 +1,25 @@
+/*
+ * Library colours for every comparison chart. LunarHUE has the vivid one and
+ * the others are muted. Each has at least 3:1 contrast on the page's
+ * background, and they differ in lightness as well as hue, so they stay apart
+ * under the common kinds of colour blindness.
+ */
+:root {
+  --library-lunarhue: #4c7dff;
+  --library-tanstack: #966248;
+  --library-rhf: #39553c;
+  --library-formisch: #714f77;
+  /* The versions without a form library. */
+  --library-none: #8e8d88;
+}
+.dark {
+  --library-tanstack: #ca956d;
+  --library-rhf: #54744e;
+  --library-formisch: #906d94;
+  --library-none: #cdccc6;
+}
+
+/* Windows high contrast mode would drop the fills, and with them the data. */
+.chart-mark {
+  forced-color-adjust: none;
+}

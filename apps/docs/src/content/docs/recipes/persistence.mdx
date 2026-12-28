@@ -1,0 +1,232 @@
+---
+title: Persistence
+description: Save drafts in the browser, expire them, and drop them after a submit.
+section: recipes
+order: 2
+---
+
+`withPersist` keeps a draft in storage while the user edits, and brings it back when the form is mounted again.
+
+## Save a draft
+
+Give each record its own key. Two forms with the same key overwrite each other's draft.
+
+```ts framework=react title="post-form.ts"
+import { define, field, pipe, withFeatures, withFields, withPersist } from "@lunarhue/forms-react";
+
+export interface PostProps {
+  readonly id: string;
+}
+
+const defineForm = pipe(define, withFields);
+
+const post = defineForm(({ id }: PostProps) => ({
+  fields: { title: field(""), body: field("") },
+  onSubmit: async (values, { signal }) => {
+    const response = await fetch(`/api/posts/${id}`, { method: "PUT", body: JSON.stringify(values), signal });
+    if (!response.ok) throw new Error("Could not save the post");
+  },
+}));
+
+export const postEditor = withFeatures(post, withPersist(({ id }: PostProps) => `post-draft:${id}`));
+```
+
+```ts framework=solid title="post-form.ts"
+import { define, field, pipe, withFeatures, withFields, withPersist } from "@lunarhue/forms-solid";
+
+export interface PostProps {
+  readonly id: string;
+}
+
+const defineForm = pipe(define, withFields);
+
+const post = defineForm(({ id }: PostProps) => ({
+  fields: { title: field(""), body: field("") },
+  onSubmit: async (values, { signal }) => {
+    const response = await fetch(`/api/posts/${id}`, { method: "PUT", body: JSON.stringify(values), signal });
+    if (!response.ok) throw new Error("Could not save the post");
+  },
+}));
+
+export const postEditor = withFeatures(post, withPersist(({ id }: PostProps) => `post-draft:${id}`));
+```
+
+Mount it like any other form.
+
+```tsx framework=react title="post-editor.tsx"
+import { handleSubmit, textProps, useForm } from "@lunarhue/forms-react";
+import { postEditor } from "./post-form.js";
+
+export function PostEditor({ id }: { readonly id: string }) {
+  const form = useForm(postEditor, { id });
+  return (
+    <form onSubmit={handleSubmit(form)}>
+      <form.Field name="title">{(title) => <input {...textProps(title)} aria-label="Title" />}</form.Field>
+      <form.Field name="body">{(body) => <textarea {...textProps(body)} aria-label="Body" />}</form.Field>
+      <button type="submit">Save</button>
+      <button type="button" onClick={() => form.reset()}>Discard draft</button>
+    </form>
+  );
+}
+```
+
+```tsx framework=solid title="post-editor.tsx"
+import { createForm, handleSubmit, textProps } from "@lunarhue/forms-solid";
+import { postEditor } from "./post-form.js";
+
+export function PostEditor(props: { readonly id: string }) {
+  const form = createForm(postEditor, { id: props.id });
+  return (
+    <form onSubmit={handleSubmit(form)}>
+      <form.Field name="title">{(title) => <input {...textProps(title)} aria-label="Title" />}</form.Field>
+      <form.Field name="body">{(body) => <textarea {...textProps(body)} aria-label="Body" />}</form.Field>
+      <button type="submit">Save</button>
+      <button type="button" onClick={() => form.reset()}>Discard draft</button>
+    </form>
+  );
+}
+```
+
+<Only framework="react">
+
+`useForm` reads the props once. When `id` can change while the editor is on the page, render `<PostEditor key={id} id={id} />`.
+
+</Only>
+
+<Only framework="solid">
+
+`createForm` reads the props once. When `id` can change while the editor is on the page, wrap the editor in a keyed `<Show>` so it is made again.
+
+</Only>
+
+## What it saves and restores
+
+- It saves the values, not errors or flags. The write happens when the page is idle, and on unmount.
+- It restores after the component mounts, so a server-rendered page still matches its first client render.
+- Restored values count as dirty when they differ from the defaults.
+- It skips fields the form no longer has. It doesn't check the types of the rest, so change the key when a field changes type.
+- After `form.reset()` it saves the values the form went back to.
+- When storage is full or blocked, the form works without a draft.
+
+Values go through JSON. A `Date` comes back as a string and a `File` doesn't survive, so keep those out of a persisted form.
+
+<Callout type="warning">
+Anything in `localStorage` is readable by every script on your site. Don't persist passwords or card numbers.
+</Callout>
+
+## Expire old drafts
+
+Pass a `storage` with `getItem`, `setItem` and `removeItem`. All three are synchronous. This one drops drafts after a day.
+
+```ts framework=react title="expiring-storage.ts"
+import type { StorageLike } from "@lunarhue/forms-react";
+
+const day = 24 * 60 * 60 * 1000;
+
+// Each entry is `<expiry>:<value>`.
+export const expiringStorage: StorageLike = {
+  getItem(key) {
+    const entry = localStorage.getItem(key);
+    if (entry === null) return null;
+    const split = entry.indexOf(":");
+    if (Number(entry.slice(0, split)) > Date.now()) return entry.slice(split + 1);
+    localStorage.removeItem(key);
+    return null;
+  },
+  setItem: (key, value) => localStorage.setItem(key, `${Date.now() + day}:${value}`),
+  removeItem: (key) => localStorage.removeItem(key),
+};
+```
+
+```ts framework=solid title="expiring-storage.ts"
+import type { StorageLike } from "@lunarhue/forms-solid";
+
+const day = 24 * 60 * 60 * 1000;
+
+// Each entry is `<expiry>:<value>`.
+export const expiringStorage: StorageLike = {
+  getItem(key) {
+    const entry = localStorage.getItem(key);
+    if (entry === null) return null;
+    const split = entry.indexOf(":");
+    if (Number(entry.slice(0, split)) > Date.now()) return entry.slice(split + 1);
+    localStorage.removeItem(key);
+    return null;
+  },
+  setItem: (key, value) => localStorage.setItem(key, `${Date.now() + day}:${value}`),
+  removeItem: (key) => localStorage.removeItem(key),
+};
+```
+
+```ts
+export const postEditor = withFeatures(
+  post,
+  withPersist(({ id }: PostProps) => ({ key: `post-draft:${id}`, storage: expiringStorage })),
+);
+```
+
+To keep a draft only until the tab closes, pass a storage that calls `sessionStorage`. Call it inside the methods, as above. Naming it at module scope breaks on a server.
+
+## Drop the draft after a submit
+
+A successful submit doesn't remove the draft. Removing the key in `onSubmit` isn't enough either, because `withPersist` can write once more when the page goes idle or the form unmounts.
+
+Remember what was sent, and have the storage refuse that text.
+
+```ts framework=react title="draft-storage.ts"
+import type { StorageLike } from "@lunarhue/forms-react";
+
+const sent = new Map<string, string>();
+
+export const draftStorage: StorageLike = {
+  getItem: (key) => localStorage.getItem(key),
+  setItem(key, text) {
+    if (text === sent.get(key)) localStorage.removeItem(key);
+    else localStorage.setItem(key, text);
+  },
+  removeItem: (key) => localStorage.removeItem(key),
+};
+
+/** Drops the draft of sent values, unless it has newer edits. */
+export function dropDraft(key: string, values: object): void {
+  const text = JSON.stringify(values);
+  sent.set(key, text);
+  try {
+    if (localStorage.getItem(key) === text) localStorage.removeItem(key);
+  } catch {
+    // Storage is blocked. That mustn't fail the submit.
+  }
+}
+```
+
+```ts framework=solid title="draft-storage.ts"
+import type { StorageLike } from "@lunarhue/forms-solid";
+
+const sent = new Map<string, string>();
+
+export const draftStorage: StorageLike = {
+  getItem: (key) => localStorage.getItem(key),
+  setItem(key, text) {
+    if (text === sent.get(key)) localStorage.removeItem(key);
+    else localStorage.setItem(key, text);
+  },
+  removeItem: (key) => localStorage.removeItem(key),
+};
+
+/** Drops the draft of sent values, unless it has newer edits. */
+export function dropDraft(key: string, values: object): void {
+  const text = JSON.stringify(values);
+  sent.set(key, text);
+  try {
+    if (localStorage.getItem(key) === text) localStorage.removeItem(key);
+  } catch {
+    // Storage is blocked. That mustn't fail the submit.
+  }
+}
+```
+
+Pass `draftStorage` to `withPersist` and call `dropDraft` with the same key at the end of `onSubmit`. Pass `input` from the context, since the draft has the form's values from before any schema transform.
+
+## Save to a server instead
+
+Storage is synchronous, so `withPersist` can't call an API. Use [`withAutosave`](../reference/features#withautosave) for that. The two work together, with the draft in the browser covering what the server doesn't have yet.

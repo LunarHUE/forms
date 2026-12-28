@@ -1,43 +1,62 @@
 import { fireEvent } from "@testing-library/dom";
 import { useReducer } from "react";
-import { describe, expect, it } from "vitest";
-import { createForms, useForm, useFormContext, inputProps, useField } from "../src/index.js";
+import { expect, it, vi } from "vitest";
+import { define, useFieldState, useForm } from "../src/index.js";
 import { act, render } from "./render.js";
 
 // Fast Refresh runs an edited module again and keeps its components' state.
 // Here `load` stands for the module body and assigning `signUp` for the reload.
-const load = (name: string) => createForms().define({ defaultValues: { name } });
+const load = (name: string) => define({ defaultValues: { name } });
 let signUp = load("first");
 
-function Name() {
-  const form = useFormContext(signUp);
-  return <input aria-label="name" {...inputProps(useField(form.root.at("name")))} />;
-}
-
 function Page() {
-  const form = useForm(signUp);
+  const name = useForm(signUp).field("name");
+  const { value } = useFieldState(name);
   const [, rerender] = useReducer((count: number) => count + 1, 0);
   return (
-    <form.Form>
-      <Name />
-      <p data-testid="id">{form.id}</p>
+    <>
+      <input aria-label="name" value={value} onChange={(event) => name.setValue(event.target.value)} />
       <button type="button" onClick={rerender}>
         Rerender
       </button>
-    </form.Form>
+    </>
   );
 }
 
-describe("hot reload", () => {
-  it("makes a form from a new definition without remounting the page", async () => {
-    const { container } = await render(<Page />);
-    const input = () => container.querySelector("input");
-    const id = container.querySelector('[data-testid="id"]')?.textContent;
-    expect(input()?.value).toBe("first");
+it("makes a form from a new definition without remounting the page", async () => {
+  const { container } = await render(<Page />);
+  const input = container.querySelector("input");
+  expect(input?.value).toBe("first");
 
-    signUp = load("second");
-    await act(() => fireEvent.click(container.querySelector("button") ?? container));
-    expect(input()?.value).toBe("second");
-    expect(container.querySelector('[data-testid="id"]')?.textContent).toBe(id);
-  });
+  signUp = load("second");
+  await act(() => fireEvent.click(container.querySelector("button") ?? container));
+  expect(container.querySelector("input")).toBe(input);
+  expect(input?.value).toBe("second");
+});
+
+function Inline() {
+  const name = useForm(define({ defaultValues: { name: "first" } })).field("name");
+  const [, rerender] = useReducer((count: number) => count + 1, 0);
+  return (
+    <>
+      <input value={useFieldState(name).value} onChange={(event) => name.setValue(event.target.value)} />
+      <button type="button" onClick={rerender}>
+        Rerender
+      </button>
+    </>
+  );
+}
+
+it("keeps its form when every render makes a definition", async () => {
+  const { container } = await render(<Inline />);
+  const input = container.querySelector("input") ?? document.createElement("input");
+  vi.mocked(console.error).mockImplementation(() => {});
+  await act(() => fireEvent.change(input, { target: { value: "edited" } }));
+  await act(() => fireEvent.click(container.querySelector("button") ?? container));
+  await act(() => fireEvent.click(container.querySelector("button") ?? container));
+  expect(input.value).toBe("edited");
+  const warnings = vi.mocked(console.error).mock.calls.map((args) => args.map(String).join(" "));
+  expect(warnings.length).toBeGreaterThan(0);
+  for (const warning of warnings) expect(warning).toContain("form:unstable");
+  vi.mocked(console.error).mockClear();
 });

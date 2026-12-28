@@ -67,3 +67,12 @@ export async function firstState(page: Page): Promise<FirstState> {
 
 /** The desktop sidebar of the page's framework. */
 export const sidebar = (page: Page): Locator => page.locator("[data-sidebar]:visible");
+
+/** A select from components/ui/comparison-controls, as a mouse user gets it. */
+export const select = (page: Page, name: string): Locator => page.getByRole("combobox", { name, exact: true });
+
+export async function pick(page: Page, name: string, option: string): Promise<void> {
+  await select(page, name).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+}

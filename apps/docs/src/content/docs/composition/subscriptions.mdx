@@ -1,0 +1,206 @@
+---
+title: Subscriptions
+description: Read a field, a computed value or the submit status, and update only what depends on it.
+section: composition
+order: 4
+---
+
+<Only framework="react">
+
+`useForm` doesn't render your component again on every keystroke. Each part of the page subscribes to what it shows. Reading `form.get()` during render gives you the current state once and never updates.
+
+</Only>
+
+<Only framework="solid">
+
+`createForm` runs once, and each part of the page subscribes to what it shows. Only `form.status` is an accessor. `form.get()` returns the current state without tracking it.
+
+</Only>
+
+## Pick what to read
+
+<Only framework="react">
+
+| You need | Use |
+| --- | --- |
+| One field in JSX | `form.Field` |
+| One field in a component | `useFieldState(handle)` |
+| A value computed from the form | `useSelector(form, select)` |
+| The same, inline in JSX | `Subscribe` |
+| The submission | `useSubmitStatus(form)` |
+| The rows of a list | `useRows(rows)` |
+| Whether an async check is running | `useFieldPending(handle)` |
+
+</Only>
+
+<Only framework="solid">
+
+| You need | Use |
+| --- | --- |
+| One field in JSX | `form.Field` |
+| One field in a component | `createFieldState(handle)` |
+| A value computed from the form | `createSelection(form, select)` |
+| The same, inline in JSX | `Subscribe` |
+| The submission | `form.status()` |
+| The rows of a list | `createRows(rows)` |
+| Whether an async check is running | `createFieldPending(handle)` |
+
+</Only>
+
+The examples below use this form:
+
+```ts title="order.ts"
+const defineForm = pipe(define, withFields);
+
+export const order = defineForm({
+  fields: { product: field(""), price: field(20), count: field(1) },
+  onSubmit: (values) => placeOrder(values),
+});
+```
+
+## Compute a value
+
+The selector gets the form's state, which has `values`, `errors`, `dirty` and `touched`:
+
+```tsx framework=react
+import { type FormOf, useSelector } from "@lunarhue/forms-react";
+
+function Total({ form }: { form: FormOf<typeof order> }) {
+  const total = useSelector(form, ({ values }) => values.price * values.count);
+  return <p>Total: {total}</p>;
+}
+```
+
+```tsx framework=solid
+import { createSelection, type FormOf } from "@lunarhue/forms-solid";
+
+function Total(props: { form: FormOf<typeof order> }) {
+  const total = createSelection(props.form, ({ values }) => values.price * values.count);
+  return <p>Total: {total()}</p>;
+}
+```
+
+<Only framework="react">
+
+`Total` renders again only when the total changes. Typing in `product` leaves it alone.
+
+</Only>
+
+<Only framework="solid">
+
+The text updates only when the total changes. Typing in `product` leaves it alone.
+
+</Only>
+
+`dirty` and `errors` only have keys for fields that are dirty or have errors, so count the keys to ask about the whole form:
+
+```ts framework=react
+const dirty = useSelector(form, (state) => Object.keys(state.dirty).length > 0);
+const hasErrors = useSelector(form, (state) => Object.keys(state.errors).length > 0);
+```
+
+```ts framework=solid
+const dirty = createSelection(form, (state) => Object.keys(state.dirty).length > 0);
+const hasErrors = createSelection(form, (state) => Object.keys(state.errors).length > 0);
+```
+
+## Return a stable value
+
+Selections are compared with `Object.is`. A selector that builds a new object or array therefore updates on every change to the form. Select a primitive, use two selections, or pass a comparison:
+
+```ts framework=react
+const amounts = useSelector(
+  form,
+  ({ values }) => ({ price: values.price, count: values.count }),
+  (a, b) => a.price === b.price && a.count === b.count,
+);
+```
+
+```ts framework=solid
+const amounts = createSelection(
+  form,
+  ({ values }) => ({ price: values.price, count: values.count }),
+  (a, b) => a.price === b.price && a.count === b.count,
+);
+```
+
+## Subscribe inside JSX
+
+`Subscribe` does the same without a component of your own. Its `source` can be the form, a field's handle or `form.status`:
+
+```tsx framework=react
+import { handleSubmit, Subscribe, textProps, useForm } from "@lunarhue/forms-react";
+
+export function OrderForm() {
+  const form = useForm(order);
+  return (
+    <form onSubmit={handleSubmit(form)}>
+      <form.Field name="product">{(product) => <input {...textProps(product)} aria-label="Product" />}</form.Field>
+      <Subscribe source={form.field("product")} select={({ value }) => value.length}>
+        {(length) => <p>{length} characters</p>}
+      </Subscribe>
+      <Subscribe source={form.status} select={({ status }) => status === "submitting"}>
+        {(submitting) => <button type="submit" disabled={submitting}>Order</button>}
+      </Subscribe>
+    </form>
+  );
+}
+```
+
+```tsx framework=solid
+import { createForm, handleSubmit, Subscribe, textProps } from "@lunarhue/forms-solid";
+
+export function OrderForm() {
+  const form = createForm(order);
+  return (
+    <form onSubmit={handleSubmit(form)}>
+      <form.Field name="product">{(product) => <input {...textProps(product)} aria-label="Product" />}</form.Field>
+      <Subscribe source={form.field("product")} select={({ value }) => value.length}>
+        {(length) => <p>{length()} characters</p>}
+      </Subscribe>
+      <button type="submit" disabled={form.status().status === "submitting"}>Order</button>
+    </form>
+  );
+}
+```
+
+<Only framework="solid">
+
+The child of `Subscribe` runs once and gets an accessor, so call it: `length()`.
+
+</Only>
+
+## Subscribe in a child component
+
+Pass a child the handle of what it shows, and let it subscribe. `FieldHandle` types the prop for a field in a form, a group or a row:
+
+```tsx framework=react
+import { type FieldHandle, useFieldState } from "@lunarhue/forms-react";
+
+function Price({ price }: { price: FieldHandle<number> }) {
+  const { value } = useFieldState(price);
+  return <p>{value.toFixed(2)}</p>;
+}
+```
+
+```tsx framework=solid
+import { createFieldState, type FieldHandle } from "@lunarhue/forms-solid";
+
+function Price(props: { price: FieldHandle<number> }) {
+  const state = createFieldState(props.price);
+  return <p>{state().value.toFixed(2)}</p>;
+}
+```
+
+`<Price price={form.field("price")} />` compiles, and `form.field("product")` in its place doesn't. Typing in `product` doesn't update `Price`. For a group, use `FieldsetHandle` and subscribe to the [fields inside it](./fieldsets#show-the-state-of-a-group).
+
+## Subscribe outside components
+
+`select` returns an object with `get` and `subscribe`, for code that isn't a component:
+
+```ts
+const count = select(form, ({ values }) => values.count);
+const stop = count.subscribe(() => updateBadge(count.get()));
+```
+
+Call `stop` when you're done. `form` and every field handle have the same two functions.

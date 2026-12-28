@@ -1,76 +1,18 @@
-// Binds React to the form store in @lunarhue/forms-core.
+// Binds React to the forms of @lunarhue/forms-core, and exports all of it.
 export * from "@lunarhue/forms-core";
-// Plugin types too, so declarations that tsc writes for a consumer name them
-// through this package. Strict installs (pnpm, Bun isolated) hide core from it.
-export type * from "@lunarhue/forms-core/plugins";
-export { createForms, useDisabledErrors, useForm, useFormContext, useInvalidFields } from "./forms.js";
-export { defineField } from "./field-type.js";
-export type {
-  FocusOnInvalid,
-  FocusTarget,
-  FormComponent,
-  FormComponentProps,
-  FormElementProps,
-  FormInstance,
-  FormMembers,
-  FormOf,
-  Forms,
-  FormsOptions,
-  FormStateComponent,
-  FormStateProps,
-  ReactFormDefinition,
-  UnknownForm,
-  UseFormOptions,
-} from "./forms.js";
-export type {
-  BoundChoiceComponent,
-  BoundField,
-  BoundFieldComponent,
-  FieldApi,
-  FieldApiOf,
-  FieldComponentMap,
-  FieldType,
-  ExactFieldApi,
-  Fieldset,
-  NamedFieldset,
-  HandleOf,
-  NoFields,
-  // Stays public: declarations inferred from a bound field component, as
-  // `typeof form.TextField`, name it as `OwnPropsOf<typeof TextField>`.
-  OwnPropsOf,
-  Scope,
-  ScopeMembers,
-  ValidateProp,
-} from "./scope.js";
-export type { ArrayPath, FieldPath, PathMaxDepth, ValueAt } from "./path.js";
-export { useField, useFormState, useValidator } from "./field.js";
-export { Items, useItems } from "./items.js";
-export type { ItemsProps } from "./items.js";
-export type {
-  HandleLike,
-  IsEqual,
-  SnapshotOf,
-} from "./field.js";
-export { errorId, useFieldRef } from "./input.js";
-export { checkboxProps, inputProps, selectProps, textareaProps } from "./input-props.js";
-export { checkboxGroupProps, radioProps } from "./choice-props.js";
-export { numberPieces, numberProps, rangeProps } from "./number-props.js";
-export type { NumberPieces } from "./number-props.js";
-export { elementsOf, fieldOf, isFocused } from "./lookup.js";
-export type { FieldPieces, TextSource } from "./pieces.js";
-export type {
-  BaseInputProps,
-  CheckboxGroupInputProps,
-  CheckboxInputProps,
-  EmptyOption,
-  FieldObjectLike,
-  FieldRef,
-  NumberInputProps,
-  RadioInputProps,
-  RangeInputProps,
-  SelectProps,
-  TextareaProps,
-  TextInputOptions,
-  TextInputProps,
-  TextInputType,
-} from "./input.js";
+export { checkboxProps, type CheckboxFieldProps, type CheckboxFieldView } from "./checkbox-props.js";
+export { type AnyMountedForm, type FormOf, FormProvider, useFormContext } from "./context.js";
+export type { ControlPropsOptions } from "./control-props.js";
+export type { FieldComponent, FieldIds, FieldsetView, FieldSource, FieldView, SelectFieldView } from "./field.js";
+export type { FormView, ViewFieldComponent } from "./form-view.js";
+export { useFieldPending } from "./field-pending.js";
+export { useFieldState } from "./field-state.js";
+export { useForm } from "./form.js";
+export { useRows } from "./rows.js";
+export { useSubmitStatus } from "./submit-status.js";
+export { type TextHandle, type TextRef, useTextRef } from "./text-ref.js";
+export { useWebSubmit } from "./web-submit.js";
+export { Subscribe, type SubscribeProps, useSelector } from "./selector.js";
+export type { MountedForm } from "./mounted.js";
+export { textProps, type TextFieldProps, type TextFieldView } from "./text-props.js";
+export { withUI } from "./ui.js";

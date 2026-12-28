@@ -1,7 +1,7 @@
 import { useState, version as reactVersion } from "react";
 import { version as domVersion } from "react-dom";
 import { expect, inject, it } from "vitest";
-import { createForms, useField, useForm } from "../src/index.js";
+import { define, useFieldState, useForm } from "../src/index.js";
 import { render } from "./render.js";
 
 declare module "vitest" {
@@ -10,12 +10,12 @@ declare module "vitest" {
   }
 }
 
-const profile = createForms().define({ defaultValues: { name: "Ada" } });
+const profile = define({ defaultValues: { name: "Ada" } });
 
 function Name() {
   const form = useForm(profile);
   const [count] = useState(1);
-  return <p>{`${useField(form.root.at("name")).value} ${count}`}</p>;
+  return <p>{`${useFieldState(form.field("name")).value} ${count}`}</p>;
 }
 
 it("runs on the React this project names, with one copy of it", async () => {

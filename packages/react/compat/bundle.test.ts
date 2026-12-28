@@ -23,12 +23,13 @@ interface Log {
 
 /** The parts of the adapter the server render below uses. */
 interface Bundle {
-  createForms(): { define(config: { defaultValues: { name: string } }): object };
-  useForm(definition: object, options: { id: string }): { root: { at(name: "name"): unknown } };
-  useField(handle: unknown): { readonly value: string };
+  define(config: { defaultValues: { name: string } }): object;
+  useForm(definition: object): { field(name: "name"): unknown };
+  useFieldState(handle: unknown): { readonly value: string };
 }
 
-it("bundles for React 17 with no warning and loads in Node's ESM loader", async () => {
+// A whole Vite build, which can take longer than the default 5 seconds while the other projects run.
+it("bundles for React 17 with no warning and loads in Node's ESM loader", { timeout: 60_000 }, async () => {
   expect(version.startsWith("17.")).toBe(true);
   const logs: Log[] = [];
   await build({
@@ -53,10 +54,10 @@ it("bundles for React 17 with no warning and loads in Node's ESM loader", async 
 
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const bundle = (await import(/* @vite-ignore */ `${outDir}/adapter.mjs`)) as Bundle;
-  const profile = bundle.createForms().define({ defaultValues: { name: "Ada" } });
+  const profile = bundle.define({ defaultValues: { name: "Ada" } });
   function Name() {
-    const form = bundle.useForm(profile, { id: "profile" });
-    return createElement("p", null, bundle.useField(form.root.at("name")).value);
+    const form = bundle.useForm(profile);
+    return createElement("p", null, bundle.useFieldState(form.field("name")).value);
   }
   expect(renderToString(createElement(Name))).toMatch(/>Ada<\/p>$/);
 });

@@ -1,0 +1,242 @@
+---
+title: Submission
+description: Submit results, server errors, typed arguments, buttons and engines.
+section: reference
+order: 6
+---
+
+`form.submit()` checks the form, calls `onSubmit` and resolves to how it ended. The promise never rejects because of your handler. A throw in `onSubmit` settles as `failed`. See [Submit](../basics/submit) for a walkthrough.
+
+## Results
+
+`submit` resolves to a `Settlement`. The form's status holds the same object until the next submit or reset.
+
+| `status` | When | What else it has |
+| --- | --- | --- |
+| `succeeded` | `onSubmit` returned. | `result`, its awaited return value. |
+| `invalid` | A check refused a value. | `reason: "validation"` |
+| `rejected` | `onSubmit` called `reject`. | |
+| `failed` | `onSubmit` or a check threw. | `error`, what was thrown. |
+| `cancelled` | A reset, an unmount or a newer submission ended it, or edits made every validation issue stale. | |
+
+Each one also has the attempt's `intent`. The form's status can be `idle` and `submitting` too, and shows a cancelled submission as `idle`.
+
+<Only framework="react">
+
+Read the status with [`useSubmitStatus(form)`](./components#reading-state).
+
+</Only>
+
+<Only framework="solid">
+
+Read the status with `form.status()`.
+
+</Only>
+
+## `withReject`
+
+Gives `onSubmit` a `reject(errors)` that puts a server's errors on the fields and settles the submission as `rejected`.
+
+```ts
+const defineForm = pipe(define, withFields, withReject);
+
+const signup = defineForm({
+  fields: { email: field(""), password: field("") },
+  onSubmit: async (values, { reject, signal }) => {
+    const response = await fetch("/api/signup", { method: "POST", body: JSON.stringify(values), signal });
+    if (response.status === 409) return reject({ email: { message: "This email already has an account" } });
+    if (!response.ok) throw new Error("Could not sign up");
+  },
+});
+```
+
+`reject` doesn't stop your handler, so return it. The form's result type leaves it out. It skips fields the user edited while the request ran.
+
+It returns a report with `applied`, the names that got their errors, and `unapplied`, where each entry has a `name`, `reason` and `errors`. Show the unapplied ones somewhere else on the page.
+
+Call `reject()` without errors when none of them belong to a field. The report is then empty. It is empty too when the submission was cancelled before the call, which writes nothing. Check `signal.aborted` to tell.
+
+### What `reject` takes
+
+Every error needs a `message`. It can hold more, such as a `code`, and the report keeps that type. The field's own `errors` are still typed as plain form errors.
+
+| You pass | What TypeScript does |
+| --- | --- |
+| Names you wrote, inline or in a variable | Refuses one that the form doesn't have. |
+| A `Record<string, FormError>` | Takes it. Names that are no field come back as `unknown`. |
+| A server's response type with optional names | Takes it, also when some names are no field. |
+
+```ts
+interface ApiError extends FormError {
+  readonly code: string;
+}
+
+const defineForm = pipe(define, withFields, withReject);
+
+const login = defineForm({
+  fields: { email: field("") },
+  onSubmit: async (values, { reject, signal }) => {
+    const response = await fetch("/api/login", { method: "POST", body: JSON.stringify(values), signal });
+    if (response.ok) return;
+    const errors: Record<string, ApiError> = await response.json();
+    const report = reject(errors);
+    for (const { name, errors: [error] } of report.unapplied) console.log(name, error?.code);
+    return report;
+  },
+});
+```
+
+`Reject<Input>` is the type of `reject`, for a helper that takes it. After `withRowErrors` it is `RowReject<Input>`.
+
+## Submit arguments
+
+```ts
+withIntent<Args>()
+withSubmission<Args>()
+```
+
+Both give `submit` typed arguments, which `onSubmit` gets as `intent`. `withSubmission` also has `reject`. Use `withIntent` when the server never returns field errors, since that form ships less code. A form takes one of `withReject`, `withIntent` and `withSubmission`.
+
+```ts
+interface SaveIntent {
+  action: "draft" | "publish";
+}
+
+const defineForm = pipe(define, withFields, withIntent<SaveIntent>());
+
+const post = defineForm({
+  fields: { title: field("") },
+  submitDefaults: { action: "draft" },
+  onSubmit: (values, { intent }) => console.log(intent.action, values.title),
+});
+```
+
+With `submitDefaults`, a call can leave out some or all arguments, as in `form.submit()` or `form.submit({ action: "publish" })`. Without them, every call passes the complete object.
+
+## `withRowErrors`
+
+Goes after `withReject` or `withSubmission`, on a form with rows or validation. `reject` then also takes dotted names, such as `"members.0.email"` or `"address.city"`.
+
+```ts
+const defineForm = pipe(define, withFields, withRows, withReject, withRowErrors);
+
+const team = defineForm({
+  fields: { members: each({ id: field(""), email: field("") }, { keyOf: ({ id }) => id }) },
+  onSubmit: (_values, { reject }) => {
+    const report = reject({ "members.0.email": { message: "This person already left" } });
+    for (const { name, reason } of report.unapplied) console.log(name, reason);
+    return report;
+  },
+});
+```
+
+Names and indexes are those of `input`, the submitted values before any transform, even when a schema gives `values` other names. With `keyOf`, the error finds the row even if it moved during the request. TypeScript checks each part of a name you write out. It widens a computed name such as `` [`members.${index}.email`] `` to `string`, so `reject` alone misses a typo there. Write `as const satisfies keyof SubmittedRowErrors<typeof input>` after the name, inside the brackets, to catch it. `input` comes from the context, next to `reject`. [Rows](../composition/rows#put-server-errors-on-rows) has an example.
+
+| `reason` | Why the error wasn't applied |
+| --- | --- |
+| `changed` | The field was edited since. The entry's `path` says where it is now. |
+| `removed` | The row is gone. |
+| `ambiguous` | The row changed or moved, and nothing tells which one it is. |
+| `unknown` | The form has no such field or row. |
+
+## `handleSubmit`
+
+```ts
+handleSubmit(form, args?): (event) => void
+```
+
+Makes the `onSubmit` of a `<form>` element. It prevents the native submit and calls `form.submit(args)`. Every button then submits with the same arguments.
+
+## Buttons with their own arguments
+
+<Only framework="react">
+
+```ts
+useWebSubmit(form, options?: { fallback }): { handleSubmit, submitProps }
+```
+
+`submitProps(args)` makes the props of one button. `handleSubmit` is the event handler itself, so don't call it with the form.
+
+```tsx framework=react
+const { handleSubmit, submitProps } = useWebSubmit(form, { fallback: { action: "draft" } });
+
+return (
+  <form onSubmit={handleSubmit}>
+    <button {...submitProps({ action: "draft" })}>Save draft</button>
+    <button {...submitProps({ action: "publish" })}>Publish</button>
+  </form>
+);
+```
+
+</Only>
+
+<Only framework="solid">
+
+```ts
+createWebSubmit(form, options?: { fallback }): { handleSubmit, submitProps }
+```
+
+`submitProps(args)` makes the props of one button. `handleSubmit` is the event handler itself, so don't call it with the form.
+
+```tsx framework=solid
+const { handleSubmit, submitProps } = createWebSubmit(form, { fallback: { action: "draft" } });
+
+return (
+  <form onSubmit={handleSubmit}>
+    <button {...submitProps({ action: "draft" })}>Save draft</button>
+    <button {...submitProps({ action: "publish" })}>Publish</button>
+  </form>
+);
+```
+
+</Only>
+
+Pressing Enter uses the form's first submit button, as in any web form. `fallback` covers a submit without one of these buttons, such as `requestSubmit()`. It is required when `submit` needs arguments.
+
+`webSubmit(form, options?)` does the same without a framework. Call it once for each form. The `ref` from its `submitProps` takes the button element, and `null` unlinks it.
+
+## Submission engines
+
+An engine decides what `submit` does while an earlier submission is pending. `define` uses `createSubmissionEngine`, which returns the pending promise and ignores the new arguments.
+
+`latestWins(engine)` cancels the pending submission and starts the new one.
+
+```ts
+const defineForm = pipe(withEngine(latestWins(createSubmissionEngine)), withFields);
+
+const filters = defineForm({
+  fields: { query: field("") },
+  onSubmit: async ({ query }, { signal }) => {
+    const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`, { signal });
+    return response.text();
+  },
+});
+```
+
+An engine is a function of the form's `SubmissionHooks` that returns `submit(intent)` and `cancel()`. The easiest way to write one is to wrap `createSubmissionEngine(hooks)`. This one waits for the pending save and then sends only the latest call.
+
+```ts
+const saveLatestNext: SubmissionEngine = (hooks) => {
+  const inner = createSubmissionEngine(hooks);
+  let calls = 0;
+  let pending: Promise<unknown> | undefined;
+
+  return {
+    async submit(intent) {
+      const call = ++calls;
+      if (pending) await pending;
+      // A newer submit or a cancel replaced this call while it waited.
+      if (call !== calls) return { status: "cancelled", intent };
+      const attempt = inner.submit(intent);
+      pending = attempt;
+      return attempt;
+    },
+    cancel() {
+      calls++;
+      inner.cancel();
+    },
+  };
+};
+
+const defineForm = pipe(withEngine(saveLatestNext), withFields);
+```

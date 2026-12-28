@@ -6,14 +6,6 @@
   "exports": {
     "./contract": "./contract/index.ts"
   },
-  "dependencies": {
-    "@lunarhue/forms-bind": "workspace:*",
-    "@lunarhue/forms-core": "workspace:*",
-    "@lunarhue/forms-devtools": "workspace:*",
-    "@lunarhue/forms-schema": "workspace:*",
-    "valibot": "catalog:",
-    "zustand": "catalog:"
-  },
   "devDependencies": {
     "@playwright/test": "catalog:",
     "@types/node": "catalog:",

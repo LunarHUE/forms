@@ -2,7 +2,7 @@
   "name": "@lunarhue/forms-core",
   "license": "MIT",
   "version": "0.2.0",
-  "description": "The framework-free core of forms: values, arrays, submit and plugins.",
+  "description": "The framework-free core of forms: values, rows, validation, submit and features.",
   "keywords": ["form", "forms", "headless", "typescript", "validation"],
   "homepage": "https://github.com/LunarHUE/forms#readme",
   "bugs": "https://github.com/LunarHUE/forms/issues",
@@ -14,10 +14,12 @@
     "directory": "packages/core"
   },
   "files": [
+    "adapter",
     "dist",
-    "plugins",
-    "text",
-    "mini"
+    "native",
+    "skills",
+    "valibot",
+    "zod"
   ],
   "main": "./dist/cjs/index.js",
   "module": "./dist/esm/index.js",
@@ -34,48 +36,48 @@
         "default": "./dist/cjs/index.js"
       }
     },
-    "./plugins": {
-      "@lunarhue/source": "./src/plugins/index.ts",
+    "./adapter": {
+      "@lunarhue/source": "./src/adapter.ts",
       "import": {
-        "types": "./dist/esm/plugins/index.d.ts",
-        "default": "./dist/esm/plugins/index.js"
+        "types": "./dist/esm/adapter.d.ts",
+        "default": "./dist/esm/adapter.js"
       },
       "require": {
-        "types": "./dist/cjs/plugins/index.d.ts",
-        "default": "./dist/cjs/plugins/index.js"
+        "types": "./dist/cjs/adapter.d.ts",
+        "default": "./dist/cjs/adapter.js"
       }
     },
-    "./text": {
-      "@lunarhue/source": "./src/text/index.ts",
+    "./native": {
+      "@lunarhue/source": "./src/native.ts",
       "import": {
-        "types": "./dist/esm/text/index.d.ts",
-        "default": "./dist/esm/text/index.js"
+        "types": "./dist/esm/native.d.ts",
+        "default": "./dist/esm/native.js"
       },
       "require": {
-        "types": "./dist/cjs/text/index.d.ts",
-        "default": "./dist/cjs/text/index.js"
+        "types": "./dist/cjs/native.d.ts",
+        "default": "./dist/cjs/native.js"
       }
     },
-    "./plugins/testing": {
-      "@lunarhue/source": "./src/plugins/testing.ts",
+    "./valibot": {
+      "@lunarhue/source": "./src/valibot.ts",
       "import": {
-        "types": "./dist/esm/plugins/testing.d.ts",
-        "default": "./dist/esm/plugins/testing.js"
+        "types": "./dist/esm/valibot.d.ts",
+        "default": "./dist/esm/valibot.js"
       },
       "require": {
-        "types": "./dist/cjs/plugins/testing.d.ts",
-        "default": "./dist/cjs/plugins/testing.js"
+        "types": "./dist/cjs/valibot.d.ts",
+        "default": "./dist/cjs/valibot.js"
       }
     },
-    "./mini": {
-      "@lunarhue/source": "./src/mini/index.ts",
+    "./zod": {
+      "@lunarhue/source": "./src/zod.ts",
       "import": {
-        "types": "./dist/esm/mini/index.d.ts",
-        "default": "./dist/esm/mini/index.js"
+        "types": "./dist/esm/zod.d.ts",
+        "default": "./dist/esm/zod.js"
       },
       "require": {
-        "types": "./dist/cjs/mini/index.d.ts",
-        "default": "./dist/cjs/mini/index.js"
+        "types": "./dist/cjs/zod.d.ts",
+        "default": "./dist/cjs/zod.js"
       }
     },
     "./package.json": "./package.json"
@@ -89,106 +91,164 @@
     "check:package": "publint --strict --pack npm && attw --pack .",
     "size": "size-limit"
   },
+  "peerDependencies": {
+    "valibot": "^1.0.0",
+    "zod": "^4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "valibot": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "valibot": "catalog:",
+    "zod": "catalog:"
+  },
   "size-limit": [
     {
-      "name": ".",
+      "name": "native: handleFormData",
+      "path": "dist/esm/native.js",
+      "import": "{ handleFormData }",
+      "limit": "500 B"
+    },
+    {
+      "name": "native: search",
+      "path": "dist/esm/native.js",
+      "import": "{ parseForm, text, multiple, handleFormData }",
+      "limit": "500 B"
+    },
+    {
+      "name": "native: all readers and submission",
+      "path": "dist/esm/native.js",
+      "import": "{ parseForm, text, multiple, checkbox, integer, file, handleFormData }",
+      "limit": "750 B"
+    },
+    {
+      "name": "define",
       "path": "dist/esm/index.js",
-      "import": "*",
-      "limit": "11 kB"
-    },
-    {
-      "name": "./plugins, plugin authoring",
-      "path": "dist/esm/plugins/index.js",
-      "import": "{ definePlugin, flushPlugins, refuse }",
-      "limit": "3 kB"
-    },
-    {
-      "name": "./plugins dirty()",
-      "path": "dist/esm/plugins/index.js",
-      "import": "{ dirty }",
-      "limit": "1.5 kB"
-    },
-    {
-      "name": "./plugins bind()",
-      "path": "dist/esm/plugins/index.js",
-      "import": "{ bind }",
+      "import": "{ define }",
       "limit": "3.5 kB"
     },
     {
-      "name": "./plugins history()",
-      "path": "dist/esm/plugins/index.js",
-      "import": "{ history }",
-      "limit": "3.5 kB"
+      "name": "define + keyed rows + submit validation",
+      "path": "dist/esm/index.js",
+      "import": "{ define, each, field, validate, withFields, withRows, withValidation }",
+      "limit": "8 kB"
     },
     {
-      "name": "./plugins transform()",
-      "path": "dist/esm/plugins/index.js",
-      "import": "{ transform }",
-      "limit": "4 kB"
+      "name": "define + keyed rows + timed validation",
+      "path": "dist/esm/index.js",
+      "import": "{ define, each, field, fieldTiming, validate, withFields, withRows, withTimedValidation }",
+      "limit": "9.75 kB"
     },
     {
-      "name": "./text masked()",
-      "path": "dist/esm/text/index.js",
-      "import": "{ masked }",
-      "limit": "4 kB"
+      "name": "define + fields + submit validation",
+      "path": "dist/esm/index.js",
+      "import": "{ define, field, validate, withFields, withValidation }",
+      "limit": "6.5 kB"
     },
     {
-      "name": "./plugins persist()",
-      "path": "dist/esm/plugins/index.js",
-      "import": "{ persist }",
-      "limit": "3 kB"
+      "name": "define + fields + submit validation + withSchema",
+      "path": "dist/esm/index.js",
+      "import": "{ define, field, validate, withFields, withSchema, withValidation }",
+      "limit": "6 kB"
     },
     {
-      "name": "./plugins rebase()",
-      "path": "dist/esm/plugins/index.js",
-      "import": "{ rebase }",
-      "limit": "3.5 kB"
+      "name": "define + fields + submit validation + withSchema + merge",
+      "path": "dist/esm/index.js",
+      "import": "{ define, field, merge, validate, withFields, withSchema, withValidation }",
+      "limit": "7.5 kB"
     },
     {
-      "name": "./plugins rules()",
-      "path": "dist/esm/plugins/index.js",
-      "import": "{ rules }",
-      "limit": "3 kB"
-    },
-    {
-      "name": "./plugins/testing",
-      "path": "dist/esm/plugins/testing.js",
-      "import": "{ testStore }",
-      "limit": "12.5 kB"
-    },
-    {
-      "name": "history() + masked()",
+      "name": "define + fields + submit validation + withSchema + merge + valibotReader",
       "import": {
-        "dist/esm/plugins/index.js": "{ history }",
-        "dist/esm/text/index.js": "{ masked }"
+        "dist/esm/index.js": "{ define, field, merge, validate, withFields, withSchema, withValidation }",
+        "dist/esm/valibot.js": "{ valibotReader }"
       },
-      "limit": "5 kB"
+      "limit": "8 kB"
     },
     {
-      "name": "core + dirty()",
+      "name": "define + fields + submit validation + withSchema + merge + zodReader",
       "import": {
-        "dist/esm/index.js": "*",
-        "dist/esm/plugins/index.js": "{ dirty }"
+        "dist/esm/index.js": "{ define, field, merge, validate, withFields, withSchema, withValidation }",
+        "dist/esm/zod.js": "{ zodReader }"
       },
-      "limit": "12 kB"
+      "limit": "8.25 kB"
     },
     {
-      "name": "dirty() + baselineOnSubmit()",
-      "path": "dist/esm/plugins/index.js",
-      "import": "{ dirty, baselineOnSubmit }",
+      "name": "define + withHistory",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withHistory }",
+      "limit": "5.25 kB"
+    },
+    {
+      "name": "define + withRebase + keyed rows",
+      "path": "dist/esm/index.js",
+      "import": "{ define, rebaseRows, withRebase, withRows, withFields, each, field }",
+      "limit": "9 kB"
+    },
+    {
+      "name": "define + withStore",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withStore }",
+      "limit": "5.25 kB"
+    },
+    {
+      "name": "define + withStoreRebase",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withStoreRebase }",
+      "limit": "7.25 kB"
+    },
+    {
+      "name": "define + withPersist",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withPersist }",
+      "limit": "5.25 kB"
+    },
+    {
+      "name": "define + withSubmission",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withSubmission }",
       "limit": "4 kB"
     },
     {
-      "name": "./mini",
-      "path": "dist/esm/mini/index.js",
-      "import": "{ createFormsCore, fieldValidators }",
-      "limit": "2.5 kB"
+      "name": "define + withReject",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withReject }",
+      "limit": "4 kB"
     },
     {
-      "name": "./mini + perField()",
-      "path": "dist/esm/mini/index.js",
-      "import": "{ createFormsCore, fieldValidators, perField }",
-      "limit": "3 kB"
+      "name": "define + withSubmission + withRowErrors + keyed rows",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withSubmission, withRowErrors, withRows, withFields, each, field }",
+      "limit": "7.5 kB"
+    },
+    {
+      "name": "define + withAutosave + submission",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withAutosave, withSubmission }",
+      "limit": "6.75 kB"
+    },
+    {
+      "name": "define + withBaselineOnSubmit",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withBaselineOnSubmit }",
+      "limit": "4.5 kB"
+    },
+    {
+      "name": "define + withValidation + async fields",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withValidation, withFields, field, validateAsync }",
+      "limit": "6.5 kB"
+    },
+    {
+      "name": "define + withFeature",
+      "path": "dist/esm/index.js",
+      "import": "{ define, withFeature }",
+      "limit": "4.25 kB"
     }
   ]
 }

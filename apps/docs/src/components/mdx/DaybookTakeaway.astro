@@ -1,0 +1,11 @@
+---
+/*
+ * What quotes cost, in one paragraph, for the business app article. The
+ * numbers come from metrics.json at build time (src/lib/daybook.ts), and the
+ * page's Markdown copy gets the same text. Keep `<DaybookTakeaway />` on a line
+ * of its own.
+ */
+import { daybookTakeaway } from "@/lib/daybook";
+---
+
+<p>{daybookTakeaway()}</p>

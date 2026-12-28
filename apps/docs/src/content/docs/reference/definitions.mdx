@@ -1,0 +1,161 @@
+---
+title: Definitions
+description: pipe, define, the config, instance props and options of your own.
+section: reference
+order: 2
+---
+
+A definition describes a form. It holds no values, so one definition can back any number of mounted forms. Make it at module scope.
+
+## `pipe`
+
+```ts
+pipe(value, ...steps)
+```
+
+Applies up to ten steps from left to right and returns the last result. The result can start another `pipe`, which is how you get past ten or share a base between forms.
+
+```ts
+const defineForm = pipe(define, withFields, withValidation);
+
+const note = defineForm({
+  fields: { title: field(""), text: field("") },
+  onSubmit: (values) => console.log(values.title),
+});
+```
+
+### Step order
+
+Each step works on what the one before it returned, so the order matters. TypeScript refuses most wrong orders.
+
+| Position | Step |
+| --- | --- |
+| 1 | `define`, or `withEngine(engine)` |
+| 2 | `configOption(...)` steps |
+| 3 | `withFields` |
+| 4 | `withRows` |
+| 5 | `withValidation` or `withTimedValidation(...)`, required once a field has a schema or a check |
+| 6 | `withSchema()`, or `withSchema(zodReader)` or `withSchema(valibotReader)` |
+| 7 | One of `withReject`, `withIntent()` and `withSubmission()` |
+| 8 | `withRowErrors` |
+| 9 | `withUI(...)` |
+
+Leave out what you don't use. Your bundler drops the steps you never import. Features such as `withHistory` don't go here. They go on the finished definition with [`withFeatures`](./features).
+
+## `define`
+
+```ts
+define(config)
+define((props) => config)
+```
+
+On its own, `define` takes `defaultValues` and `onSubmit`. Add `withFields` to declare fields instead.
+
+```ts
+const defineForm = pipe(define);
+
+const search = defineForm({
+  defaultValues: { query: "" },
+  onSubmit: ({ query }) => console.log(query),
+});
+```
+
+## The config
+
+| Option | Added by | What it is |
+| --- | --- | --- |
+| `defaultValues` | `define` | The starting values. After `withFields` it only overrides the fields' own defaults. It is required for a field that has none. |
+| `onSubmit(values, context)` | `define` | Handles a submit. Its awaited return value is the submission's `result`. |
+| `fields` | `withFields` | The [field declarations](./fields). After `withSchema` it also takes schemas, or [`merge(schema, fields)`](./schemas#merge) for one schema that validates the whole form. |
+| `submitDefaults` | `withIntent`, `withSubmission` | Default [submit arguments](./submission#submit-arguments). |
+| `ui` | `withUI` | [Components](./components#your-own-components) for this form only. A config callback can't have it. |
+
+Every `onSubmit` gets a context as its second argument.
+
+| Member | What it is |
+| --- | --- |
+| `input` | The form's values before any schema transform. |
+| `props` | The props this instance was mounted with. |
+| `signal` | Aborts when the submission is cancelled. Pass it to `fetch`. |
+| `intent` | The submit arguments, after `withIntent` or `withSubmission`. |
+| `reject(errors?)` | Refuses the submission, after `withReject` or `withSubmission`. Use `return reject(errors)` to stop there. |
+
+Cancelling doesn't stop your code. Call `signal.throwIfAborted()` between the steps of a longer handler.
+
+## Instance props
+
+Pass a callback when a form needs something from its component, such as a record or a save function. Annotate the parameter to type the props.
+
+```ts
+interface ProfileProps {
+  readonly name: string;
+  readonly save: (name: string, signal: AbortSignal) => Promise<void>;
+}
+
+const defineForm = pipe(define, withFields);
+
+export const profile = defineForm(({ name, save }: ProfileProps) => ({
+  fields: { name: field("") },
+  defaultValues: { name },
+  onSubmit: (values, { signal }) => save(values.name, signal),
+}));
+```
+
+```tsx framework=react
+const form = useForm(profile, { name: "Ada", save });
+```
+
+```tsx framework=solid
+const form = createForm(profile, { name: "Ada", save });
+```
+
+The callback runs once for each mounted form. Later changes to the props don't reach it. To make a new form for another record, remount the component. For fresh data in the same form, see [Merging server data](../recipes/rebase).
+
+<Callout>
+Values aren't cloned. A static config's defaults, and the objects `onSubmit` gets, are the ones the form holds. Replace them and never change them in place.
+</Callout>
+
+## Types from a definition
+
+| Type | What it gives |
+| --- | --- |
+| `InputOf<typeof definition>` | The values the form holds while it is edited. |
+| `OutputOf<typeof definition>` | The values `onSubmit` gets, after schema transforms and `submitWhen`. |
+| `PropsOf<typeof definition>` | The props an instance takes. |
+| `ResultOf<typeof definition>` | What `onSubmit` returns, awaited. A returned `reject(...)` isn't part of it. |
+| `FormOf<typeof definition>` | The mounted form, for a component that takes it as a prop. |
+
+## `configOption`
+
+```ts
+configOption<Option>(name: string): Step
+```
+
+Adds one option to the config. The library passes it through and never reads it, so this is for code of your own that works on definitions. Extend `ConfigOption` and declare a single key. `this["~form"]` has the form's `input`, `output`, `props` and `result` types.
+
+```ts
+interface Summary extends ConfigOption {
+  readonly summary?: (values: this["~form"]["input"]) => string;
+}
+
+const defineForm = pipe(define, configOption<Summary>("summary"), withFields);
+
+const profile = defineForm({
+  fields: { name: field("Ada") },
+  summary: ({ name }) => `Profile of ${name}`,
+});
+
+// `resolve` takes the instance props and returns the config with its options.
+const { summary, defaultValues } = profile.resolve();
+console.log(summary?.(defaultValues)); // "Profile of Ada"
+```
+
+`defaultValues`, `onSubmit` and `props` are reserved names. An option whose callback reads the result goes after `onSubmit` in the config, since TypeScript infers from left to right.
+
+## `withEngine`
+
+```ts
+withEngine(engine: SubmissionEngine): Define
+```
+
+Starts a `pipe` in place of `define`. The engine decides what `submit` does while an earlier submission is pending. See [Submission engines](./submission#submission-engines).

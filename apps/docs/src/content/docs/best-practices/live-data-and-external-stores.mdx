@@ -1,164 +1,187 @@
 ---
-title: Live updates, autosave, and external stores
-description: Merge server pushes without clobbering edits, keep autosave in a plugin, and bind keyed store slices safely.
+title: Live data and external stores
+description: Merge server updates without losing edits, save in the background, and connect a form to your own store.
 section: best-practices
 order: 4
 navTitle: Live data and stores
 ---
 
-Forms that sit on top of live data have one job the others don't: new data keeps arriving while the user types. These patterns keep the two from fighting.
+First decide who owns the values. If the form does, and the server sends newer copies, use [`withRebase`](../recipes/rebase). If a store in your app does, use [`withStore`](../recipes/external-store). If the store has to keep up with one field only, use `bindField`.
 
-## Merging live updates
+The examples share this form:
 
-### What goes wrong
+```ts title="profile.ts"
+interface Profile {
+  name: string;
+  city: string;
+}
 
-A settings pane gets fresh values over a WebSocket and writes them in:
+const defineForm = pipe(define, withFields);
 
-<Only framework="react">
-
-```tsx
-useEffect(() => {
-  form.store.reset({ values: incoming });
-}, [incoming]);
+const profile = defineForm({
+  fields: { name: field(""), city: field("") },
+  onSubmit: (values, { signal }) => saveProfile(values, signal),
+});
 ```
 
-</Only>
+## Merge a newer copy from the server
+
+Calling `form.reset({ values: incoming })` on every update erases what the user is typing. Add `withRebase` and decide per field instead:
+
+```ts
+export const liveProfile = withFeatures(profile, withRebase(), withBaselineOnSubmit());
+```
+
+```tsx framework=react
+import { type FormOf } from "@lunarhue/forms-react";
+import { useEffect } from "react";
+
+function useIncoming(form: FormOf<typeof liveProfile>, incoming: Profile) {
+  useEffect(() => {
+    form.rebase(incoming, ({ dirty }) => (dirty ? "keep" : "take"));
+  }, [form, incoming]);
+}
+```
+
+```tsx framework=solid
+import type { FormOf } from "@lunarhue/forms-solid";
+import { createEffect } from "solid-js";
+
+function followIncoming(form: FormOf<typeof liveProfile>, incoming: () => Profile) {
+  createEffect(incoming, (next) => {
+    form.rebase(next, ({ dirty }) => (dirty ? "keep" : "take"));
+  });
+}
+```
 
 <Only framework="solid">
 
-```tsx
-createEffect(
-  () => props.incoming,
-  (incoming) => form.store.reset({ values: incoming }),
+This is a Solid 2 effect. In Solid 1, write it as `createEffect(on(incoming, (next) => { ... }))`.
+
+</Only>
+
+`rebase` makes the incoming copy the new baseline and asks about each place where the form has another value. Edits stay, and stay dirty. Everything else follows the server.
+
+### Ask the user about real conflicts
+
+Keeping an edit can overwrite someone else's change on the next save. It is only a conflict if the server changed the same place, so compare `baseline` with `incoming`:
+
+```ts
+const conflicts: RebaseConflict[] = [];
+
+form.rebase(incoming, (place) => {
+  if (!place.dirty) return "take";
+  if (place.baseline !== place.incoming) conflicts.push(place);
+  return "keep";
+});
+```
+
+Each entry has a `path`, your `value` and the `incoming` one, which is what you need to show both. This comparison fits text, numbers and booleans. For arrays and objects, compare the contents.
+
+With [rows](../composition/rows), use `withRebase(rebaseRows)` and give `each` a `keyOf`. Then `rebase` merges row by row, and a row that only one side added or removed is a place of its own. When a merge would be a guess, such as after a reorder, it asks about the whole list.
+
+`withHistory` forgets its undo steps when the baseline changes.
+
+## Save in the background
+
+`withAutosave` submits the form once the user stops typing. Add `withBaselineOnSubmit`, so that saved values stop being dirty:
+
+```ts
+export const autosaved = withFeatures(profile, withAutosave({ wait: 800 }), withBaselineOnSubmit());
+```
+
+Autosaves run your checks and `onSubmit` as usual, but the form's submit status doesn't show them. Read `form.autosave.status`:
+
+```tsx framework=react
+import { useSelector } from "@lunarhue/forms-react";
+
+function SaveState({ form }: { form: FormOf<typeof autosaved> }) {
+  const status = useSelector(form.autosave.status, (autosave) => autosave.status);
+  return <p role="status">{status === "failed" ? "Not saved. Check your connection." : status === "saved" ? "Saved" : ""}</p>;
+}
+```
+
+```tsx framework=solid
+import { createSelection } from "@lunarhue/forms-solid";
+
+function SaveState(props: { form: FormOf<typeof autosaved> }) {
+  const status = createSelection(props.form.autosave.status, (autosave) => autosave.status);
+  return <p role="status">{status() === "failed" ? "Not saved. Check your connection." : status() === "saved" ? "Saved" : ""}</p>;
+}
+```
+
+An unmount drops a save that is still waiting. Before you navigate away, call `await form.autosave.flush()`, which saves at once and resolves to whether it worked.
+
+If a button should publish while autosave only stores a draft, give the form an [intent](../basics/submit) and pass the draft one as `args`.
+
+## Connect a store you own
+
+`withStore` keeps all of a form's values in step with a store, in both directions. It needs three functions. Here the store is Zustand's and holds the profile next to other state:
+
+```ts
+export const syncedProfile = withFeatures(
+  profile,
+  withStore({
+    get: () => appStore.getState().profile,
+    set: (values: Profile) => appStore.setState({ profile: values }),
+    subscribe: appStore.subscribe,
+  }),
 );
 ```
 
-</Only>
+- `get` has to return the same object until the value changes. Return a slice as it is stored, and don't build a new object in `get`.
+- `set` should write only the slice that belongs to the form. If drafts are kept by ID, copy the others: `{ drafts: { ...state.drafts, [id]: values } }`.
+- Replace values in the store and never change them in place, since the form shares them.
 
-Every push wipes whatever the user was typing. Switching to `leaf.edited ? "keep" : "take"` with `rebase()` fixes most of it, but not all: a user who just clicked into a field hasn't edited it yet, so the next push replaces the value under their cursor.
+The form starts with the store's value. Pass `initial: "form"` to start from the form's defaults instead.
 
-### Why
-
-`reset({ values })` discards edits by design. `rebase()` keeps what `resolve` tells it to keep, and `edited` only turns true on the first change. Focus is a separate fact you have to ask for.
-
-### Doing it right
-
-Rebase, and keep a leaf when it's edited or focused:
-
-```ts framework=react
-import { isFocused } from "@lunarhue/forms-react";
-
-form.plugins.rebase(form.root, incoming, (leaf) => {
-  const field = form.store.fieldAt(leaf.path);
-  return leaf.edited || (field !== undefined && isFocused(field)) ? "keep" : "take";
-});
-```
-
-```ts framework=solid
-import { isFocused } from "@lunarhue/forms-solid";
-
-form.plugins.rebase(form.root, incoming, (leaf) => {
-  const field = form.store.fieldAt(leaf.path);
-  return leaf.edited || (field !== undefined && isFocused(field)) ? "keep" : "take";
-});
-```
-
-`isFocused` looks at the elements registered through `field.ref`. An input that never receives `ref` is never focused as far as the form knows. A composite input bound to an object field registers on the parent, so check `leaf.path.slice(0, -1)` for those.
-
-<Only framework="react">
-
-This is why a [`/mini` field component](./bundling-and-splitting) registered on a full-entry form loses this protection: it never passes `ref`.
-
-</Only>
-
-## Autosave and commit on blur
-
-### What goes wrong
-
-The obvious way to save each field when the user leaves it is to call the save from the input:
-
-```tsx
-<input {...inputProps(field)} onBlur={() => { field.handleBlur(); save(field.name, field.value); }} />
-```
-
-Now every field component knows about saving. It saves fields that didn't change, ignores a refusal from the server, and has to be repeated in each component that should autosave.
-
-### Why
-
-Blur already goes through the form: `handleBlur` marks the field touched, runs blur validation, and calls every plugin's `onBlur(path)` hook. The UI doesn't need to know anything else happens.
-
-### Doing it right
-
-Put the commit in a plugin. It reads the field's snapshot, skips clean fields, and moves the baseline only when the server accepted the value, so a refused field stays dirty:
-
-```ts
-export const commitOnBlur = definePlugin({
-  name: "commitOnBlur",
-  requires: () => [dirty, rebase],
-  setup(ctx, options: { onCommitField: (path: Path, value: unknown) => boolean }) {
-    const commit = (path: Path) => {
-      const snapshot = ctx.store.getSnapshot(path);
-      if (!snapshot.dirty) return;
-      if (options.onCommitField(path, snapshot.value)) ctx.baseline.move(path, snapshot.value);
-    };
-    return { api: { commit }, onBlur: commit };
-  },
-});
-```
-
-Field components stay plain `inputProps` bindings. Controls with no blur, like a switch, call `form.plugins.commitOnBlur.commit(path)` after `setValue`. The same plugin is a natural home for the live-update merge above, as an API method, so both halves of syncing with the server live in one place.
-
-Test it against the store, with no rendering: `createStore`, `setValue`, `handleBlur`, then assert on what was committed and whether the field is still `dirty`.
-
-## Binding a slice of an external store
-
-<Only framework="react">
-
-### What goes wrong
-
-A review form keeps its draft summary in a Zustand store, keyed by pull request:
-
-```ts
-zustand(useReviewStore, {
-  select: (state) => ({ verdict: "comment", body: state.summaries[reviewKey] ?? "" }),
-  update: ({ body }) => ({ summaries: { [reviewKey]: body } }),
-});
-```
-
-Two bugs. `update` replaces `summaries`, so typing in one review deletes every other review's draft. And `select` builds a new object on every call, so any change to the store, even an unrelated one, looks like a new slice and gets written into the form.
-
-### Why
-
-`update`'s return value is merged into the store at the top level only, the way Zustand's `setState` works. The binding compares slices with `Object.is` unless you give it `isEqual`.
-
-### Doing it right
-
-Use `update`'s second argument, the current state, to keep the sibling keys, and compare only what you actually bind:
-
-```ts
-zustand<ReviewStoreState, ReviewDraft>(useReviewStore, {
-  select: (state) => ({ verdict: "comment", body: state.summaries[reviewKey] ?? "" }),
-  update: ({ body }, state) => {
-    const { [reviewKey]: _previous, ...others } = state.summaries;
-    return { summaries: body.length > 0 ? { ...others, [reviewKey]: body } : others };
-  },
-  isEqual: (previous, next) => previous.body === next.body,
-  incoming: "rebase",
-});
-```
-
-Dropping the key when the body is empty means `reset({ values: EMPTY_DRAFT })` after a save clears the stored draft too. `incoming: "rebase"` keeps the verdict the user picked when the summary changes from another tab, since `verdict` isn't stored at all and `select` always returns the default for it.
-
-Passing both type arguments matters here. With `incoming` set and a slice `select`, TypeScript otherwise picks the whole-store overload first and leaves `state` untyped. If the key comes from options, build the binding in the definition's function form: `plugins: [reviewBinding(options.reviewKey)]`.
-
-[Zustand](../integrations/zustand) has the full option list.
-
-</Only>
+A change in the store replaces the form's values, edits included. If the store also gets server updates, use `withStoreRebase` with the same options. It keeps dirty fields and takes the rest. If the form has rows, pass `{ rows: rebaseRows }` as the second argument.
 
 <Only framework="solid">
 
-For a Solid store rather than a plain signal, use `bind()` from `@lunarhue/forms-solid/plugins` with `get`, `set` and `subscribe`. The same rules apply: `set` should write only the slice you own, and `get` should return a stable value when nothing you bind changed.
-
-[Solid signals](../integrations/solid-signals) has the full option list.
+A signal works the same way. Read it with `untrack` in `get`, and call the listeners from one effect outside the component.
 
 </Only>
+
+## Connect one field
+
+`bindField` links a single field and returns a function that stops it. Call it once the component has mounted:
+
+```tsx framework=react
+import { bindField, type StateHandle } from "@lunarhue/forms-react";
+
+function useBoundCity(city: StateHandle<string>) {
+  useEffect(
+    () =>
+      bindField(city, {
+        get: () => appStore.getState().city,
+        set: (value) => appStore.setState({ city: value }),
+        subscribe: appStore.subscribe,
+      }),
+    [city],
+  );
+}
+```
+
+```tsx framework=solid
+import { bindField, type StateHandle } from "@lunarhue/forms-solid";
+import { onSettled } from "solid-js";
+
+function bindCity(city: StateHandle<string>) {
+  onSettled(() =>
+    bindField(city, {
+      get: () => appStore.getState().city,
+      set: (value) => appStore.setState({ city: value }),
+      subscribe: appStore.subscribe,
+    }),
+  );
+}
+```
+
+<Only framework="solid">
+
+In Solid 1, use `onMount` and pass the returned function to `onCleanup`.
+
+</Only>
+
+Pass `form.field("city")`. The field takes the store's value first, which makes it dirty if the form's default is different.

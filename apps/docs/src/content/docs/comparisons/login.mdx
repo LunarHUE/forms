@@ -1,0 +1,24 @@
+---
+title: Comparing React login forms
+navTitle: Login
+description: Compare LunarHUE Forms, TanStack Form, React Hook Form and Formisch against a plain HTML and JavaScript login.
+section: comparisons
+order: 1
+frameworks: [react]
+---
+
+import LoginComparison from "@/components/comparisons/LoginComparison.astro";
+
+Submit the form empty, then sign in as `locked@example.com` with any made-up password. The mock server refuses that account. `reader@example.com` gets in. Don't enter a real password.
+
+<LoginComparison />
+
+## How the versions compare
+
+All five versions use the same stylesheet and mock server. Each has its own markup, validation and submission logic, including the code that disables the button while the server responds. They pass the same [browser test](https://github.com/LunarHUE/forms/blob/main/apps/docs/tests/comparisons.spec.ts), which covers required fields, a malformed email, a pending request, a refusal and a successful retry.
+
+Formisch validates with a Valibot schema. The native version renders its HTML from JavaScript and uses no framework or form library.
+
+## What this example leaves out
+
+A two-field login tells you little about the cost of [editable rows](../composition/rows) or [async validation](../basics/async-validation). The [registration](registration), [account settings](account-settings) and [invoice](invoice) comparisons use longer forms.

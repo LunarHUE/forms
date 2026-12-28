@@ -1,0 +1,179 @@
+---
+title: Fields and rows
+description: field, fieldset, each, withRows, defaults and masks.
+section: reference
+order: 3
+---
+
+The `fields` option declares the shape of a form. Its types, starting values and checks all come from there. Add `withFields` to the `pipe` to use it.
+
+```ts
+const defineForm = pipe(define, withFields, withRows);
+
+const team = defineForm({
+  fields: {
+    name: field(""),
+    office: fieldset({ city: field(""), postcode: field("") }),
+    members: each({ id: field(""), email: field("") }, { keyOf: ({ id }) => id }),
+  },
+  onSubmit: ({ name, office, members }) => console.log(name, office.city, members.length),
+});
+```
+
+See [Fields](../basics/fields) for a walkthrough.
+
+## `field`
+
+```ts
+field(defaultValue, ...steps)
+field(defaultValue, schema, ...steps)
+field(otherField, ...steps)
+field(step, ...steps)
+```
+
+Declares one field. The value can be of any type. An object you pass here is edited as a single value, not as a group.
+
+- Give the type when the default is narrower than the field, as in `field<Role>("viewer")`.
+- Pass another field to extend it. The original stays as it was.
+- Leave out the default and the form asks for it in `defaultValues`.
+- Put a schema after the default, as in `field("", schema)`. `field(schema)` is a type error. For a schema without a default, use [`schemaField(schema)`](./schemas#a-schema-on-one-field).
+
+It takes up to four steps, or three after a schema. For more, wrap the result in another `field`.
+
+```ts
+type Role = "admin" | "viewer";
+
+const required = validate((value: string) => (value ? undefined : { message: "Required" }));
+
+const email = field("", required);
+const workEmail = field(
+  email,
+  validate((value: string) => (value.endsWith("@example.com") ? undefined : { message: "Use your work email" })),
+);
+const role = field<Role>("viewer");
+```
+
+A step is any function that takes a field and returns a copy. The built-in steps are `mask`, `defaultFactory` and the ones on the [Validation](./validation) page. Defaults and masks work in any form. A schema or a validation step needs `withValidation` or `withTimedValidation` in the `pipe`, and TypeScript reports the field when it is missing.
+
+## `fieldset`
+
+```ts
+fieldset(fields)
+```
+
+Groups fields into a nested object. The top-level `fields` and the row you pass to `each` stay plain objects. A plain object anywhere else is a type error.
+
+Any number of forms can share a group. Spread one to extend it, and wrap the result again.
+
+```ts
+const address = fieldset({ street: field(""), city: field("") });
+
+const defineForm = pipe(define, withFields);
+
+const order = defineForm({
+  fields: {
+    shipping: address,
+    billing: fieldset({ ...address, vatNumber: field("") }),
+  },
+});
+```
+
+On the mounted form, a group's handle has a `field` of its own, as in `form.field("billing").field("city")`. To write a component for the group, type its prop as [`FieldsetView<typeof address>`](./types#for-component-props). See [Fieldsets](../composition/fieldsets).
+
+## `each`
+
+```ts
+each(row, options?: { keyOf?: (row) => string | number })
+```
+
+Declares an array whose items all have the fields in `row`. It starts empty. The result is a field, so it can go through `field` for checks on the whole array.
+
+`keyOf` tells which row is which when the whole array is replaced, such as by a reset or a rebase. Return something unique that the user can't edit, such as a record id. Without it, rows are matched by index.
+
+## `withRows`
+
+The step after `withFields` that gives the form `rows(name)`. Without it, an `each` field is still an array you can edit as one value.
+
+```ts
+const members = form.rows("members");
+
+members.append({ id: crypto.randomUUID() });
+
+const [first] = members.get().rows;
+if (first) {
+  members.field(first, "email").setValue("ada@example.com");
+  members.move(first, 1);
+}
+```
+
+| Member | What it does |
+| --- | --- |
+| `get()` | Returns `{ items, rows }`, the values and the identity of each row, in order. |
+| `subscribe(listener)` | Calls `listener` when the array changes. Returns the unsubscribe function. |
+| `field(row, key)` | Returns the handle of one field. It follows the row when it moves. |
+| `rows(row, key)` | Returns the rows of an `each` inside this row. |
+| `append(defaults?)` | Adds a row at the end from the fields' defaults. `defaults` is required for a field without one. |
+| `insert(index, item)` | Adds a complete item at `index`. |
+| `set(row, item)` | Replaces a row's item. |
+| `remove(row)` | Removes a row. |
+| `move(row, index)` | Moves a row to the index it should end up at. |
+
+An index outside the list is clamped to it. Writing to a row that is gone does nothing. A write that gives two rows the same key throws and changes nothing.
+
+A `Row` has an `id` for rendering. Compare rows with `===`. A row field's handle has the members of any [field handle](./form#field-handles), except that its `setValue` takes a whole value and no updater or options. [`FieldHandle<T>`](./types#for-component-props) fits it and the handles outside rows.
+
+<Only framework="react">
+
+Render rows with [`useRows`](./components#reading-state). [Rows](../composition/rows) has a complete list.
+
+</Only>
+
+<Only framework="solid">
+
+Render rows with [`createRows`](./components#reading-state). [Rows](../composition/rows) has a complete list.
+
+</Only>
+
+## `defaultFactory`
+
+```ts
+defaultFactory(make: () => value)
+```
+
+A plain default is one value that every form shares. Use `defaultFactory` when each form, or each row that `append` adds, needs a new one.
+
+```ts
+const defineForm = pipe(define, withFields);
+
+const event = defineForm({
+  fields: {
+    title: field(""),
+    createdAt: field(new Date(0), defaultFactory(() => new Date())),
+  },
+});
+```
+
+The factory replaces the field's own default. It doesn't run when `defaultValues` has the field. Write it inside `field`, where TypeScript knows the field's type.
+
+## `mask`
+
+```ts
+mask(input: (text: string) => string)
+mask({ input, blur? })
+```
+
+Formats the text of a string field. `input` gets the whole text after each edit, and `blur` runs when the user leaves the control.
+
+```ts
+const defineForm = pipe(define, withFields);
+
+const discount = defineForm({
+  fields: {
+    code: field("", mask((text) => text.replace(/\s+/g, "").toUpperCase())),
+  },
+});
+```
+
+The field holds the formatted text, and checks and schemas get that. `setValue`, `reset` and the starting values bypass the mask. [`textProps`](./components#props-for-native-controls) applies it and keeps the caret in place.
+
+A control of your own calls `handle.handleInput?.(text)` for what the user typed and `handle.formatBlur?.()` before its blur. Both exist only on a field with the matching mask. See [Masks](../composition/masks).

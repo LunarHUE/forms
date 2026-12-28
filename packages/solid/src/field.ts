@@ -1,182 +1,164 @@
-import type {
-  Draft,
-  ErrorOf,
-  NamedFieldHandle,
-  FieldSnapshot,
-  FormError,
-  NamesOf,
-  FormSnapshot,
-  FormStore,
-  HandleTypes,
-  Path,
-  PluginsOf,
-  ValidatorInput,
-  ValueOf,
+import {
+  errorId,
+  type FieldHandle,
+  type Fieldset,
+  type FieldsetError,
+  type FieldsetHandle,
+  type FieldsetHandles,
+  type FieldState,
+  type FormError,
+  type NestedBlur,
+  type NestedMembers,
+  type StateHandle,
+  type TimedHandle,
+  type TimedHandles,
 } from "@lunarhue/forms-core";
-import { createFieldApi } from "./field-api.js";
-import type { FieldPieces } from "./pieces.js";
-import { addValidator } from "./validator.js";
+import { createMemo } from "#solid";
+import { type createComponent, createUniqueId, untrack } from "solid-js";
+import { snapshotReader } from "./reader.js";
 
-/**
- * What the adapter needs from a handle: its id, its stable path, and a store
- * to subscribe to. Every core handle fits. The value and error types come
- * from `~types`, so a handle passed as a prop needs no annotation.
- */
-export interface HandleLike {
-  /** The handle's id. */
+/** What a component returns, in both majors. */
+export type SolidElement = ReturnType<typeof createComponent>;
+
+/** What `form.Field` needs of a handle, which every handle of a form or of a row has. */
+export interface ViewableHandle {
+  readonly key: string;
+  get(this: void): FieldState<unknown, unknown>;
+  readonly "~initial"?: (this: void) => FieldState<unknown, unknown>;
+  subscribe(this: void, listener: () => void): () => void;
+}
+
+/** The ids of one rendered `form.Field`. Two of them for the same field get different ids. */
+export interface FieldIds {
+  /** The control's id, which `textProps` and `checkboxProps` set. Point the label at it. */
   readonly id: string;
-  /** The handle's stable path. */
-  readonly path: Path;
-  /** The store to subscribe to. */
-  readonly store: Pick<FormStore<unknown, unknown>, "subscribe" | "getSnapshot" | "getServerSnapshot">;
-  /** Type information only. */
-  readonly "~types"?: HandleTypes<unknown, unknown>;
+  /** The id for the element that shows the field's errors. It is `errorId(id)`. */
+  readonly errorId: string;
+  /** The id for an element that describes the field. Name it in the `describedBy` of `textProps` or `checkboxProps`. */
+  readonly descriptionId: string;
 }
 
-/** The snapshot type of a handle type. It has `dirty` when the handle's form has `dirty()`. */
-export type SnapshotOf<H> = FieldSnapshot<ValueOf<H>, ErrorOf<H>, PluginsOf<H>>;
-
-/**
- * The phantom that carries a field's value, error and plugin types on a
- * field object. It never exists at runtime.
- */
-export interface FieldTypes<V, E, Installed extends string = never> {
-  /** The field's value type. */
-  readonly value: V;
-  /** The form's error type. */
-  readonly error: E;
-  /** The names of the form's plugins, as a parameter, so a field of a form with more plugins fits where fewer are named. */
-  readonly plugins?: (name: Installed) => void;
-}
-
-/** The handle members a field object leaves out: state reads, the store, and type phantoms. */
-type HiddenHandleMembers = "peek" | "store" | "registerValidator" | "~types" | "~children";
-
-/** The commands of the handle for a value of type `V`. */
-export type FieldCommands<V, E = FormError, Installed extends string = never> = Omit<
-  NamedFieldHandle<V, E, Installed>,
-  HiddenHandleMembers
->;
-
-/**
- * One field whose value type is exactly `V`, as one object. `Field`,
- * `createField` and the free functions give this type. It has:
- * - every member of the field's snapshot (`value`, `errors`, `shownErrors`,
- *   `touched`, `dirty`, `name` and the rest), each a getter over one signal
- *   that mirrors the store's snapshot for this field. Reading `field.value`
- *   in JSX tracks that signal, so the read re-runs when this field's
- *   snapshot changes and at no other time;
- * - the handle's commands, which depend on its kind: `setValue`,
- *   `handleBlur`, `setTouched`, `setErrors`, `validate`, `reset`,
- *   `setDisabled`, `setReadOnly`, and `at` on objects or `push`, `insert`,
- *   `remove`, `move` and `item` on arrays;
- * - `handle` itself and `errorId`;
- * - the pieces that bind an element by hand: `text`, `setText`, `ref` and
- *   `handleBlur`. `inputProps(field)` and the other props functions build a
- *   DOM prop spread from them, and `numberPieces(field)` adds the pieces of
- *   a number input.
- *
- * Don't destructure the snapshot members or `text`: a destructured member is
- * read once. The commands, `handle`, `errorId` and the other pieces never
- * change, so destructuring those is fine.
- *
- * `Installed` is the names of the form's plugins. Members a plugin adds,
- * such as `dirty` from `dirty()`, are there only when it is among them.
- */
-export type ExactFieldApi<V, E = FormError, Installed extends string = never> = FieldSnapshot<V, E, Installed> &
-  FieldCommands<V, E, Installed> & {
-    /** The field's handle. */
-    readonly handle: NamedFieldHandle<V, E, Installed>;
-    /** The id for the element that renders this field's errors. See `errorId`. */
-    readonly errorId: string;
-    /** See `FieldPieces.text`. Reactive. */
-    readonly text: string;
-    /** See `FieldPieces.setText`. */
-    readonly setText: FieldPieces["setText"];
-    /** See `FieldPieces.ref`. */
-    readonly ref: FieldPieces["ref"];
-    /** Type information only, always undefined at runtime. */
-    readonly "~field"?: FieldTypes<V, E, Installed>;
+/** The view of a handle. */
+type HandleView<H extends ViewableHandle> = H &
+  ReturnType<H["get"]> &
+  FieldIds & {
+    /** The handle itself. */
+    readonly handle: H;
   };
 
 /**
- * The `field` prop of a registered field component: the field object for a
- * `Draft<T>` value, so an app writes `FieldApi<number>` for a number field.
- * `FieldApi<number>` has `value: number | undefined` and its `setValue`
- * takes `number | undefined`, which is what a schema form holds before the
- * user fills the field in. `FieldApi<string>` is the field for a string,
- * since `Draft<string>` is `string`.
- *
- * A field fits the component when its value type is `Draft<T>`, which is
- * every field of a form built from a schema. A plain form's field typed
- * exactly `T` fits too. That side is loose: the component may write
- * `undefined` into a field typed `number`, and the type checker won't catch
- * it.
- *
- * For a text input or checkbox that renders optional fields too, write
- * `FieldApi<string | undefined>` or `FieldApi<boolean | undefined>`. The
- * component then fits required and optional fields of that type, and
- * `field.value` reads `undefined` where the field can hold it. A
- * `FieldApi<string>` component fits required fields only, so its
- * `field.value` stays a `string`. The loose side is the same as above: the
- * component may write `undefined` into a required field. `null` works the
- * same way.
- *
- * For a select, radio group or checkbox group, write `FieldApi<Choice>` or
- * `FieldApi<Choice[]>` and use `Choice` for the option values in the other
- * props. The component then fits any field of string options, and each use
- * checks the options against the named field. See `Choice`.
- *
- * A component that reads a plugin's members names the plugin's factory in
- * `P`: `FieldApi<string, typeof dirty>` has `dirty`, and fits only fields
- * of forms with `dirty()`. Name several as a union,
- * `typeof dirty | typeof history`.
+ * The view of a value or a declaration, and none for a handle. It is in an object, since TypeScript looks through
+ * the constraint of `T` only when that doesn't give `never`. `All` is `T` whole, as `T` itself is split when it is a union.
  */
-export type FieldApi<T, P = never, E = FormError> = ExactFieldApi<Draft<T>, E, NamesOf<P>> & {
-  /** Type information only: the `T` the component was written for. */
-  readonly "~fits"?: FieldTypes<T, E, NamesOf<P>>;
-};
+type ValueView<T, All, E> = T extends ViewableHandle ? { readonly view: never } : { readonly view: HandleView<FieldHandle<All, E>> };
 
 /**
- * Makes the field object for a handle. Call it in a component body or
- * another owner. It subscribes to the store at once and unsubscribes when
- * the owner is disposed.
+ * A field as `form.Field` passes it to its child. It has the members of its handle, such as `setValue`, and
+ * `value`, `errors`, `touched` and `dirty`, which are getters that Solid tracks. Don't destructure those. Its ids
+ * stay the same, also when `form.Field` gets another name or handle.
  *
- * Called with no owner it subscribes to nothing, and its getters return the
- * current snapshot without tracking. On the server, and in the browser while
- * hydrating, it reads the store's server snapshot, so the markup matches.
+ * `T` is the field's value, its declaration or its handle. `E` is the type of the errors, which a handle already has.
+ *
+ * ```ts
+ * type Name = FieldView<string>;
+ * type Email = FieldView<typeof email>;
+ * type Role = FieldView<RowFieldHandle<Role>>;
+ * ```
  */
-export const createField: <H extends HandleLike>(handle: H) => ExactFieldApi<ValueOf<H>, ErrorOf<H>, PluginsOf<H>> =
-  // The runtime object has the members `ExactFieldApi` names for the handle's kind.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  createFieldApi as never;
+// Not one condition with both views. In a generic function TypeScript would take the view of a type parameter for
+// either of them. This way only that of the handle is left once the parameter extends a handle.
+export type FieldView<T, E = FormError> = ([T] extends [ViewableHandle] ? HandleView<T> : never) | ValueView<T, T, E>["view"];
+
+/** A select reads and writes one string from the union `T`. The explicit `value` lets TypeScript infer `T` from the field. */
+export type SelectFieldView<T extends string, E = FormError> = HandleView<FieldHandle<T, E>> & { readonly value: T };
 
 /**
- * The form snapshot as reactive reads: every member of `FormSnapshot`, each
- * a getter over one signal that mirrors the store's form snapshot.
- * `Installed` is the names of the form's plugins: `dirty` needs `dirty()`.
+ * What the child of `form.Field` gets for the fieldset `F`, such as `FieldsetView<typeof address>`. It has the state
+ * of the whole group, and `field` returns the handle of a field in it. Pass that to a `form.Field` or
+ * `createFieldState` to track the field on its own. `E` is the type of the errors.
  */
-export type FormState<I, R, Installed extends string = never> = FormSnapshot<I, R, Installed>;
+export type FieldsetView<F extends Fieldset, E = FormError> = HandleView<FieldsetHandle<F, E>>;
 
-/** What `createItems` needs from an array handle. Array handles and loose handles fit. */
-export interface ArrayHandleLike extends HandleLike {
-  /** Returns the item handle for a stable key. */
-  item(key: string): unknown;
+/** What a handle has besides when `K` is a fieldset of `F`. */
+type Nested<F, K, E, Extra = unknown> = K extends keyof F ? NestedMembers<F[K], E, Extra> : unknown;
+
+/** The errors of the handle `H`. */
+type ErrorsOf<H> = [H] extends [{ get(this: void): FieldState<unknown, infer E> }] ? E : never;
+
+/**
+ * What a form's `field`, of the type `F`, returns for the name `K` of a value `T`. TypeScript can't
+ * apply the type of a generic function to one key, so this takes the fieldset from the function's alias.
+ */
+type HandleAt<F, K, T> = F extends (key: never) => infer H
+  ? // In tuples, since it is the union of the handles of all fields.
+    [H] extends [{ readonly pending: unknown }]
+    ? TimedHandle<T> & (F extends TimedHandles<infer Fields> ? Nested<Fields, K, FieldsetError, NestedBlur> : unknown)
+    : StateHandle<T, ErrorsOf<H>> & (F extends FieldsetHandles<infer Fields, infer E> ? Nested<Fields, K, E> : unknown)
+  : never;
+
+/**
+ * The `Field` of a form with the values `V`, whose `field` is `F`. It renders
+ * its child with one field, and updates only what reads the part that changed.
+ *
+ * ```tsx
+ * <form.Field name="email">{(field) => <input {...textProps(field)} />}</form.Field>
+ * <form.Field field={members.field(row, "email")}>{(field) => <input {...textProps(field)} />}</form.Field>
+ * ```
+ */
+export interface FieldComponent<V, F> {
+  /** Takes the name of a top-level field. */
+  <K extends keyof V & string>(props: {
+    readonly name: K;
+    readonly field?: undefined;
+    readonly children: (field: HandleView<HandleAt<F, K, V[K]>>) => SolidElement;
+  }): SolidElement;
+  /** Takes a handle, such as that of a field in a row or a fieldset. */
+  <H extends ViewableHandle>(props: {
+    readonly field: H;
+    readonly name?: undefined;
+    // The public type, so that a child in a generic function can name its parameter.
+    readonly children: (field: FieldView<H>) => SolidElement;
+  }): SolidElement;
 }
 
-/** What `createValidator` needs from a handle. */
-export interface ValidatorHandleLike extends HandleLike {
-  /** Adds a validator and returns the function that removes it. */
-  registerValidator(validator: never): () => void;
+/** What a mounted `Field` is called with. The types above say which of the two it needs. */
+export interface FieldProps {
+  readonly name?: string | undefined;
+  readonly field?: ViewableHandle | undefined;
+  readonly children: (field: HandleView<ViewableHandle>) => SolidElement;
 }
 
-/**
- * Adds a validator to a field for the life of the current owner, and removes
- * it and its errors when the owner is disposed. It registers once, with the
- * validator it was given. To make a validator conditional, create it under
- * `<Show>`, or pass `undefined`, `null` or `false` to add none.
- */
-export const createValidator: <H extends ValidatorHandleLike>(
-  handle: H,
-  validator: ValidatorInput<ValueOf<H>, ErrorOf<H>> | undefined | null | false,
-) => void = addValidator;
+/** Makes the view of `handle`, subscribed for the life of the current owner. */
+function createView(handle: ViewableHandle, id: string): HandleView<ViewableHandle> {
+  const state = snapshotReader(handle.get, handle["~initial"] ?? handle.get, handle.subscribe);
+  return {
+    ...handle,
+    handle,
+    id,
+    errorId: errorId(id),
+    descriptionId: `${id}---description`,
+    get value() { return state().value; },
+    get errors() { return state().errors; },
+    get touched() { return state().touched; },
+    get dirty() { return state().dirty; },
+  };
+}
+
+/** Makes the `Field` of one form. */
+export const createField =
+  (field: (key: string) => ViewableHandle) =>
+  (props: FieldProps): SolidElement => {
+    // Outside the memos, so that another handle doesn't change it.
+    // Solid's own can be a single character, such as `4`, which the page may use elsewhere.
+    const id = `field-${createUniqueId()}`;
+    // Apart from the child, since the prop may be a call that returns the same handle again.
+    const handle = createMemo(() => props.field ?? field(props.name ?? ""));
+    // Another handle gets a new child. Within one, the child runs once.
+    const child = createMemo(() => {
+      const view = createView(handle(), id);
+      return untrack(() => props.children(view));
+    });
+    // Both majors render an accessor, which their shared element type doesn't have.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    return child as unknown as SolidElement;
+  };
