@@ -34,7 +34,7 @@ test("the header and sidebar persist, and the sidebar mark moves", async ({ page
   const scroll = await nav.evaluate((element) => element.scrollTop);
   expect(scroll).toBeGreaterThan(0);
 
-  await sidebar(page).getByRole("link", { name: "Rows" }).click();
+  await sidebar(page).getByRole("link", { name: "Rows", exact: true }).click();
   await page.waitForURL("**/react/composition/rows");
   await stillLoaded(page);
 
@@ -49,6 +49,14 @@ test("the header and sidebar persist, and the sidebar mark moves", async ({ page
   const current = sidebar(page).locator('a[aria-current="page"]');
   await expect(current).toHaveCount(1);
   await expect(current).toHaveAttribute("href", "/react/composition/rows");
+});
+
+test("the sidebar opens the migration guide", async ({ page }) => {
+  await page.goto("/react/introduction");
+  await hydrated(page, "[data-sidebar] astro-island");
+  await sidebar(page).getByRole("link", { name: "Migrate from 0.2", exact: true }).click();
+  await page.waitForURL("**/react/migration");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Migrate from 0.2 to 0.3");
 });
 
 test("settings stay applied after a navigation", async ({ page }) => {
@@ -86,7 +94,7 @@ test("On this page follows the new page, and hash links scroll to their heading"
   await hydrated(page, "astro-island:has(#toc-label)");
   await markLoaded(page);
 
-  await sidebar(page).getByRole("link", { name: "Rows" }).click();
+  await sidebar(page).getByRole("link", { name: "Rows", exact: true }).click();
   await page.waitForURL("**/react/composition/rows");
   await stillLoaded(page);
   // A new page starts at the top.
@@ -139,7 +147,7 @@ test.describe("phone", () => {
     await markLoaded(page);
     await page.getByRole("button", { name: "Open navigation" }).click();
     const drawer = page.getByRole("dialog");
-    await drawer.getByRole("link", { name: "Rows" }).click();
+    await drawer.getByRole("link", { name: "Rows", exact: true }).click();
     await page.waitForURL("**/react/composition/rows");
     await expect(drawer).toBeHidden();
     await stillLoaded(page);

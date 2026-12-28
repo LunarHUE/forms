@@ -1,0 +1,32 @@
+---
+title: Comparing React registration forms
+navTitle: Registration
+description: Compare how four React form libraries and plain JavaScript check a username with the server and confirm a password.
+section: comparisons
+order: 2
+frameworks: [react]
+---
+
+import RegistrationComparison from "@/components/comparisons/RegistrationComparison.astro";
+
+The mock server has `ada` as a taken username. It reports `linus` as free, then refuses it when you submit. `reader` works. Use a made-up password of at least 8 characters, not one you use anywhere.
+
+<RegistrationComparison />
+
+## Checking the username
+
+Each version checks the username's length first, waits for a 300 ms pause in typing, then asks the server. They differ in what runs the delay and what drops an answer to an older username.
+
+- LunarHUE Forms wraps the check in `debounce`. TanStack Form takes `onChangeAsyncDebounceMs`. Both ignore outdated answers.
+- React Hook Form and Formisch leave the delay to the app, so both files have a small `createLookup` function. Each library ignores a result for a value that has changed.
+- The native version counts its checks and drops any that isn't the latest.
+
+React Hook Form and Formisch reuse the last lookup when you submit the same username. The others ask again. In every version, the server has the final say.
+
+## Confirming the password
+
+A change to the password has to check the confirmation again. LunarHUE Forms and TanStack Form name the field that the check reads. React Hook Form triggers the check from the password's `onChange`. Formisch compares both values in its schema.
+
+Formisch runs the whole schema on each edit and waits for all of it. While a username check is running, a new password error waits for that answer too. The other versions show it at once.
+
+All five versions pass the same [browser test](https://github.com/LunarHUE/forms/blob/main/apps/docs/tests/registration-comparison.spec.ts). [Async validation](../basics/async-validation) explains the LunarHUE Forms version step by step.

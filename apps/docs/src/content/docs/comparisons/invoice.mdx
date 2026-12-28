@@ -1,0 +1,32 @@
+---
+title: Comparing React invoice forms
+navTitle: Invoice
+description: Compare how LunarHUE Forms, TanStack Form, React Hook Form, Formisch and plain JavaScript add, remove, check and total the lines of an invoice.
+section: comparisons
+order: 4
+frameworks: [react]
+---
+
+import InvoiceComparison from "@/components/comparisons/InvoiceComparison.astro";
+
+The totals update as you type. If you remove a line, the lines below it move up and keep their text. An invoice without lines can't be submitted.
+
+<InvoiceComparison />
+
+## Adding and removing lines
+
+LunarHUE Forms describes one line with `each`, and its rows have their own `id` to use as the React `key`. React Hook Form and Formisch also create an ID per line. TanStack Form addresses lines by index, so its version uses the index as the key. The native version keeps the lines in the DOM and renumbers them after each change.
+
+After a failed submit, a new line shows its errors at once in Formisch. The other four wait for an edit or the next submit, and LunarHUE Forms also checks a field when somebody leaves it. In the TanStack Form version, removing a line can show the errors of a new one that nobody has edited. Formisch also moves focus to the first invalid field. React Hook Form does that by default, but we turned it off here, and the others leave focus alone.
+
+## Updating the total
+
+LunarHUE Forms uses `Subscribe`, TanStack Form uses `form.Subscribe` and React Hook Form uses `useWatch` in a small component. In those three, only the part that shows the total renders when it changes. The Formisch version calls `getInput` in `App`, which renders `App` again on every edit to a line. The native version adds everything up again on each input event.
+
+The inputs hold text. Shared helpers read a price as whole cents, so three items at 0.10 come to exactly $0.30. A line counts as zero until its quantity and price are both valid. The mock server adds up its own total from the submitted cents, and the confirmation shows that number.
+
+All five versions use the same stylesheet and mock server, and pass the same [browser test](https://github.com/LunarHUE/forms/blob/main/apps/docs/tests/invoice-comparison.spec.ts).
+
+## What this example leaves out
+
+The lines are never reordered and never get errors from the server. [Rows](../composition/rows) covers both.

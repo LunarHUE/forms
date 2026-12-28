@@ -173,10 +173,42 @@ form.rebase(incoming, (place) => {
 
 ## Forms with rows
 
-Add `withRows`, and give each `each` a `keyOf` that returns the record's id. `rebase` then matches rows by that key, so an edit in one row survives when the server adds or removes others.
+A form with `withRows` takes `withRebase(rebaseRows)`. `rebaseRows` holds the code that merges rows, so a form without rows doesn't download it.
+
+```ts framework=react title="team-form.ts"
+import { define, each, field, pipe, rebaseRows, withFeatures, withFields, withRebase, withRows } from "@lunarhue/forms-react";
+
+const defineForm = pipe(define, withFields, withRows);
+
+const team = defineForm({
+  fields: {
+    members: each({ id: field(""), name: field("") }, { keyOf: ({ id }) => id }),
+  },
+});
+
+export const teamEditor = withFeatures(team, withRebase(rebaseRows));
+```
+
+```ts framework=solid title="team-form.ts"
+import { define, each, field, pipe, rebaseRows, withFeatures, withFields, withRebase, withRows } from "@lunarhue/forms-solid";
+
+const defineForm = pipe(define, withFields, withRows);
+
+const team = defineForm({
+  fields: {
+    members: each({ id: field(""), name: field("") }, { keyOf: ({ id }) => id }),
+  },
+});
+
+export const teamEditor = withFeatures(team, withRebase(rebaseRows));
+```
+
+TypeScript refuses `withRebase()` on a form with rows, and `withRebase(rebaseRows)` on one without. In plain JavaScript both throw when the form mounts.
+
+Give each `each` a `keyOf` that returns the record's id. `rebase` then matches rows by that key, so an edit in one row survives when the server adds or removes others.
 
 In a conflict's `path`, a row is its `Row.id` and not an index. A `value`, `baseline` or `incoming` of `undefined` means that side doesn't have the row.
-Sometimes the whole array is one conflict. That happens without `withRows`, when either side moved a row, and when both sides added rows in the same place. Keeping it leaves out the rows the server added, and the next save would remove them there. Ask the user about these.
+Sometimes the whole array is one conflict. That happens when an item has no key, when either side moved a row, and when both sides added rows in the same place. Keeping it leaves out the rows the server added, and the next save would remove them there. Ask the user about these.
 
 ## Things to watch for
 

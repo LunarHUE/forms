@@ -17,6 +17,19 @@ const pages = readdirSync(root, { encoding: "utf8", recursive: true })
     return { slug: path.slice(0, -4), frontmatter, body };
   });
 
+it("has the 0.3 migration guide in Start for every framework, linked from the first pages", () => {
+  const guide = pages.find(({ slug }) => slug === "migration");
+  expect(guide?.frontmatter).toMatch(/^section: start$/m);
+  expect(guide?.frontmatter).not.toMatch(/^frameworks:/m);
+  for (const slug of ["introduction", "install"]) {
+    expect(pages.find((page) => page.slug === slug)?.body).toContain("](migration)");
+  }
+});
+
+it("names only validation steps that the packages export", () => {
+  for (const { slug, body } of pages) expect(body, slug).not.toContain("dependsOn");
+});
+
 for (const framework of AVAILABLE_FRAMEWORKS) {
   describe(`${framework} Markdown`, () => {
     const origin = "https://forms.lunarhue.dev";
@@ -33,7 +46,7 @@ for (const framework of AVAILABLE_FRAMEWORKS) {
       const other = framework === "react" ? "solid" : "react";
       expect(markdown).not.toContain(`@lunarhue/forms-${other}`);
       const prose = markdown.replace(/^```[^\n]*\n[\s\S]*?^```$/gm, "");
-      expect(prose).not.toMatch(/^<\/?(Only|Install|Callout)\b/m);
+      expect(prose).not.toMatch(/^<\/?(Only|Install|Callout|\w+Comparison|Daybook\w+)\b/m);
       const links = Array.from(prose.matchAll(/\]\(([^)\s]+)\)/g), ([, href]) => new URL(href, url));
       const broken = links.filter((link) =>
         link.origin === origin && link.pathname.endsWith(".md") && !paths.has(link.pathname),

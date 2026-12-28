@@ -57,6 +57,12 @@ test("a moved page's old URL redirects to its new one", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 });
 
+test("an old Solid comparison redirects to the React one", async ({ page }) => {
+  await page.goto("/solid/compared/profile");
+  await page.waitForURL("**/react/comparisons/account-settings");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+});
+
 test.describe("sidebar", () => {
   test("a folded group stays folded on the next page, and the current page's group stays open", async ({ page }) => {
     await page.goto("/react/composition/masks");

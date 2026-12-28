@@ -12,7 +12,7 @@ Use `fieldset` when a form's values have a nested object, such as an address. De
 ```ts title="checkout.ts"
 const required = validate((value: string) => (value.trim() ? undefined : { message: "Required" }));
 
-const address = fieldset({
+export const address = fieldset({
   street: field("", required),
   city: field("", required),
   postcode: field("", required),
@@ -60,17 +60,19 @@ Pass the handle to `form.Field`, whose `name` only takes top-level fields:
 
 ## Render the group with one component
 
-Describe the part of the handle your component needs. Then any group with those fields fits, including `billing` with its extra VAT number. `TextField` here is your own [field component](./field-components).
+Type the prop as `FieldsetHandle<typeof address>`. It takes `form.field("shipping")`, and also `form.field("billing")` with its extra VAT number, because `setValue` on a form's group merges and keeps the fields you leave out. In a [row](./rows), `setValue` replaces the whole group, so a group there has to have exactly the fields of `address`. A larger one doesn't compile, since a write could drop its other fields. `TextField` here is your own [field component](./field-components).
 
 ```tsx title="address-fields.tsx" framework=react
-import { type StateHandle, useFormContext } from "@lunarhue/forms-react";
+import { type FieldsetHandle, useFormContext } from "@lunarhue/forms-react";
+import type { address } from "./checkout";
 import { TextField } from "./fields";
 
-interface AddressHandle {
-  readonly field: (key: "street" | "city" | "postcode") => StateHandle<string>;
+interface AddressFieldsProps {
+  address: FieldsetHandle<typeof address>;
+  legend: string;
 }
 
-export function AddressFields({ address, legend }: { address: AddressHandle; legend: string }) {
+export function AddressFields({ address, legend }: AddressFieldsProps) {
   const form = useFormContext();
   return (
     <fieldset>
@@ -84,14 +86,16 @@ export function AddressFields({ address, legend }: { address: AddressHandle; leg
 ```
 
 ```tsx title="address-fields.tsx" framework=solid
-import { type StateHandle, useFormContext } from "@lunarhue/forms-solid";
+import { type FieldsetHandle, useFormContext } from "@lunarhue/forms-solid";
+import type { address } from "./checkout";
 import { TextField } from "./fields";
 
-interface AddressHandle {
-  readonly field: (key: "street" | "city" | "postcode") => StateHandle<string>;
+interface AddressFieldsProps {
+  address: FieldsetHandle<typeof address>;
+  legend: string;
 }
 
-export function AddressFields(props: { address: AddressHandle; legend: string }) {
+export function AddressFields(props: AddressFieldsProps) {
   const form = useFormContext();
   return (
     <fieldset>
@@ -140,6 +144,61 @@ export function Checkout() {
 }
 ```
 
+## Show the state of a group
+
+`FieldsetView` is what `form.Field` passes its child for a group. Its `value` and `errors` cover the whole group and stay live. Its `field` returns the handle of one field, with that field's type:
+
+```tsx title="address-summary.tsx" framework=react
+import { type FieldsetView, useFieldState } from "@lunarhue/forms-react";
+import type { address } from "./checkout";
+
+export function AddressSummary({ field }: { field: FieldsetView<typeof address> }) {
+  const city = useFieldState(field.field("city"));
+  return (
+    <section>
+      <h3>{city.value.toUpperCase()}</h3>
+      <p>{field.value.street}, {field.value.postcode}</p>
+      {field.dirty && <p>Not saved yet</p>}
+    </section>
+  );
+}
+```
+
+```tsx title="address-summary.tsx" framework=solid
+import { createFieldState, type FieldsetView } from "@lunarhue/forms-solid";
+import { Show } from "solid-js";
+import type { address } from "./checkout";
+
+export function AddressSummary(props: { field: FieldsetView<typeof address> }) {
+  const city = createFieldState(props.field.field("city"));
+  return (
+    <section>
+      <h3>{city().value.toUpperCase()}</h3>
+      <p>{props.field.value.street}, {props.field.value.postcode}</p>
+      <Show when={props.field.dirty}><p>Not saved yet</p></Show>
+    </section>
+  );
+}
+```
+
+```tsx
+<form.Field name="shipping">{(shipping) => <AddressSummary field={shipping} />}</form.Field>
+```
+
+The view that `form.Field` makes for `billing` fits too, since its writes merge. A prop typed `FieldsetView` or `FieldsetHandle` of the larger group doesn't, because its `setValue` needs every field.
+
+<Only framework="react">
+
+The summary renders again on every change in the group. When a component shows only some of the fields, give it the `FieldsetHandle` and call `useFieldState` for each of those, so the rest of the group doesn't render it.
+
+</Only>
+
+<Only framework="solid">
+
+`value` is the whole group, so what reads it updates on every change in the group. `city()` updates only for the city. To show single fields, take the `FieldsetHandle` and call `createFieldState` for each.
+
+</Only>
+
 ## Skip fields that don't apply
 
 Hiding an input doesn't stop its checks. Use `validateWhen` to skip the checks and `submitWhen` to leave the value out of `onSubmit`:
@@ -156,3 +215,16 @@ const customer = fieldset({
 Both steps read fields beside their own, so `company` has to be in the same group as `vatNumber`. The form keeps the hidden value, and it comes back if the user ticks the box again. In `onSubmit`, `vatNumber` is optional.
 
 Checks that compare two fields follow the same rule. See [Validation](../basics/validation).
+
+## Pick a field by key
+
+When the key is a variable, `field` returns the handle of one of those fields. You can read it right away. If the fields have different types, narrow the key before you write:
+
+```ts
+function clear(group: FieldsetHandle<typeof customer>, key: "company" | "vatNumber") {
+  if (key === "company") group.field(key).setValue(false);
+  else group.field(key).setValue("");
+}
+```
+
+Without the `if`, `setValue("")` is a type error, since the key may be that of the checkbox. Keys of fields with the same type, such as `"street" | "city"`, need no check.

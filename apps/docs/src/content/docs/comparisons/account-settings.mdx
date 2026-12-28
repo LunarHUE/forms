@@ -1,0 +1,35 @@
+---
+title: Comparing React account settings forms
+navTitle: Account settings
+description: Compare how LunarHUE Forms, TanStack Form, React Hook Form, Formisch and plain JavaScript track unsaved changes in a nested form.
+section: comparisons
+order: 3
+frameworks: [react]
+---
+
+import AccountSettingsComparison from "@/components/comparisons/AccountSettingsComparison.astro";
+
+**Reset** brings back the values the page opened with. After you choose **Save changes**, it goes back to what you saved.
+
+<AccountSettingsComparison />
+
+## Saving and resetting
+
+The values are two nested objects, `profile` and `address`. After a save, each version makes the saved values its new starting point:
+
+- LunarHUE Forms adds `withBaselineOnSubmit` to the definition.
+- React Hook Form and Formisch call their `reset` with the saved values and an option that keeps the inputs as they are.
+- TanStack Form resets twice, first to the saved values and then to the current ones without changing the defaults.
+- The native version writes the saved values to each input's `defaultValue`, which `form.reset()` goes back to.
+
+The fields stay editable during a save, which takes the mock server 400 ms. An edit made in that time stays and counts as unsaved.
+
+Typing the old value back also makes the form clean. In TanStack Form that takes `isDefaultValue`, because its `isDirty` stays true once a field has changed.
+
+After a successful save, LunarHUE Forms keeps checking each change, so an emptied field shows its error at once. The other four wait for the next submit.
+
+All five versions use the same stylesheet and mock server, and pass the same [browser test](https://github.com/LunarHUE/forms/blob/main/apps/docs/tests/account-settings-comparison.spec.ts).
+
+## What this example leaves out
+
+The form has five text fields that are always there. For lists that grow and shrink, see [rows](../composition/rows). To take new server data while somebody edits, see [rebase](../recipes/rebase).

@@ -133,6 +133,18 @@ Removing a row also removes the button that had focus, so move focus somewhere u
 
 With `keyOf`, each row needs its own key. A write that gives two rows the same one throws and changes nothing.
 
+## When a new row shows errors
+
+After a refused submit, a row from `append` or `insert` starts without errors, even if some of its fields are empty. This needs `withTimedValidation`. Each field of the new row then waits for the user:
+
+- Leaving the field checks it.
+- Editing the field also checks it, unless `fieldTiming` has `on: "blur"`, the default.
+- The next submit or `form.validate()` checks the whole row.
+
+It doesn't matter how you add the row or what is in it, and rows inside rows work the same way. The other rows and the list keep their errors. A submit still refuses the new row while it is invalid. If you want its errors right away, call `form.validate(["members"])` after you add it.
+
+A new row that arrives when you replace the whole array with `setValue` doesn't wait.
+
 ## Validate the list
 
 Checks inside the row run for every row. Wrap `each` in `field` to check the list as a whole. `validate` puts its error on the list, and `validateRows` puts errors on rows or their fields:
@@ -151,35 +163,47 @@ const uniqueEmails = validateRows<{ email: string }>((rows) =>
 const checkedMembers = field(members, notEmpty, uniqueEmails);
 ```
 
-Use `checkedMembers` in `fields` in place of `members`. The list's own field also has the errors of its rows, with longer paths. With timed checks, as here, each error is typed with its `path`. To show only the list's error, look for a path of length 1:
+Use `checkedMembers` in `fields` in place of `members`. The list's own field also has the errors of its rows, with longer paths. With timed checks, as here, each error is typed with its `path`. To show only the list's error, pass its handle to `ownError`:
 
 ```tsx framework=react
-import { useSelector } from "@lunarhue/forms-react";
+import { ownError, useSelector } from "@lunarhue/forms-react";
 
-const listError = useSelector(form.field("members"), ({ errors }) => errors.find(({ path }) => path?.length === 1)?.message);
+const members = form.field("members");
+const listError = useSelector(members, ownError(members))?.message;
 ```
 
 ```tsx framework=solid
-import { createSelection } from "@lunarhue/forms-solid";
+import { createSelection, ownError } from "@lunarhue/forms-solid";
 
-const listError = createSelection(form.field("members"), ({ errors }) => errors.find(({ path }) => path?.length === 1)?.message);
+const members = form.field("members");
+const listError = createSelection(members, ownError(members));
+// In JSX: listError()?.message
 ```
+
+`ownError` returns the first error on the field itself. It also works for a fieldset, and for a list or fieldset inside a row.
 
 ## Put server errors on rows
 
 Add `withRowErrors` after `withReject`. `reject` then takes dotted names, whose indexes are those of the submitted list:
 
 ```ts
-const defineTeam = pipe(define, withFields, withRows, withTimedValidation(fieldTiming()), withReject, withRowErrors);
+const defineForm = pipe(define, withFields, withRows, withTimedValidation(fieldTiming()), withReject, withRowErrors);
 
-export const invites = defineTeam({
+export const invites = defineForm({
   fields: { members },
-  onSubmit: async (values, { reject }) => {
+  onSubmit: async (values, { input, reject }) => {
     const taken = await findTakenEmail(values.members);
-    if (taken !== undefined) return reject({ [`members.${taken}.email` as const]: { message: "Already invited" } });
+    if (taken === undefined) return;
+    return reject({
+      [`members.${taken}.email` as const satisfies keyof SubmittedRowErrors<typeof input>]: { message: "Already invited" },
+    });
   },
 });
 ```
+
+TypeScript widens a computed name to `string`, so `reject` alone can't catch a typo such as `emial`. `satisfies` checks the name where you write it. Names without a computed index don't need it.
+
+The names and indexes are those of `input`, the form's values before any transform. `values` can have other names when a schema changes the output, so use `typeof input` even if the two match today.
 
 If the user reorders rows during the request, `keyOf` lets the error find the right one. `reject` returns the errors it couldn't place under `unapplied`, for example because the row is gone.
 

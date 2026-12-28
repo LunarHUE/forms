@@ -17,6 +17,19 @@ const content = (markdown: string): string => markdown.split("\n").slice(6).join
 
 
 describe("toMarkdown", () => {
+  it.each(["<LoginComparison />", "<SearchComparison />", '<DaybookViewer screen="invoice" />'])("links to the page in place of %s", (tag) => {
+    expect(content(page(tag))).toBe(
+      "[Open the interactive comparison and source files](https://forms.lunarhue.dev/react/composition/masks)\n",
+    );
+  });
+
+  it("replaces the Daybook chart and takeaway with the Markdown it is given", () => {
+    const body = 'Before.\n\n<DaybookTakeaway />\n\n<DaybookChart chart="steps" />\n\nAfter.';
+    const daybook = { chart: (name: string) => `Table for ${name}`, takeaway: () => "Takeaway." };
+    expect(content(page(body, { daybook }))).toBe("Before.\n\nTakeaway.\n\nTable for steps\n\nAfter.\n");
+    expect(content(page(body))).toContain("[Open the interactive chart](https://forms.lunarhue.dev/react/composition/masks)");
+  });
+
   it("starts with the title, description and source", () => {
     expect(page("Body.")).toBe(
       "# Masks\n\n> Format input as it is typed.\n\nSource: https://forms.lunarhue.dev/react/composition/masks\n\nBody.\n",

@@ -34,8 +34,8 @@ Each step works on what the one before it returned, so the order matters. TypeSc
 | 2 | `configOption(...)` steps |
 | 3 | `withFields` |
 | 4 | `withRows` |
-| 5 | `withValidation` or `withTimedValidation(...)` |
-| 6 | `withSchema()`, `withZod()` or `withValibot()` |
+| 5 | `withValidation` or `withTimedValidation(...)`, required once a field has a schema or a check |
+| 6 | `withSchema()`, or `withSchema(zodReader)` or `withSchema(valibotReader)` |
 | 7 | One of `withReject`, `withIntent()` and `withSubmission()` |
 | 8 | `withRowErrors` |
 | 9 | `withUI(...)` |
@@ -66,8 +66,7 @@ const search = defineForm({
 | --- | --- | --- |
 | `defaultValues` | `define` | The starting values. After `withFields` it only overrides the fields' own defaults. It is required for a field that has none. |
 | `onSubmit(values, context)` | `define` | Handles a submit. Its awaited return value is the submission's `result`. |
-| `fields` | `withFields` | The [field declarations](./fields). |
-| `schema`, `extraFields` | `withSchema` | One [schema for the whole form](./schemas), and the fields it doesn't have. |
+| `fields` | `withFields` | The [field declarations](./fields). After `withSchema` it also takes schemas, or [`merge(schema, fields)`](./schemas#merge) for one schema that validates the whole form. |
 | `submitDefaults` | `withIntent`, `withSubmission` | Default [submit arguments](./submission#submit-arguments). |
 | `ui` | `withUI` | [Components](./components#your-own-components) for this form only. A config callback can't have it. |
 
@@ -79,7 +78,7 @@ Every `onSubmit` gets a context as its second argument.
 | `props` | The props this instance was mounted with. |
 | `signal` | Aborts when the submission is cancelled. Pass it to `fetch`. |
 | `intent` | The submit arguments, after `withIntent` or `withSubmission`. |
-| `reject(errors?)` | Refuses the submission, after `withReject` or `withSubmission`. |
+| `reject(errors?)` | Refuses the submission, after `withReject` or `withSubmission`. Use `return reject(errors)` to stop there. |
 
 Cancelling doesn't stop your code. Call `signal.throwIfAborted()` between the steps of a longer handler.
 
@@ -123,7 +122,7 @@ Values aren't cloned. A static config's defaults, and the objects `onSubmit` get
 | `InputOf<typeof definition>` | The values the form holds while it is edited. |
 | `OutputOf<typeof definition>` | The values `onSubmit` gets, after schema transforms and `submitWhen`. |
 | `PropsOf<typeof definition>` | The props an instance takes. |
-| `ResultOf<typeof definition>` | What `onSubmit` returns, awaited. |
+| `ResultOf<typeof definition>` | What `onSubmit` returns, awaited. A returned `reject(...)` isn't part of it. |
 | `FormOf<typeof definition>` | The mounted form, for a component that takes it as a prop. |
 
 ## `configOption`

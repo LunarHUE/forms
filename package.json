@@ -6,6 +6,7 @@
   "workspaces": {
     "packages": [
       "apps/docs",
+      "comparisons",
       "packages/*",
       "packages/react/compat/*",
       "packages/solid/compat/*",
@@ -76,13 +77,14 @@
   },
   "scripts": {
     "build": "bun run --filter './packages/*' build",
-    "typecheck": "tsc -p tsconfig.json && bun run --filter './packages/*' --filter './e2e' --filter './e2e/apps/*' --filter './scripts' --filter './examples' typecheck",
+    "typecheck": "tsc -p tsconfig.json && bun run --filter './packages/*' --filter './e2e' --filter './e2e/apps/*' --filter './scripts' --filter './examples' --filter './comparisons' typecheck",
     "lint": "oxlint",
     "test": "vitest run",
     "check:package": "bun run --filter './packages/*' check:package && bun run check:packed",
     "check:packed": "bun scripts/check-packed.ts",
     "check:consumer-types": "bun scripts/check-consumer-types.ts",
     "examples:size": "node examples/scripts/measure.ts",
+    "comparisons:build": "bun run build && bun run --cwd comparisons typecheck && bun run --cwd comparisons build && bun run --cwd comparisons build:business-app",
     "size": "bun run --filter './packages/*' size",
     "bench": "vitest bench --run",
     "e2e": "bun e2e/run.ts --all",

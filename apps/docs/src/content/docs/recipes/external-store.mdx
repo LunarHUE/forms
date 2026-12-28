@@ -146,6 +146,13 @@ export const syncedProfile = withFeatures(profile, withStoreRebase(profileBindin
 
 Pass a resolver as the second argument to decide differently. It works as in [`rebase`](./rebase).
 
+A form with `withRows` needs `rebaseRows` to merge row by row. Pass it as an option, with a `resolve` next to it if you have one:
+
+```ts
+withStoreRebase(teamBinding, { rows: rebaseRows });
+withStoreRebase(teamBinding, { rows: rebaseRows, resolve: () => "take" });
+```
+
 ## Connect one field
 
 `bindField` syncs one field of a mounted form and leaves the others alone. It returns the function that stops it.

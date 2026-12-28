@@ -169,9 +169,9 @@ React Compiler works with the hooks, `form.Field`, `Subscribe` and components fr
 What it can't fix is a component that reads the form without subscribing. `form.get()` and `handle.get()` return the current state, but nothing renders the component again, with or without the compiler:
 
 ```tsx
-import { type StateHandle, useFieldState } from "@lunarhue/forms-react";
+import { type FieldHandle, useFieldState } from "@lunarhue/forms-react";
 
-function Greeting({ name }: { name: StateHandle<string> }) {
+function Greeting({ name }: { name: FieldHandle<string> }) {
   const { value } = useFieldState(name); // Not name.get()
   return <p>Hello, {value}</p>;
 }
@@ -188,9 +188,9 @@ Use `get()` in event handlers and effects. For the other hooks, see [Subscriptio
 The field's `value`, `errors`, `touched` and `dirty` are getters, and so are the props from `textProps`. Destructuring reads them once, and the page stops updating:
 
 ```tsx
-import { createFieldState, type StateHandle } from "@lunarhue/forms-solid";
+import { createFieldState, type FieldHandle } from "@lunarhue/forms-solid";
 
-function Greeting(props: { name: StateHandle<string> }) {
+function Greeting(props: { name: FieldHandle<string> }) {
   const state = createFieldState(props.name); // Not const { value } = state()
   return <p>Hello, {state().value}</p>;
 }
@@ -199,6 +199,63 @@ function Greeting(props: { name: StateHandle<string> }) {
 `createFieldState` keeps the handle it was given. If the component can get another handle, render it under a keyed `<Show>`.
 
 React Compiler has no part in a Solid app. Components run once, so you don't need to memoize anything here.
+
+</Only>
+
+## Write components for any form
+
+`useFormContext()` without a definition returns the closest form as `AnyMountedForm`. That is enough to read its state or reset it:
+
+```tsx framework=react
+import { useFormContext, useSelector } from "@lunarhue/forms-react";
+
+function DiscardButton() {
+  const form = useFormContext();
+  const edited = useSelector(form, ({ dirty }) => Object.keys(dirty).length > 0);
+  return <button type="button" disabled={!edited} onClick={() => form.reset()}>Discard changes</button>;
+}
+```
+
+```tsx framework=solid
+import { createSelection, useFormContext } from "@lunarhue/forms-solid";
+
+function DiscardButton() {
+  const form = useFormContext();
+  const edited = createSelection(form, ({ dirty }) => Object.keys(dirty).length > 0);
+  return <button type="button" disabled={!edited()} onClick={() => form.reset()}>Discard changes</button>;
+}
+```
+
+TypeScript doesn't know the fields here, so their values are `unknown`. You can't write them, call `submit` or pass values to `reset`. Pass the definition for that, as in `useFormContext(contact)`, or take a prop typed `FormOf<typeof contact>`.
+
+<Only framework="react">
+
+A generic component can also mount a definition it gets as a prop. It has to spread the form's props into `useForm`, and React Compiler refuses a hook call with a spread. Put the call in a small hook that opts out:
+
+```tsx
+import { type FormOf, type MountableDefinition, type PropsOf, type ResolveArgs, useForm } from "@lunarhue/forms-react";
+
+function useAnyForm<D extends MountableDefinition>(definition: D, args: ResolveArgs<PropsOf<D>>): FormOf<D> {
+  "use no memo";
+  return useForm(definition, ...args);
+}
+```
+
+Call it with a list, as in `useAnyForm(contact, [])`, or `useAnyForm(editProfile, [{ id, profile }])` for a definition with props. The compiler still handles the components that call it.
+
+</Only>
+
+<Only framework="solid">
+
+A generic function can also mount a definition it gets, and the caller keeps that form's types:
+
+```tsx
+import { createForm, type FormOf, type MountableDefinition, type PropsOf, type ResolveArgs } from "@lunarhue/forms-solid";
+
+function createAnyForm<D extends MountableDefinition>(definition: D, args: ResolveArgs<PropsOf<D>>): FormOf<D> {
+  return createForm(definition, ...args);
+}
+```
 
 </Only>
 

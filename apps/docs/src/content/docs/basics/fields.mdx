@@ -325,6 +325,16 @@ form.reset({ values: { text: "A saved draft" } });
 
 `reset()` goes back to the starting values. `reset({ values })` loads new ones and makes them the starting point, so nothing counts as changed. Both cancel a pending submit.
 
+To take a field as a parameter or a prop, type it as `FieldHandle`. It fits a field in a form, a group or a row:
+
+```ts
+const clear = (text: FieldHandle<string>) => text.setValue("");
+
+clear(form.field("text"));
+```
+
+If the name is a union, such as `"title" | "stars"`, you get one of those fields' handles. You can read it, but narrow the name before you write when the fields have different types.
+
 ## What the child gets
 
 | Member | What it is |
@@ -336,6 +346,8 @@ form.reset({ values: { text: "A saved draft" } });
 | `setValue`, `setTouched`, `setErrors` | Change the field |
 | `id`, `errorId`, `descriptionId` | Ids for the control, its error and its help text |
 | `handle` | The field's handle, for a child component or an effect |
+
+For a component that takes all of this as a prop, use `TextFieldView`, `CheckboxFieldView` or `FieldView`. `FieldView` takes a value type or a declaration, as in `FieldView<Plan>` or `FieldView<typeof email>`.
 
 Each rendered `form.Field` has its own ids, so two copies of a form on one page don't clash.
 

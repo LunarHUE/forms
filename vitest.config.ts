@@ -14,6 +14,8 @@ export default defineConfig({
       "packages/solid/vitest.solid-*.config.ts",
       "e2e/vitest.config.ts",
       "apps/docs/vitest.config.ts",
+      "comparisons/vitest.config.ts",
+      "comparisons/business-app/vitest.config.ts",
       "scripts/vitest.config.ts",
     ],
   },

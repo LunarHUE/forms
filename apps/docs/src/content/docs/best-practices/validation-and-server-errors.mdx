@@ -64,7 +64,7 @@ export const signup = defineForm({
 
 `withReject` goes after the validation step. Use `reject` when the user can fix something, and throw when they can't. A plain `return` counts as success, so a handler that ignores `response.ok` tells the user that a refused save worked.
 
-`reject` skips a field that the user edited during the request, since the error is about the old value. It returns those errors under `unapplied`, together with names the form doesn't have. For errors in a list, see [Rows](../composition/rows#put-server-errors-on-rows).
+`reject` skips a field that the user edited during the request, since the error is about the old value. It returns those errors under `unapplied`, together with names the form doesn't have. TypeScript catches such a name in your own code, so expect them only from a server response typed as `Record<string, FormError>`. For errors in a list, see [Rows](../composition/rows#put-server-errors-on-rows).
 
 ## Show every outcome
 
@@ -137,6 +137,8 @@ export const booking = defineForm({
   onSubmit: (values) => bookSeats(values.seats), // A number
 });
 ```
+
+`z.coerce.number<string>()` is shorter, but it turns a blank input into `0`. Keep the `<string>`, or the field's value is `unknown`.
 
 Don't parse the values again in `onSubmit`. A second pass through a schema with transforms gets the output where it expects the input, and fails. If you need the original text, it is in the second argument as `input`.
 

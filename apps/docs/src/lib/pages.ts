@@ -1,4 +1,5 @@
 import { getDocs, getErrors, toNavPage } from "./content";
+import { daybookMarkdown, daybookTakeaway } from "./daybook";
 import { AVAILABLE_FRAMEWORKS, type Framework } from "./frameworks";
 import { lastCommitDate } from "./git";
 import { toMarkdown } from "./markdown";
@@ -54,6 +55,7 @@ export async function sitePages(): Promise<SitePage[]> {
                 body: entry.body ?? "",
                 framework,
                 url: deployUrl(item.href),
+                daybook: { chart: (name) => daybookMarkdown(name), takeaway: () => daybookTakeaway() },
               }),
           },
         ];

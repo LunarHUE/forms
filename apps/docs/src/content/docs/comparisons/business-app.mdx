@@ -1,0 +1,159 @@
+---
+title: What does the next form cost?
+navTitle: A whole business app
+description: We built one bookkeeping app three times, with LunarHUE Forms, TanStack Form and React Hook Form, then measured what adding quotes costs once invoices work.
+section: comparisons
+order: 6
+frameworks: [react]
+---
+
+import DaybookViewer from "@/components/daybook-viewer/DaybookViewer.astro";
+import DaybookChart from "@/components/mdx/DaybookChart.astro";
+import DaybookTakeaway from "@/components/mdx/DaybookTakeaway.astro";
+
+If your app already creates invoices, how much does it cost to add quotes? Both forms need a customer, a list of lines, a tax rate, notes and running totals. A quote adds a title and an expiry date.
+
+A single-form comparison can't show what a second form reuses. So we built Daybook, a small bookkeeping app with eight form pages, once each with LunarHUE Forms, TanStack Form and React Hook Form.
+
+We make LunarHUE Forms, so check the method as well as the charts.
+
+<DaybookViewer screen="invoice" />
+
+## What quotes cost
+
+<DaybookTakeaway />
+
+In all three versions, the quote is a small addition because the invoice already paid for the line items. Login is the larger jump, since it is the first page that loads a form library. The gap between libraries on the quote step is too small for us to recommend one over another. The code you want to maintain is a better reason to choose.
+
+## Build the app one page at a time
+
+The first production build is the app shell. It has React, navigation and an overview, with no form pages and no form library. All three versions start from that same build.
+
+Each later build adds one page and keeps the earlier ones. Every page is a lazy import, so the bundler can put it in a file that loads when somebody opens the page.
+
+<DaybookChart chart="growth" />
+
+## Add quotes after invoices
+
+Each version keeps the fields that both documents share in its own helper, and the quote page imports it. The page itself brings a title, an expiry date, default values and a rule that the quote must stay valid past its issue date.
+
+<DaybookChart chart="steps" />
+
+The quote step covers more than the quote page file. It includes shared app code that only quotes need, such as the function that saves one, and any part of the library that no earlier page used. The bundler may also split files differently once two pages share a helper. We compress each file on its own, so a new split can change the total too.
+
+Order matters. Invoices come first and bring in the line items. Put quotes first and that cost would land on them. The versions differ more on invoices than on quotes. LunarHUE Forms, for example, keeps its code for rows out of the earlier pages, so that code arrives with the first invoice.
+
+## Separate the first visit from the whole app
+
+A person who follows a link to login downloads only part of the app.
+
+<DaybookChart chart="first-visit" />
+
+**Startup shell** is the entry file and everything it imports statically. The browser needs it whichever page comes first.
+
+**Login, first visit** starts with an empty cache and opens login directly. It counts the startup files, the login page and that page's static imports, which include form library code.
+
+**All pages** counts each file once, as if somebody had opened every page.
+
+Adding a quote page can still change a login visit, even though login never loads it. The entry file lists every page, and code that several pages share can move into a file that login also loads.
+
+## Reuse the invoice for a quote
+
+Each version has a `DocumentFields` component with the customer, line items, tax rate, notes and totals. The LunarHUE Forms quote page passes in the three fields that change.
+
+```tsx title="lunarhue/quote.tsx"
+<DocumentFields form={form} title="Quote details" choices={choices}>
+  <form.TextField name="title" label="Title" wide />
+  <form.TextField name="issueDate" label="Issue date" type="date" />
+  <form.TextField name="validUntil" label="Valid until" type="date" />
+</DocumentFields>
+```
+
+TanStack Form has the same structure. `fields` tells the group where its values are in the form.
+
+```tsx title="tanstack/quote.tsx"
+<DocumentFields form={form} fields={documentFields} title="Quote details" choices={choices}>
+  <form.AppField name="title">{(field) => <field.TextField label="Title" wide />}</form.AppField>
+  <form.AppField name="issueDate">{(field) => <field.TextField label="Issue date" type="date" />}</form.AppField>
+  <form.AppField name="validUntil">{(field) => <field.TextField label="Valid until" type="date" />}</form.AppField>
+</DocumentFields>
+```
+
+React Hook Form registers the shared inputs directly, and the page passes each one its error.
+
+```tsx title="rhf/quote.tsx"
+<TextField label="Title" wide error={errors.title?.message} {...register("title")} />
+```
+
+The shared components get their types in different ways. In [`lunarhue/document-fields.tsx`](https://github.com/LunarHUE/forms/blob/main/comparisons/business-app/implementations/lunarhue/document-fields.tsx) `FormView` lists the four shared fields and their types, and TypeScript refuses a form that lacks one. It also asks for `run`, which puts a product's description and price into a line in one update. [`tanstack/document.tsx`](https://github.com/LunarHUE/forms/blob/main/comparisons/business-app/implementations/tanstack/document.tsx) gets its types from a set of default values. [`rhf/DocumentFields.tsx`](https://github.com/LunarHUE/forms/blob/main/comparisons/business-app/implementations/rhf/DocumentFields.tsx) reads the form from context, which keeps the props short. TypeScript doesn't check there that the surrounding form has the fields the component expects.
+
+The customer pages share their address fields in the same three ways. The files are [`lunarhue/address.tsx`](https://github.com/LunarHUE/forms/blob/main/comparisons/business-app/implementations/lunarhue/address.tsx), [`tanstack/address.tsx`](https://github.com/LunarHUE/forms/blob/main/comparisons/business-app/implementations/tanstack/address.tsx) and [`rhf/AddressFields.tsx`](https://github.com/LunarHUE/forms/blob/main/comparisons/business-app/implementations/rhf/AddressFields.tsx).
+
+## Keep an edit made during a save
+
+If somebody keeps typing while the account page saves, the response should become the saved record without wiping out the new text. All three versions do this.
+
+LunarHUE Forms has [`rebase`](../recipes/rebase) for it. `keepEdits` is our one-line rule. It keeps a field that the user has edited and takes the server's value for the rest.
+
+```tsx title="lunarhue/account.tsx"
+onSaved={(result) => {
+  form.rebase(result, keepEdits);
+  notify("Account saved");
+}}
+```
+
+For the other two we wrote a `rebase` helper, which is code you would own. The TanStack Form helper in [`tanstack/form.tsx`](https://github.com/LunarHUE/forms/blob/main/comparisons/business-app/implementations/tanstack/form.tsx) resets the form to the response, then puts back the fields that changed since the request. The React Hook Form helper in [`rhf/useAppForm.ts`](https://github.com/LunarHUE/forms/blob/main/comparisons/business-app/implementations/rhf/useAppForm.ts) does it with `resetDefaultValues` and `keepDirtyValues`.
+
+## Send cents from a text field
+
+A price is text in its input and whole cents in the API. The shared Valibot schema makes that change. LunarHUE Forms passes the schema's output to `onSubmit`, and our React Hook Form resolver does the same for its submit handler. TanStack Form passes the form's values, so its pages parse them again before the request.
+
+```tsx title="tanstack/product.tsx"
+const result = await createProduct(v.parse(productSchema, value));
+```
+
+## Choices that affect the results
+
+We made these decisions. Another team could decide differently and get other sizes.
+
+**React Hook Form has a local resolver.** We wrote [`rhf/valibotResolver.ts`](https://github.com/LunarHUE/forms/blob/main/comparisons/business-app/implementations/rhf/valibotResolver.ts) and didn't install `@hookform/resolvers`. The package would replace that file and add its own code to the download.
+
+**TanStack Form never calls `handleBlur`.** No form in Daybook validates on blur, and in our setup that call would clear a server's message when somebody leaves the field. The shared controls in [`tanstack/form.tsx`](https://github.com/LunarHUE/forms/blob/main/comparisons/business-app/implementations/tanstack/form.tsx) leave it out. An app that validates on blur needs it, along with a way to keep those messages.
+
+**New lines start without errors.** Somebody can add a line after a refused submit, and its empty fields aren't mistakes yet. LunarHUE Forms and React Hook Form leave the errors out on their own. TanStack Form already has them, so `firstError` in [`tanstack/form.tsx`](https://github.com/LunarHUE/forms/blob/main/comparisons/business-app/implementations/tanstack/form.tsx) hides an error until its field is touched. We left one difference in. LunarHUE Forms checks a field in the new line once somebody edits or leaves it, or submits again. In our TanStack Form and React Hook Form versions, removing a line can show the errors of a new one that nobody has edited. Adding another line does that in React Hook Form too.
+
+**The LunarHUE Forms login loads only what it uses.** The customer and product forms can show a server's message on one field, which takes a feature called `withReject`. Login shares the other form code and leaves that out. The pages that need a price, a checkbox or a Reset button import those controls themselves, because anything in the shared set would load with login.
+
+**The LunarHUE Forms login returns a refusal as a result.** A locked account isn't the fault of one field, so [`lunarhue/login.tsx`](https://github.com/LunarHUE/forms/blob/main/comparisons/business-app/implementations/lunarhue/login.tsx) reads the message from the submit result and shows it above the button. The library counts that submit as succeeded, and the page checks which result it got. The other two versions set an error on the form.
+
+## What the three versions share
+
+Every version uses the same shell, navigation, stylesheet, input components, mock API and Valibot schemas. That code is in all three downloads.
+
+Each library has a folder for its pages and helpers. The build stops if one version loads another version's code, another form library, or a page that its stage shouldn't have yet. It also checks that LunarHUE Forms comes from its built package, the way an installed copy would.
+
+The same [browser tests](https://github.com/LunarHUE/forms/blob/main/apps/docs/tests/business-app.spec.ts) run against each finished app. They sign in, edit records, type during a save, create a product and quote it, and check invoice totals. The three versions may still differ in labels, layout and details the tests don't cover.
+
+## What these numbers leave out
+
+Daybook is one app with one page order. We wrote all three versions, and somebody who knows a library well might structure its version differently.
+
+The sizes cover JavaScript. They leave out CSS, HTML and request overhead. We didn't measure load time, typing speed, rendering or memory.
+
+The mock API keeps records in memory. Reads answer at once, and each submit waits 400 ms so you can see the pending state. A real app adds its own data fetching, and code your app already loads may change what a form library adds.
+
+Newer releases of the packages listed at the end of this page can change the results. [The measurements file](/comparisons/business-app/metrics.json) has the size of every chunk and the direct visit for every page, quotes included.
+
+## Repeat the measurements
+
+Run these from a clone of the repository.
+
+```bash
+bun install
+bun run comparisons:build
+bun run --cwd apps/docs dev
+```
+
+The [comparison README](https://github.com/LunarHUE/forms/blob/main/comparisons/README.md#the-business-app) defines every field and shows how to write the results to another folder.
+
+To measure your own app, make a production build, add the next form, and build again. Compare the total, then compare what a first visit downloads. Count the shared code you had to change along with the new page.

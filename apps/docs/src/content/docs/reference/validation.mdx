@@ -5,7 +5,7 @@ section: reference
 order: 4
 ---
 
-Two things make a form validate. A step such as `validate` puts a check on a field, and `withValidation` or `withTimedValidation` in the `pipe` runs the checks. Without the second, checks do nothing.
+Two things make a form validate. A step such as `validate` puts a check on a field, and `withValidation` or `withTimedValidation` in the `pipe` runs the checks. TypeScript reports a field that has a check or a schema when the `pipe` has neither step.
 
 A check returns an error, a list of errors, or `undefined` when the value passes. An error is `{ message: string }`.
 
@@ -182,6 +182,6 @@ if (result.status === "valid") console.log(result.output.email);
 
 ## Where errors go
 
-A field's `errors` has its validation issues first and then the errors set by `setErrors` or `reject`. An edit clears the second kind. Only validation issues block a submit.
+A field's `errors` has its validation issues first and then the errors set by `setErrors` or `reject`. In a form with either validation step, each one can have a `path` next to its `message`. An edit clears the second kind. Only validation issues block a submit.
 
-With `withRows`, an issue inside a row is on the handle of the field it is about, and it follows the row when it moves. The array's own handle has all of them, with a `path` you can use to tell them apart.
+With `withRows`, an issue inside a row is on the handle of the field it is about, and it follows the row when it moves. The array's own handle has all of them, with a `path` you can use to tell them apart. To read only the array's own error, pass `ownError(handle)` as the selector, as in [Rows](../composition/rows).

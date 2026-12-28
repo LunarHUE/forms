@@ -8,6 +8,7 @@ export const SECTION_IDS = [
   "composition",
   "best-practices",
   "recipes",
+  "comparisons",
   "integrations",
   "reference",
 ] as const;
@@ -20,6 +21,7 @@ export const SECTION_LABELS: Record<Section, string> = {
   composition: "Composition",
   "best-practices": "Best practices",
   recipes: "Recipes",
+  comparisons: "Comparisons",
   integrations: "Integrations",
   reference: "Reference",
 };

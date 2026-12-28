@@ -6,6 +6,7 @@ import { defineConfig } from "astro/config";
 import { defaultClientConditions, defaultServerConditions } from "vite";
 
 import { cfBeacon } from "./integrations/cf-beacon";
+import { comparisonPreviews } from "./integrations/comparison-previews";
 import { pagefindIndex } from "./integrations/pagefind";
 import { codeFences } from "./src/lib/mdx/code-fences";
 import { frameworkBlocks } from "./src/lib/mdx/framework-blocks";
@@ -46,6 +47,8 @@ export default defineConfig({
     pagefindIndex(),
     // Cloudflare's beacon, copied to dist/_/b.js when there is a token.
     cfBeacon(cfWebAnalyticsToken),
+    // Reads the comparison previews from disk in dev, so rebuilds show up.
+    comparisonPreviews(),
   ],
   vite: {
     // Vite only exposes PUBLIC_ variables, and this one reaches client code too.

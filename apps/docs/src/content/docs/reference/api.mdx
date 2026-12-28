@@ -15,8 +15,8 @@ Import from the adapter you installed. It re-exports all of `@lunarhue/forms-cor
 | --- | --- |
 | `@lunarhue/forms-react` | `useForm`, the hooks and props helpers, and everything from core. |
 | `@lunarhue/forms-react/legacy` | The fallback for React 16.8 and 17. Your bundler points `#lunarhue/react` at it. Don't import it yourself. |
-| `@lunarhue/forms-core/zod` | `withZod` |
-| `@lunarhue/forms-core/valibot` | `withValibot` |
+| `@lunarhue/forms-core/zod` | `zodReader` |
+| `@lunarhue/forms-core/valibot` | `valibotReader` |
 | `@lunarhue/forms-core/native` | Readers for `FormData` and `URLSearchParams`. |
 
 </Only>
@@ -27,8 +27,8 @@ Import from the adapter you installed. It re-exports all of `@lunarhue/forms-cor
 | --- | --- |
 | `@lunarhue/forms-solid` | `createForm`, the accessors and props helpers for Solid 2, and everything from core. |
 | `@lunarhue/forms-solid/v1` | The same exports for Solid 1.8 and later. |
-| `@lunarhue/forms-core/zod` | `withZod` |
-| `@lunarhue/forms-core/valibot` | `withValibot` |
+| `@lunarhue/forms-core/zod` | `zodReader` |
+| `@lunarhue/forms-core/valibot` | `valibotReader` |
 | `@lunarhue/forms-core/native` | Readers for `FormData` and `URLSearchParams`. |
 
 </Only>
@@ -118,7 +118,7 @@ The signatures in this section leave out most type parameters. Hover a symbol in
 
 | Export | What it does |
 | --- | --- |
-| `withValidation` | Runs the checks on submit. |
+| `withValidation` | Runs the checks on submit. A field with a schema or a check needs this step or the next one. |
 | `withTimedValidation(timing)`, `fieldTiming(options?)` | Also runs them on edits and blurs. |
 | `validate(check)` | Adds a synchronous check to a field. |
 | `validateWith(names, check)` | Adds a check that reads other fields. |
@@ -126,8 +126,11 @@ The signatures in this section leave out most type parameters. Hover a symbol in
 | `validateRows(check)` | Checks a whole array and puts errors on single rows. |
 | `validateWhen(names, test)` | Runs a field's checks only while `test` is true. |
 | `submitWhen(names, test)` | Submits a field only while `test` is true. |
+| `ownError(handle)` | Selects the first error on a list or group itself, without those of the fields inside it. |
 | `schemaField(schema, default?)` | Declares a field from a Standard Schema. |
-| `withSchema(options?)`, `withZod(options?)`, `withValibot(options?)` | Takes schemas in `fields`, or one `schema` for the form. |
+| `withSchema(reader?, options?)` | Takes schemas in `fields`, or what `merge` makes. A reader finds their defaults. |
+| `merge(schema, fields?)` | Makes `fields` from one schema for the form. The second argument changes its fields and adds others. |
+| `zodReader`, `valibotReader` | Readers for `withSchema`, from their own entry points. |
 
 ## Submission
 
@@ -135,7 +138,7 @@ The signatures in this section leave out most type parameters. Hover a symbol in
 
 | Export | What it does |
 | --- | --- |
-| `withReject` | Gives `onSubmit` a `reject` for server errors. |
+| `withReject` | Gives `onSubmit` a `reject` for server errors. Leave the handler with `return reject(errors)`. |
 | `withIntent<Args>()` | Gives `submit` typed arguments. |
 | `withSubmission<Args>()` | Does both. |
 | `withRowErrors` | Lets `reject` name fields inside rows and groups. |
@@ -154,8 +157,9 @@ The signatures in this section leave out most type parameters. Hover a symbol in
 | `withPersist(options)` | Saves drafts in storage. |
 | `withAutosave(options?)` | Submits after the user stops editing. |
 | `withBaselineOnSubmit()` | Marks the form clean after a successful submit. |
-| `withRebase()` | Merges newer server data without losing edits. |
-| `withStore(options)`, `withStoreRebase(options, resolve?)` | Sync with a store your app owns. |
+| `withRebase(rows?)` | Merges newer server data without losing edits. |
+| `rebaseRows` | Makes a rebase merge row by row. Pass it to the step of a form with `withRows`. |
+| `withStore(options)`, `withStoreRebase(options, resolve?)`, `withStoreRebase(options, { rows, resolve? })` | Sync with a store your app owns. |
 | `bindField(field, store, options?)` | Syncs one field. |
 | `withFeature(...)` | Adds an API of your own. |
 
@@ -204,4 +208,4 @@ The signatures in this section leave out most type parameters. Hover a symbol in
 
 ## Native forms and types
 
-[Native forms](./native) covers `parseForm`, `handleFormData` and the readers. [Types](./types) lists every exported type.
+[Native forms](./native) covers `parseForm`, `handleFormData` and the readers. [Types](./types) lists every exported type, starting with the ones for component props.

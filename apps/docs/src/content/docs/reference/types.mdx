@@ -1,6 +1,6 @@
 ---
 title: Types
-description: The exported types, the ones worth writing first.
+description: Exported types, starting with the ones you're most likely to write.
 section: reference
 order: 11
 ---
@@ -12,23 +12,140 @@ Most forms need no type annotations. You write one when a component takes a form
 | Type | Use it for |
 | --- | --- |
 | `FormOf<typeof definition>` | A mounted form of a known definition. |
-| `AnyMountedForm` | A form whose fields you don't read. Narrow it, as in `Pick<AnyMountedForm, "status">`. |
 | `TextFieldView`, `CheckboxFieldView` | The `field` of a component that `textProps` or `checkboxProps` binds. |
-| `FieldView<Handle>` | The `field` of any other component, as in `FieldView<StateHandle<number>>`. |
-| `StateHandle<T>` | The handle of a field in the form or in a group. |
-| `TimedHandle<T>` | The same with `handleBlur` and `pending`, after `withTimedValidation`. |
-| `RowFieldHandle<T>` | The handle of a field in a row. |
-| `EachRows<typeof members>` | The rows of an `each` declaration. |
-| `Row` | The identity of one row. |
+| `FieldView<T>` | The `field` of any other component. `T` is a value or a declaration, as in `FieldView<number>` or `FieldView<typeof email>`. |
+| `SelectFieldView<T>` | The `field` of a select or radio group that is generic over its choices. |
+| `FieldsetView<typeof address>` | The `field` of a component that renders a whole [`fieldset`](./fields#fieldset). |
+| `EachRows<typeof members>`, `Row` | The rows of an `each` declaration, and the identity of one row. |
+| `FormView<{ email: string }>` | Any form with these fields, for a component that [several definitions share](#a-component-that-several-forms-share). |
+| `AnyMountedForm` | A form of any definition. |
+| `AnyMountedForm<[]>` | A form of any definition whose `submit` works without arguments. |
+| `AnyMountedForm<[], Result>` | The same, with the type of what its `onSubmit` returns. |
 
 ```ts
-type RoleView = FieldView<StateHandle<"admin" | "viewer">>;
-
+const address = fieldset({ street: field(""), city: field("") });
 const members = each({ id: field(""), name: field("") }, { keyOf: ({ id }) => id });
+
+interface RoleProps {
+  readonly field: FieldView<"admin" | "viewer">;
+}
+
+interface AddressProps {
+  readonly field: FieldsetView<typeof address>;
+}
 
 interface MemberProps {
   readonly rows: EachRows<typeof members>;
   readonly row: Row;
+}
+```
+
+The value has to match in both directions. A `FieldView<string>` refuses a field of `"admin" | "viewer"`, because the component could write any text to it.
+
+A select that works for any set of choices takes them as a type parameter. `SelectFieldView<T>` lets TypeScript infer `T` from the field, and `NoInfer` keeps the options from widening it.
+
+```ts
+interface SelectProps<T extends string> {
+  readonly field: SelectFieldView<T>;
+  readonly options: readonly NoInfer<T>[];
+}
+```
+
+### Handles
+
+A view is what `form.Field` passes to its child. A function or a hook that edits a field takes the handle instead.
+
+| Type | Use it for |
+| --- | --- |
+| `FieldHandle<T>` | One field in a form, a group or a row. `T` is a value or a declaration. |
+| `FieldsetHandle<typeof address>` | One group in a form, another group or a row. What `form.field` returns for a group with more fields fits too, since its `setValue` merges and keeps them. A larger group in a row, or a prop typed as the `FieldsetHandle` or `FieldsetView` of one, doesn't, since its `setValue` takes the whole group. |
+
+```ts
+const email = field("");
+const address = fieldset({ street: field(""), city: field("") });
+
+const clearEmail = (handle: FieldHandle<typeof email>) => handle.setValue("");
+const clearCity = (handle: FieldsetHandle<typeof address>) => handle.field("city").setValue("");
+```
+
+Both have only what every such handle has. `setValue` takes a whole value, and `handleBlur` is optional. When you need more, name the exact handle.
+
+| Type | What it adds |
+| --- | --- |
+| `StateHandle<T>` | `setValue` with an updater, a patch and options. It doesn't fit a row. |
+| `TimedHandle<T>` | The same with `handleBlur` and `pending`, for a top-level field after `withTimedValidation`. |
+| `RowFieldHandle<T>` | The handle of a field in a row. |
+
+### A component that several forms share
+
+`FormView<Shape>` lists the fields a component needs. Every form that has them fits, whatever other fields and steps its definition has. Each entry is a value or a declaration. A `fieldset` gives a group's handle, and an `each` declaration adds `rows`.
+
+```tsx framework=react
+const lines = each({ description: field(""), price: field("") });
+
+type DocumentForm = FormView<{ customer: string; tax: "0" | "20"; lines: typeof lines }>;
+
+function DocumentFields({ form }: { readonly form: DocumentForm }) {
+  const lineRows = form.rows("lines");
+  const rows = useRows(lineRows);
+  const { status } = useSubmitStatus(form);
+  return (
+    <fieldset disabled={status === "submitting"}>
+      <form.Field name="customer">{(field) => <input {...textProps(field)} />}</form.Field>
+      {rows.map((row) => (
+        <form.Field key={row.id} field={lineRows.field(row, "price")}>{(field) => <input {...textProps(field)} />}</form.Field>
+      ))}
+      <button type="button" onClick={() => lineRows.append()}>Add line</button>
+    </fieldset>
+  );
+}
+```
+
+```tsx framework=solid
+const lines = each({ description: field(""), price: field("") });
+
+type DocumentForm = FormView<{ customer: string; tax: "0" | "20"; lines: typeof lines }>;
+
+function DocumentFields(props: { readonly form: DocumentForm }) {
+  const rows = createRows(props.form.rows("lines"));
+  return (
+    <fieldset disabled={props.form.status().status === "submitting"}>
+      <props.form.Field name="customer">{(field) => <input {...textProps(field)} />}</props.form.Field>
+      <For each={rows()}>
+        {(row) => <props.form.Field field={props.form.rows("lines").field(row, "price")}>{(field) => <input {...textProps(field)} />}</props.form.Field>}
+      </For>
+      <button type="button" onClick={() => props.form.rows("lines").append()}>Add line</button>
+    </fieldset>
+  );
+}
+```
+
+A form doesn't fit when it lacks a field or when a field has other values. A `tax` of any string is refused, since the component would read values it doesn't know. So is a `tax` of only `"0"`, since the component could write `"20"`. The rows of an `each` have to be declared with the same fields, and a row field without a default is refused when the shape's has one. An object field or a `fieldset` may have more fields, since writes to it merge.
+
+The view also has `run` and `status`. To choose other members of `AnyMountedForm`, name them in the second argument, as in `FormView<Shape, "status" | "reset">`, or pass `never` for none. The third argument is the type of the errors, which is `FieldsetError` by default. The handles are `FieldHandle`s, so `setValue` takes a whole value.
+
+Without a component, `FieldsView<Shape>` has only `field` and `rows`, and a headless form fits it too.
+
+### Error types
+
+The errors are `FormError` unless you say otherwise. `TextFieldView<E>` and `CheckboxFieldView<E>` take another type first. `FieldView<T, E>`, `SelectFieldView<T, E>`, `FieldsetView<F, E>`, `FieldHandle<T, E>` and `FieldsetHandle<F, E>` take it second. Use `FieldsetError` to read the `path` that validation gives. A text or checkbox component that ignores errors can take `unknown`.
+
+### A form of any definition
+
+Every mounted form fits `AnyMountedForm`. You can read its state and its fields, whose values are `unknown`. You can't write a field, call `submit` or pass `values` to `reset`, since nothing says which ones the form takes. Pick the members you need, as in `Pick<AnyMountedForm, "status">`.
+
+```ts
+const save = (form: Pick<AnyMountedForm<[]>, "submit">) => form.submit();
+```
+
+`save` refuses a form whose `submit` needs an argument. For a form with [submit arguments](./submission#submit-arguments), list them, as in `AnyMountedForm<[SaveIntent]>`.
+
+Name the result to read it from `submit` or `status`. TypeScript infers it from the form that the caller passes.
+
+```ts
+async function saveThen<Result>(form: Pick<AnyMountedForm<[], Result>, "submit">, onSaved: (result: Result) => void) {
+  const settled = await form.submit();
+  if (settled.status === "succeeded") onSaved(settled.result);
 }
 ```
 
@@ -37,7 +154,8 @@ interface MemberProps {
 | Type | What it is |
 | --- | --- |
 | `InputOf`, `OutputOf`, `PropsOf`, `ResultOf` | The types of a [definition](./definitions#types-from-a-definition). |
-| `FieldsetInput<typeof fields>`, `FieldsetOutput<typeof fields>` | The same for field declarations, before you have a definition. |
+| `FieldInput<typeof email>` | The value a declared field holds while it is edited. |
+| `FieldsetInput<typeof fields>`, `FieldsetOutput<typeof fields>` | The same for a group or a map of fields, and what it submits. |
 | `SubmitContext`, `IntentContext`, `SubmissionContext`, `RowSubmissionContext` | The second argument of `onSubmit`, by [submission step](./submission). |
 
 ## State and results
@@ -64,20 +182,24 @@ interface MemberProps {
 | `ValidatorResult<E>` | What a check returns. |
 | `Many<T>` | One value or a list. |
 | `RowError<Row>`, `RowPath<Row>` | What `validateRows` returns, and its path. |
-| `SubmittedErrors<Values>`, `ErrorPlacement` | What `reject` takes and returns. |
-| `SubmittedRowErrors<Values>`, `RowErrorPlacement`, `UnappliedRowErrors`, `RowErrorPath` | The same after `withRowErrors`. |
+| `Reject<Input>` | The `reject` that `onSubmit` gets. |
+| `SubmittedErrors<Values>`, `ErrorPlacement` | What it takes and returns. |
+| `RowReject<Input>`, `SubmittedRowErrors<Values>`, `RowErrorPlacement`, `UnappliedRowErrors`, `RowErrorPath` | The same after `withRowErrors`. |
 
 ## Options and callbacks
 
 | Type | What it is |
 | --- | --- |
+| `Fieldset` | A map of field declarations, such as what `fieldset` and `each` take. |
 | `Field`, `FieldCheck`, `EachOptions`, `Mask` | A declared field, a check, the options of `each` and what `mask` takes. |
 | `AsyncFieldCheck`, `AsyncCheckContext` | A check for `validateAsync`, and its second argument. |
 | `FieldsetTimingOptions`, `ValidateTiming` | The options of `fieldTiming`, and its `on`. |
-| `SchemaOptions`, `DefaultOf` | The options of `withSchema`, and its `defaultOf`. |
+| `SchemaReader`, `ReaderOptions` | A reader for `withSchema`, and what it takes beside `zodReader` or `valibotReader`. |
+| `DefaultOf`, `ListKeys` | The `defaultOf` and `keysOf` of both. |
 | `PersistOptions`, `StorageLike` | The options of `withPersist`, and its storage. |
 | `AutosaveOptions` | The options of `withAutosave`. |
 | `StoreBinding<Values>`, `StorePatch<Values>` | The options of `withStore`, and one entry of its `patches`. |
+| `StoreRebaseOptions`, `RebaseRows` | The second argument of `withStoreRebase`, and the type of `rebaseRows`. |
 | `FieldStore<T>`, `BindFieldOptions`, `BindableField<T>` | The arguments of `bindField`. |
 | `FormRebase<Values>`, `FormRebaseResult`, `RebaseConflict`, `RebaseDecision` | `form.rebase`, what it returns, and what its resolver gets and returns. |
 | `ConfigOption` | The base of an option for `configOption`. |
@@ -110,6 +232,8 @@ A feature or define helper of your own can be generic over definitions and forms
 | --- | --- |
 | `HeadlessForm<Values, Result>` | A form without its adapter. This is what a feature's setup gets. |
 | `MountableDefinition` | Any definition that can be mounted. |
+| `ResolveArgs<PropsOf<Definition>>` | The arguments after the definition, which are none when it takes no props. |
+| `FieldHandles<Values>` | The `field` of a form with these values. Use it or `FormOf<typeof definition>["field"]` for a parameter. A generic function type of your own doesn't fit. |
 | `FormFrom<Definition>` | The headless form of a definition. |
 | `CheckFeature<Name, Definition>` | Refuses a definition whose forms already have `Name`. |
 | `FeaturedDefinition<Definition, Added>` | A definition with a feature's API added. |
@@ -125,15 +249,36 @@ const withValues = <D extends MountableDefinition>(definition: D & CheckFeature<
   withFeature<D, "values", () => InputOf<D>>(definition, "values", (form) => () => form.get().values);
 ```
 
+A hook that mounts any definition returns `FormOf<D>`, so its caller gets that form's own types.
+
+```tsx framework=react
+export function useSavedForm<D extends MountableDefinition>(definition: D, ...props: ResolveArgs<PropsOf<D>>): FormOf<D> {
+  const form = useForm(definition, ...props);
+  const { status } = useSubmitStatus(form);
+  useEffect(() => {
+    if (status === "succeeded") console.log("Saved");
+  }, [status]);
+  return form;
+}
+```
+
+```tsx framework=solid
+export function createLoggedForm<D extends MountableDefinition>(definition: D, ...props: ResolveArgs<PropsOf<D>>): FormOf<D> {
+  const form = createForm(definition, ...props);
+  onCleanup(form.subscribe((state) => console.log(state.values)));
+  return form;
+}
+```
+
 ## Types you don't write
 
-If your package emits declarations, `tsc` writes these into them. They are exported so that it can. You'll see them in hovers, and you can ignore the names.
+If your package emits declarations, `tsc` writes these into them. They are exported so that it can. You'll see them in hovers, and you can ignore the names. `CheckedField` marks a field that has a check, which is how a form without a validation step refuses it. `UncheckedField` marks the others.
 
-- Definitions: `DefinitionInstance`, `DefinitionTypes`, `ResolveArgs`, `ResolvedDefinition`, `ExtendedDefine`, `ExtendedDefinition`, `OptionStep`, `FieldsDefine`, `FieldsDefinition`, `FieldsOption`, `RowsDefine`, `RowsDefinition`, `ValidatedDefine`, `ValidatedDefinition`, `ValidatedKind`, `TimedDefine`, `TimedDefinition`.
-- Fields and handles: `DefaultField`, `DefaultFactory`, `SchemaField`, `DefaultSchemaField`, `EachField`, `FieldGroup`, `FieldGroupBrand`, `FieldsetDefaults`, `ConditionalField`, `DependentField`, `ReadingField`, `AsyncField`, `AsyncStep`, `MaskMembers`, `FieldHandles`, `FieldsetHandles`, `FieldsetMembers`, `NestedMembers`.
+- Definitions: `DefinitionInstance`, `DefinitionTypes`, `ResolvedDefinition`, `ExtendedDefine`, `ExtendedDefinition`, `OptionStep`, `FieldsDefine`, `FieldsDefinition`, `FieldsOption`, `RowsDefine`, `RowsDefinition`, `ValidatedDefine`, `ValidatedDefinition`, `ValidatedKind`, `ValidatedMembers`, `TimedDefine`, `TimedDefinition`.
+- Fields and handles: `CheckedField`, `UncheckedField`, `DefaultField`, `DefaultFactory`, `SchemaField`, `DefaultSchemaField`, `EachField`, `FieldGroup`, `FieldGroupBrand`, `FieldsetDefaults`, `ConditionalField`, `DependentField`, `ReadingField`, `AsyncField`, `AsyncStep`, `MaskMembers`, `FieldsetHandles`, `FieldsetMembers`, `NestedMembers`, `ViewHandle`, `ViewHandles`, `ViewFieldComponent`.
 - Rows: `KeyedRows`, `NestedRows`, `FieldsetRows`, `AppendRow`, `FormRows`, `RowsMember`, `RowFieldsetHandles`, `RowNestedMembers`.
 - Timing: `FieldTimingSource`, `TimedHandles`, `TimedMembers`, `WholeTimedMembers`, `NestedBlur`, `BlurOf`, `ScopedOutput`.
-- Schemas: `SchemaDefine`, `SchemaFields`, `SchemaFieldset`, `SchemaFormDefinition`, `SchemaFormMembers`, `FormFields`, `FormOutput`.
+- Schemas: `SchemaDefine`, `SchemaFields`, `SchemaFieldset`, `SchemaFormDefinition`, `SchemaFormMembers`, `FormFields`, `FormOutput`, `Merged`, `LibraryReader`, `ListsKeys`.
 - Submission: `SubmissionStep`, `SubmissionDefine`, `SubmissionDefinition`, `SubmissionFieldsDefine`, `SubmissionRowsDefine`, `SubmissionSchemaDefine`, `SubmissionValidatedDefine`, `ValidatedSubmissionDefinition`, `ResolvedSubmission`, `SubmissionForm`, `SubmitCall`, `RejectKind`.
-- Features: `CustomFeatureStep`, `HistoryStep`, `PersistStep`, `AutosaveStep`, `BaselineStep`, `StoreStep`, `StoreRebaseStep`, `PerForm`, `FeatureError`, `RawThrownError`.
+- Features: `CustomFeatureStep`, `HistoryStep`, `PersistStep`, `AutosaveStep`, `BaselineStep`, `RebaseStep`, `StoreStep`, `StoreRebaseStep`, `PerForm`, `FeatureError`, `RawThrownError`.
 - UI: `BoundUI`, `ExtendedUI`, `UIStep`, `WithUI`, `UIValuesFactory`, `UIFieldsFactory`, `UICheckedFactory`, `UISchemaFactory`, `UISubmissionFactory`, `UISubmissionFieldsFactory`, `UISubmissionRowsFactory`, `UISubmissionCheckedFactory`, `UISubmissionSchemaFactory`.

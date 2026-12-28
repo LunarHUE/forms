@@ -145,8 +145,7 @@ export function SearchPalette() {
   if (import.meta.env.DEV) message = "Search works in the built site. Run bun run build, then bun run preview.";
   else if (status === "unavailable") message = "Search is unavailable. Reload the page to try again.";
   else if (status === "loading") message = "Loading the search index…";
-  else if (!query.trim()) message = `Search the ${label} docs.`;
-  else if (searched && shown.length === 0) message = `No results for "${searched}".`;
+  else if (query.trim() && searched && shown.length === 0) message = `No results for "${searched}".`;
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>

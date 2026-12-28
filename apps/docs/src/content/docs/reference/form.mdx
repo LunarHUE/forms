@@ -137,6 +137,18 @@ Each one clears the flags, the errors and the status. To take new server data wi
 | An object | A patch that is merged one level deep, or a whole value with `{ replace: true }`. |
 | An array | The whole array. |
 
+When the name is a union, the handle may be any of those fields. You can read it. You can write it if the fields have the same type, and otherwise you narrow the name first.
+
+```ts
+function clear(name: "city" | "guests") {
+  console.log(form.field(name).get().value); // string | number
+  if (name === "city") form.field(name).setValue("");
+  else form.field(name).setValue(0);
+}
+```
+
 A write counts as a user edit, which clears errors set by hand and can run checks. Pass `{ edited: false }` for one that isn't.
 
 For a list you render, use [`rows`](./fields#withrows) instead of writing the array.
+
+A handle's errors have a `message`. In a form with validation they can also have a `path`. To take a handle as a prop or a parameter, see [`FieldHandle` and `FieldsetHandle`](./types#for-component-props).

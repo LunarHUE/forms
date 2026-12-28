@@ -161,9 +161,21 @@ export const loggedNote = withFeatures(note, withHistory(), withChangeLog((names
 
 A feature that writes to certain fields asks for `field` as well. List `get` along with it, as in `Pick<HeadlessForm<{ title: string }, unknown>, "field" | "get">`.
 
+## Only listen
+
+A feature doesn't need an API. If its setup returns nothing, the form's type has no member for it:
+
+```ts
+export const trackedNote = withFeature(note, "track", (form, onConnect) => {
+  onConnect(() => form.subscribe(({ values }) => console.log(values.title)));
+});
+```
+
+The built-in `withPersist`, `withStore` and `withBaselineOnSubmit` work this way too, so there is no `form.persist`.
+
 ## Choose a name
 
-The name becomes a member of the form. TypeScript refuses one that is taken, such as `reset`. `connection` and `journal` are reserved too.
+The name becomes a member of the form, unless the setup returns nothing. Either way no other feature can use it. TypeScript refuses one that is taken, such as `reset`. `connection` and `journal` are reserved too.
 
 A function works as an API when there is only one thing to do. Return it from the setup, and the call is `form.clearTitle()`.
 

@@ -1,0 +1,40 @@
+---
+title: Comparing search and filter forms
+navTitle: Search and filters
+description: Compare a native GET form, read on the server with LunarHUE Forms or URLSearchParams, against the same search in four React form libraries.
+section: comparisons
+order: 5
+frameworks: [react]
+---
+
+import SearchComparison from "@/components/comparisons/SearchComparison.astro";
+
+This search suits a native GET form. Nothing needs checking while you type, and the filters live in the URL, so Back, a reload and a shared link all work. If your app already loads a form library, using it here costs little extra. For a search bar alone, you often wouldn't reach for one.
+
+<SearchComparison />
+
+## Native GET
+
+The browser submits the form. A server reads the URL and sends back HTML, with no JavaScript for the browser. The two `server.ts` files share the page and the trails, and differ only in how they read the URL.
+
+- `level` is a group of checkboxes with one name, so the URL can repeat it. `multiple()` and `getAll("level")` both return every value.
+- `dogs` is missing from the URL when it isn't ticked. `checkbox()` and `has("dogs")` both check for the name, so `?dogs=false` counts as ticked.
+- `maxKm` is an optional whole number. `Number("")` is 0, so a blank field would become a limit of 0 km. `integer()` returns `undefined` for blank, malformed and unsafe numbers. The plain version has its own function for that.
+
+Without the number, `URLSearchParams` is enough. `parseForm` starts to help when you have several forms or number fields, and the same parser also reads `FormData`. [Native forms](../basics/native) covers the readers, including how to write your own.
+
+## React
+
+These versions search in the browser. The form library holds the inputs, and `client.tsx` writes the URL, reads it back and handles Back and Forward. The GET versions leave all of that to the browser.
+
+A browser can also keep a server's previous page in memory and show it on Back exactly as you left it, with text you typed after that search. The React versions always fill the form from the URL.
+
+React Hook Form collects the **Level** checkboxes from inputs that share a name, and Formisch does the same for an array in its schema. The LunarHUE Forms and TanStack Form versions add and remove values in an array.
+
+React earns its place once the results update as somebody types, or when the page must keep other state during a search.
+
+## How we tested and measured
+
+The **Native GET** sizes count code that stays on a server. The **React** sizes count JavaScript that a visitor downloads. Don't compare one with the other.
+
+All six versions pass the same [browser test](https://github.com/LunarHUE/forms/blob/main/apps/docs/tests/search-comparison.spec.ts). It also serves both `GET` functions over HTTP to a browser with JavaScript turned off.

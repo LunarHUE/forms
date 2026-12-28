@@ -5,6 +5,7 @@ import { render } from "astro:content";
 import { mdxComponents } from "@/components/mdx";
 import Article from "@/components/page/Article.astro";
 import Shell from "@/components/shell/Shell.astro";
+import { comparisonVersions } from "@/lib/comparison-versions";
 import { getDocs, toNavPage, type DocEntry } from "@/lib/content";
 import { AVAILABLE_FRAMEWORKS, frameworkLabel, type Framework } from "@/lib/frameworks";
 import { lastCommitDate } from "@/lib/git";
@@ -97,6 +98,7 @@ const meta: PageMeta = {
     data-pagefind-meta={`section:${SECTION_LABELS[section]}`}
   >
     <Article
+      wide={section === "comparisons"}
       title={title}
       description={description}
       breadcrumb={[{ label: SECTION_LABELS[section] }, { label: title }]}
@@ -105,6 +107,7 @@ const meta: PageMeta = {
       next={next}
       markdown={markdown}
       lastUpdated={lastUpdated}
+      versions={section === "comparisons" ? comparisonVersions(entry.id.replace(/^comparisons\//, "")) : undefined}
     >
       <Content components={mdxComponents} />
     </Article>

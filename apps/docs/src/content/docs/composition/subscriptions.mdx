@@ -170,6 +170,30 @@ The child of `Subscribe` runs once and gets an accessor, so call it: `length()`.
 
 </Only>
 
+## Subscribe in a child component
+
+Pass a child the handle of what it shows, and let it subscribe. `FieldHandle` types the prop for a field in a form, a group or a row:
+
+```tsx framework=react
+import { type FieldHandle, useFieldState } from "@lunarhue/forms-react";
+
+function Price({ price }: { price: FieldHandle<number> }) {
+  const { value } = useFieldState(price);
+  return <p>{value.toFixed(2)}</p>;
+}
+```
+
+```tsx framework=solid
+import { createFieldState, type FieldHandle } from "@lunarhue/forms-solid";
+
+function Price(props: { price: FieldHandle<number> }) {
+  const state = createFieldState(props.price);
+  return <p>{state().value.toFixed(2)}</p>;
+}
+```
+
+`<Price price={form.field("price")} />` compiles, and `form.field("product")` in its place doesn't. Typing in `product` doesn't update `Price`. For a group, use `FieldsetHandle` and subscribe to the [fields inside it](./fieldsets#show-the-state-of-a-group).
+
 ## Subscribe outside components
 
 `select` returns an object with `get` and `subscribe`, for code that isn't a component:

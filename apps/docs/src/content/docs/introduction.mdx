@@ -5,7 +5,28 @@ section: start
 order: 1
 ---
 
-Forms keeps a form's values, errors and submission state outside your components. You define the form once, then bind its fields to your own markup. There are no styled inputs to override.
+Which kind of form you need depends on when your application needs the values the user types.
+
+## Read values on submit
+
+A search box has an **Include archived** checkbox. If nothing happens until the user presses Search, the browser can hold both values. Give the controls names and read them together on submit.
+
+```ts title="search.ts"
+import { checkbox, parseForm, text } from "@lunarhue/forms-core/native";
+
+const readSearch = parseForm({ q: text(), archived: checkbox() });
+
+const query = readSearch(new URLSearchParams("q=lathe"));
+// { q: "lathe", archived: false }
+```
+
+The same reader accepts `FormData` from a form or a server request. If that's all you need, go straight to [Native forms](basics/native).
+
+## React to edits
+
+If the search page shows a live count of matching articles and lets the user reset several filters together, use a reactive form. It gives those controls a shared state. Each component can [subscribe to the values it displays](composition/subscriptions).
+
+You can also use a reactive form to show validation errors next to the inputs. Try submitting this sign-up form with an empty name. You'll see **Required**. Enter a name and submit again to clear the error.
 
 You start with `define` and add steps with `pipe`. Here `withFields` declares fields and `withValidation` checks them on submit:
 
@@ -96,12 +117,6 @@ export function SignUp() {
 
 TypeScript reads the field names and value types from `fields`, so `<form.Field name="nmae">` doesn't compile. Steps you don't import can be left out of your bundle.
 
-## Do you need a form definition?
-
-A search box or a plain contact form often doesn't. If you only read values on submit, the [native form helpers](basics/native) turn `FormData` into a typed object without any form state.
-
-Define a form when your interface reacts to values before submit, shows an error beside each field, or edits a list of rows.
-
 ## Where to go next
 
 1. [Install](install) the package for your framework.
@@ -109,8 +124,16 @@ Define a form when your interface reacts to values before submit, shows an error
 3. Pick when errors appear in [Validation](basics/validation), or validate with [a schema](basics/schema-validation).
 4. Handle server errors and several submit buttons in [Submit](basics/submit).
 
+Upgrading an app from 0.2? Follow the [migration guide](migration).
+
 Once you repeat the same label, input and error markup, move it into [field components](composition/field-components). For nested objects and lists, read [Fieldsets](composition/fieldsets) and [Rows](composition/rows).
 
 For a larger project, start with [where to define a form](best-practices/definitions-and-lifecycle)
 and [how to keep bundles small](best-practices/bundling-and-splitting).
 If you use a coding assistant, [give it the guide for your installed version](integrations/ai).
+
+<Only framework="react">
+
+Want to compare approaches? See the same form in LunarHUE Forms, TanStack Form, React Hook Form, Formisch and native HTML/JS. Start with [login](comparisons/login), then try [registration](comparisons/registration), [account settings](comparisons/account-settings) or an [invoice](comparisons/invoice).
+
+</Only>

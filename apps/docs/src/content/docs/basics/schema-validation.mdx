@@ -14,14 +14,14 @@ A schema can replace your `fields` declaration. It gives the form its types, its
 
 ## Use Zod
 
-Add `withZod()` after the validation step, then pass `schema` instead of `fields`:
+Add `withSchema(zodReader)` after the validation step, then put `merge(schema)` in `fields`:
 
 ```ts title="invite.ts" framework=react
-import { define, pipe, withFields, withValidation } from "@lunarhue/forms-react";
-import { withZod } from "@lunarhue/forms-core/zod";
+import { define, merge, pipe, withFields, withSchema, withValidation } from "@lunarhue/forms-react";
+import { zodReader } from "@lunarhue/forms-core/zod";
 import { z } from "zod";
 
-const defineForm = pipe(define, withFields, withValidation, withZod());
+const defineForm = pipe(define, withFields, withValidation, withSchema(zodReader));
 
 const inviteSchema = z.object({
   email: z.email("Enter a valid email"),
@@ -29,18 +29,18 @@ const inviteSchema = z.object({
 });
 
 export const invite = defineForm({
-  schema: inviteSchema,
+  fields: merge(inviteSchema),
   defaultValues: { email: "" },
   onSubmit: (values) => console.log(values.email, values.role),
 });
 ```
 
 ```ts title="invite.ts" framework=solid
-import { define, pipe, withFields, withValidation } from "@lunarhue/forms-solid";
-import { withZod } from "@lunarhue/forms-core/zod";
+import { define, merge, pipe, withFields, withSchema, withValidation } from "@lunarhue/forms-solid";
+import { zodReader } from "@lunarhue/forms-core/zod";
 import { z } from "zod";
 
-const defineForm = pipe(define, withFields, withValidation, withZod());
+const defineForm = pipe(define, withFields, withValidation, withSchema(zodReader));
 
 const inviteSchema = z.object({
   email: z.email("Enter a valid email"),
@@ -48,13 +48,13 @@ const inviteSchema = z.object({
 });
 
 export const invite = defineForm({
-  schema: inviteSchema,
+  fields: merge(inviteSchema),
   defaultValues: { email: "" },
   onSubmit: (values) => console.log(values.email, values.role),
 });
 ```
 
-The form starts with the defaults your schema declares. `defaultValues` supplies the others, and TypeScript asks for the ones that are missing. A plain `z.string()` has no default, so give it one here even when it is `""`.
+The form starts with the defaults your schema declares. `defaultValues` supplies the others, and TypeScript asks for the ones that are missing. A plain `z.string()` has no default, so give it one here even when it is `""`. An optional key needs one too, such as `nickname: undefined`.
 
 You render the form as usual, with `<form.Field name="email">`. Each error appears on the field its path names.
 
@@ -64,14 +64,14 @@ Swap `withValidation` for `withTimedValidation(fieldTiming())` to [check on blur
 
 <Install packages="@lunarhue/forms-core valibot" />
 
-`withValibot()` works the same way. It reads defaults from the second argument of `v.optional`:
+Pass `valibotReader` instead. It reads defaults from the second argument of `v.optional`:
 
 ```ts title="invite-valibot.ts" framework=react
-import { define, pipe, withFields, withValidation } from "@lunarhue/forms-react";
-import { withValibot } from "@lunarhue/forms-core/valibot";
+import { define, merge, pipe, withFields, withSchema, withValidation } from "@lunarhue/forms-react";
+import { valibotReader } from "@lunarhue/forms-core/valibot";
 import * as v from "valibot";
 
-const defineForm = pipe(define, withFields, withValidation, withValibot());
+const defineForm = pipe(define, withFields, withValidation, withSchema(valibotReader));
 
 const inviteSchema = v.object({
   email: v.pipe(v.string(), v.email("Enter a valid email")),
@@ -79,18 +79,18 @@ const inviteSchema = v.object({
 });
 
 export const invite = defineForm({
-  schema: inviteSchema,
+  fields: merge(inviteSchema),
   defaultValues: { email: "" },
   onSubmit: (values) => console.log(values.email, values.role),
 });
 ```
 
 ```ts title="invite-valibot.ts" framework=solid
-import { define, pipe, withFields, withValidation } from "@lunarhue/forms-solid";
-import { withValibot } from "@lunarhue/forms-core/valibot";
+import { define, merge, pipe, withFields, withSchema, withValidation } from "@lunarhue/forms-solid";
+import { valibotReader } from "@lunarhue/forms-core/valibot";
 import * as v from "valibot";
 
-const defineForm = pipe(define, withFields, withValidation, withValibot());
+const defineForm = pipe(define, withFields, withValidation, withSchema(valibotReader));
 
 const inviteSchema = v.object({
   email: v.pipe(v.string(), v.email("Enter a valid email")),
@@ -98,7 +98,7 @@ const inviteSchema = v.object({
 });
 
 export const invite = defineForm({
-  schema: inviteSchema,
+  fields: merge(inviteSchema),
   defaultValues: { email: "" },
   onSubmit: (values) => console.log(values.email, values.role),
 });
@@ -106,51 +106,63 @@ export const invite = defineForm({
 
 ## Use another library
 
-`withSchema()` takes any [Standard Schema](https://standardschema.dev), such as one from ArkType. Import it from your framework package. A Standard Schema can't report its defaults, so list every starting value in `defaultValues`:
+Without a reader, `withSchema()` takes any [Standard Schema](https://standardschema.dev), such as one from ArkType. A Standard Schema can't report its defaults, so list every starting value in `defaultValues`:
 
 ```ts title="contact.ts" framework=react
-import { define, pipe, withFields, withSchema, withValidation } from "@lunarhue/forms-react";
+import { define, merge, pipe, withFields, withSchema, withValidation } from "@lunarhue/forms-react";
 import { z } from "zod";
 
 const defineForm = pipe(define, withFields, withValidation, withSchema());
 
 export const contact = defineForm({
   // Any Standard Schema works here.
-  schema: z.object({ email: z.email(), message: z.string().min(1, "Write a message") }),
+  fields: merge(z.object({ email: z.email(), message: z.string().min(1, "Write a message") })),
   defaultValues: { email: "", message: "" },
   onSubmit: (values) => console.log(values),
 });
 ```
 
 ```ts title="contact.ts" framework=solid
-import { define, pipe, withFields, withSchema, withValidation } from "@lunarhue/forms-solid";
+import { define, merge, pipe, withFields, withSchema, withValidation } from "@lunarhue/forms-solid";
 import { z } from "zod";
 
 const defineForm = pipe(define, withFields, withValidation, withSchema());
 
 export const contact = defineForm({
   // Any Standard Schema works here.
-  schema: z.object({ email: z.email(), message: z.string().min(1, "Write a message") }),
+  fields: merge(z.object({ email: z.email(), message: z.string().min(1, "Write a message") })),
   defaultValues: { email: "", message: "" },
   onSubmit: (values) => console.log(values),
 });
 ```
+
+Without a reader, the second argument of `merge` can change the schema's fields but not add any, because nothing tells the form which names the schema has. TypeScript refuses an added field.
+
+<Callout type="warning" title="Untyped JavaScript">
+
+Without a reader, a field you add in plain JavaScript goes to the schema like the others. A schema that strips unknown keys, as `z.object` does, then drops its value without an error, and `onSubmit` never gets it.
+
+</Callout>
+
+To add fields, pass `zodReader` or `valibotReader`. For another library, pass a `keysOf` that lists the schema's names, as in `withSchema({ keysOf: (schema) => (schema === contactSchema ? ["email", "message"] : undefined) })`. See [Schemas a reader can't list](../reference/schemas#schemas-a-reader-cant-list).
 
 ## Submit a different type
 
 Fields hold the schema's input, and `onSubmit` gets its output. That lets a text input submit a number:
 
 ```ts title="seats.ts" framework=react
-import { define, type InputOf, type OutputOf, pipe, withFields, withValidation } from "@lunarhue/forms-react";
-import { withZod } from "@lunarhue/forms-core/zod";
+import { define, type InputOf, merge, type OutputOf, pipe, withFields, withSchema, withValidation } from "@lunarhue/forms-react";
+import { zodReader } from "@lunarhue/forms-core/zod";
 import { z } from "zod";
 
-const defineForm = pipe(define, withFields, withValidation, withZod());
+const defineForm = pipe(define, withFields, withValidation, withSchema(zodReader));
 
 export const seats = defineForm({
-  schema: z.object({
-    seats: z.string().regex(/^[1-9]\d*$/, "Enter a whole number above 0").transform(Number).prefault("1"),
-  }),
+  fields: merge(
+    z.object({
+      seats: z.string().regex(/^[1-9]\d*$/, "Enter a whole number above 0").transform(Number).prefault("1"),
+    }),
+  ),
   onSubmit: (values, { input }) => console.log(values.seats + 1, input.seats),
 });
 
@@ -159,16 +171,18 @@ export type SeatsOutput = OutputOf<typeof seats>; // { seats: number }
 ```
 
 ```ts title="seats.ts" framework=solid
-import { define, type InputOf, type OutputOf, pipe, withFields, withValidation } from "@lunarhue/forms-solid";
-import { withZod } from "@lunarhue/forms-core/zod";
+import { define, type InputOf, merge, type OutputOf, pipe, withFields, withSchema, withValidation } from "@lunarhue/forms-solid";
+import { zodReader } from "@lunarhue/forms-core/zod";
 import { z } from "zod";
 
-const defineForm = pipe(define, withFields, withValidation, withZod());
+const defineForm = pipe(define, withFields, withValidation, withSchema(zodReader));
 
 export const seats = defineForm({
-  schema: z.object({
-    seats: z.string().regex(/^[1-9]\d*$/, "Enter a whole number above 0").transform(Number).prefault("1"),
-  }),
+  fields: merge(
+    z.object({
+      seats: z.string().regex(/^[1-9]\d*$/, "Enter a whole number above 0").transform(Number).prefault("1"),
+    }),
+  ),
   onSubmit: (values, { input }) => console.log(values.seats + 1, input.seats),
 });
 
@@ -178,85 +192,179 @@ export type SeatsOutput = OutputOf<typeof seats>; // { seats: number }
 
 After a Zod transform, use `.prefault()` for the starting value. `.default()` there is an output, which the field can't hold. In `onSubmit`, `input` still has the text the user typed.
 
-## Add checks to a schema form
+### Coerce text to a number
 
-`fields` adds a starting value or extra checks to a field the schema already has. `extraFields` adds one the schema doesn't know:
+`z.coerce.number()` accepts anything, so its input type is `unknown` and `textProps` refuses the field. Write `z.coerce.number<string>()` to say that the field holds text:
 
-```ts title="account.ts" framework=react
-import { define, field, pipe, validate, withFields, withValidation } from "@lunarhue/forms-react";
-import { withZod } from "@lunarhue/forms-core/zod";
+```ts title="tickets.ts" framework=react
+import { define, merge, pipe, withFields, withSchema, withValidation } from "@lunarhue/forms-react";
+import { zodReader } from "@lunarhue/forms-core/zod";
 import { z } from "zod";
 
-const defineForm = pipe(define, withFields, withValidation, withZod());
+const defineForm = pipe(define, withFields, withValidation, withSchema(zodReader));
+
+export const tickets = defineForm({
+  fields: merge(
+    z.object({
+      count: z.coerce.number<string>("Enter a number").int("Enter a whole number").min(1, "Enter at least 1"),
+    }),
+  ),
+  defaultValues: { count: "1" },
+  onSubmit: ({ count }) => console.log(count + 1), // A number
+});
+```
+
+```ts title="tickets.ts" framework=solid
+import { define, merge, pipe, withFields, withSchema, withValidation } from "@lunarhue/forms-solid";
+import { zodReader } from "@lunarhue/forms-core/zod";
+import { z } from "zod";
+
+const defineForm = pipe(define, withFields, withValidation, withSchema(zodReader));
+
+export const tickets = defineForm({
+  fields: merge(
+    z.object({
+      count: z.coerce.number<string>("Enter a number").int("Enter a whole number").min(1, "Enter at least 1"),
+    }),
+  ),
+  defaultValues: { count: "1" },
+  onSubmit: ({ count }) => console.log(count + 1), // A number
+});
+```
+
+Coercion turns an empty input into `0`. Here `min(1)` refuses that. If `0` is a valid answer, check the text with a regex and a transform as above, so that a blank isn't submitted as zero.
+
+## Add checks to a schema form
+
+The second argument of `merge` holds fields. A name the schema has gets your starting value and extra checks. Any other name adds a field to the form. Your editor suggests the schema's names as you type:
+
+```ts title="account.ts" framework=react
+import { define, field, merge, pipe, validate, withFields, withSchema, withValidation } from "@lunarhue/forms-react";
+import { zodReader } from "@lunarhue/forms-core/zod";
+import { z } from "zod";
+
+const defineForm = pipe(define, withFields, withValidation, withSchema(zodReader));
 
 const notReserved = validate((name: string) => (name === "admin" ? { message: "That name is reserved" } : undefined));
 const accepted = validate((terms: boolean) => (terms ? undefined : { message: "Accept the terms" }));
 
 export const account = defineForm({
-  schema: z.object({ username: z.string().min(3, "Use at least 3 characters") }),
-  fields: { username: field("", notReserved) },
-  extraFields: { terms: field(false, accepted) },
+  fields: merge(z.object({ username: z.string().min(3, "Use at least 3 characters") }), {
+    username: field("", notReserved),
+    terms: field(false, accepted),
+  }),
   onSubmit: (values) => console.log(values.username, values.terms),
 });
 ```
 
 ```ts title="account.ts" framework=solid
-import { define, field, pipe, validate, withFields, withValidation } from "@lunarhue/forms-solid";
-import { withZod } from "@lunarhue/forms-core/zod";
+import { define, field, merge, pipe, validate, withFields, withSchema, withValidation } from "@lunarhue/forms-solid";
+import { zodReader } from "@lunarhue/forms-core/zod";
 import { z } from "zod";
 
-const defineForm = pipe(define, withFields, withValidation, withZod());
+const defineForm = pipe(define, withFields, withValidation, withSchema(zodReader));
 
 const notReserved = validate((name: string) => (name === "admin" ? { message: "That name is reserved" } : undefined));
 const accepted = validate((terms: boolean) => (terms ? undefined : { message: "Accept the terms" }));
 
 export const account = defineForm({
-  schema: z.object({ username: z.string().min(3, "Use at least 3 characters") }),
-  fields: { username: field("", notReserved) },
-  extraFields: { terms: field(false, accepted) },
+  fields: merge(z.object({ username: z.string().min(3, "Use at least 3 characters") }), {
+    username: field("", notReserved),
+    terms: field(false, accepted),
+  }),
   onSubmit: (values) => console.log(values.username, values.terms),
 });
 ```
 
-The schema runs first, and your check runs only if the schema accepts that field.
+The schema runs first, and your check runs only if the schema accepts that field. The schema never gets `terms`. `onSubmit` receives it beside the schema's output.
+
+Write your fields inside `merge`. Spreading its result next to other fields is an error.
+
+## Declare the fields of a preprocessed schema
+
+`z.preprocess` around an object takes `unknown`, so the schema can't name the form's fields. List every one in `merge`:
+
+```ts title="person.ts" framework=react
+import { define, field, merge, pipe, withFields, withSchema, withValidation } from "@lunarhue/forms-react";
+import { zodReader } from "@lunarhue/forms-core/zod";
+import { z } from "zod";
+
+const defineForm = pipe(define, withFields, withValidation, withSchema(zodReader));
+
+const trimAll = (input: unknown) =>
+  typeof input === "object" && input !== null
+    ? Object.fromEntries(Object.entries(input).map(([key, value]) => [key, typeof value === "string" ? value.trim() : value]))
+    : input;
+
+export const person = defineForm({
+  fields: merge(z.preprocess(trimAll, z.object({ name: z.string().min(1, "Required"), city: z.string() })), { name: field(""), city: field("") }),
+  onSubmit: ({ name, city }) => console.log(name, city), // Trimmed
+});
+```
+
+```ts title="person.ts" framework=solid
+import { define, field, merge, pipe, withFields, withSchema, withValidation } from "@lunarhue/forms-solid";
+import { zodReader } from "@lunarhue/forms-core/zod";
+import { z } from "zod";
+
+const defineForm = pipe(define, withFields, withValidation, withSchema(zodReader));
+
+const trimAll = (input: unknown) =>
+  typeof input === "object" && input !== null
+    ? Object.fromEntries(Object.entries(input).map(([key, value]) => [key, typeof value === "string" ? value.trim() : value]))
+    : input;
+
+export const person = defineForm({
+  fields: merge(z.preprocess(trimAll, z.object({ name: z.string().min(1, "Required"), city: z.string() })), { name: field(""), city: field("") }),
+  onSubmit: ({ name, city }) => console.log(name, city), // Trimmed
+});
+```
+
+TypeScript asks for fields when there are none, but it can't tell if you leave one out. `onSubmit` still gets the schema's output type.
+
+The form throws when it is made if you list a name that the inner object lacks. If your function renames keys, tell the form what goes in with [`keysOf`](../reference/schemas#schemas-a-reader-cant-list).
 
 ## Compare fields in a schema
 
 Give a refinement a `path` so its error lands on a field:
 
 ```ts title="passwords.ts" framework=react
-import { define, pipe, withFields, withValidation } from "@lunarhue/forms-react";
-import { withZod } from "@lunarhue/forms-core/zod";
+import { define, merge, pipe, withFields, withSchema, withValidation } from "@lunarhue/forms-react";
+import { zodReader } from "@lunarhue/forms-core/zod";
 import { z } from "zod";
 
-const defineForm = pipe(define, withFields, withValidation, withZod());
+const defineForm = pipe(define, withFields, withValidation, withSchema(zodReader));
 
 export const passwords = defineForm({
-  schema: z
-    .object({ password: z.string().min(12, "Use at least 12 characters"), confirm: z.string() })
-    .refine(({ password, confirm }) => password === confirm, {
-      path: ["confirm"],
-      message: "The passwords don't match",
-    }),
+  fields: merge(
+    z
+      .object({ password: z.string().min(12, "Use at least 12 characters"), confirm: z.string() })
+      .refine(({ password, confirm }) => password === confirm, {
+        path: ["confirm"],
+        message: "The passwords don't match",
+      }),
+  ),
   defaultValues: { password: "", confirm: "" },
   onSubmit: ({ password }) => console.log(password.length),
 });
 ```
 
 ```ts title="passwords.ts" framework=solid
-import { define, pipe, withFields, withValidation } from "@lunarhue/forms-solid";
-import { withZod } from "@lunarhue/forms-core/zod";
+import { define, merge, pipe, withFields, withSchema, withValidation } from "@lunarhue/forms-solid";
+import { zodReader } from "@lunarhue/forms-core/zod";
 import { z } from "zod";
 
-const defineForm = pipe(define, withFields, withValidation, withZod());
+const defineForm = pipe(define, withFields, withValidation, withSchema(zodReader));
 
 export const passwords = defineForm({
-  schema: z
-    .object({ password: z.string().min(12, "Use at least 12 characters"), confirm: z.string() })
-    .refine(({ password, confirm }) => password === confirm, {
-      path: ["confirm"],
-      message: "The passwords don't match",
-    }),
+  fields: merge(
+    z
+      .object({ password: z.string().min(12, "Use at least 12 characters"), confirm: z.string() })
+      .refine(({ password, confirm }) => password === confirm, {
+        path: ["confirm"],
+        message: "The passwords don't match",
+      }),
+  ),
   defaultValues: { password: "", confirm: "" },
   onSubmit: ({ password }) => console.log(password.length),
 });
@@ -266,7 +374,7 @@ An error without a path belongs to the whole form. Read it with `form.field("").
 
 ## Validate one field
 
-You don't need `withZod` for this. Put any Standard Schema right after the field's starting value:
+You don't need `withSchema` for this, only a validation step. Put any Standard Schema right after the field's starting value:
 
 ```ts title="subscribe.ts" framework=react
 import { define, field, pipe, withFields, withValidation } from "@lunarhue/forms-react";
@@ -293,3 +401,5 @@ export const subscribe = defineForm({
 ```
 
 You can add `validate` steps after the schema.
+
+`field(schema)` is a type error, because the first argument is the starting value. To leave that value to `defaultValues`, declare the field with `schemaField(schema)`.

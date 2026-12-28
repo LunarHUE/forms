@@ -47,6 +47,8 @@ export const profile = defineForm({
 
 Checks run in order and stop at the first one that fails. A field takes up to four steps after its starting value. Annotate the check's parameter, because TypeScript can't infer it from the field.
 
+A field with a check or a [schema](./schema-validation) needs `withValidation` or `withTimedValidation` in the `pipe`. Without one nothing would run the check, so TypeScript reports the field. The same goes for `validateWith`, `validateAsync`, `validateWhen` and `submitWhen`. Plain defaults and [masks](../composition/masks) work with `withFields` alone.
+
 `onSubmit` runs only when every check passes. Show the errors with `field.errors`, as in [Your first form](./first-form#render-it).
 
 ## Choose when checks run

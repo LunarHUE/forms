@@ -60,5 +60,7 @@ For example, paste this alongside the component you want to change.
 
 Check the diff against the [validation guide](../basics/async-validation).
 Run the app's type check and test the behavior with two edits in quick succession.
+The type check reports unknown field names and fields with checks in a form without validation.
+It misses a wrong name in a computed row error unless the code checks that name with `satisfies`.
 If the assistant suggests an unfamiliar import, verify it in the installed package's
 exports and type declarations before changing dependencies.

@@ -1,0 +1,12 @@
+---
+/** The search page's viewer. Native GET and React are separate comparisons inside it. */
+import { browserSizes, hasPreview, serverSizes } from "./files";
+import { SearchViewer } from "./SearchViewer";
+---
+
+<SearchViewer
+  client:visible={{ rootMargin: "600px" }}
+  previews={{ get: hasPreview("search", "readers"), react: hasPreview("search", "lunarhue") }}
+  serverSizes={serverSizes("search")}
+  browserSizes={browserSizes("search")}
+/>

@@ -188,6 +188,21 @@ export const register = defineForm({
 
 The error shows in `field.errors` with the others and clears when the user edits that field. If the user already changed the field while the request ran, `reject` leaves it alone. The errors it couldn't place are in the `unapplied` list it returns.
 
+Write `return reject(...)`. `reject` doesn't stop the handler, and returning its report keeps it out of the type of `submission.result`.
+
+TypeScript refuses a name the form doesn't have, inline or in a variable. If your server chooses the names, type its answer as a record and handle what didn't fit:
+
+```ts
+if (response.status === 422) {
+  const errors: Record<string, FormError> = await response.json();
+  const report = reject(errors);
+  for (const { name, reason } of report.unapplied) console.warn(name, reason);
+  return report;
+}
+```
+
+An error can hold more than its `message`, such as a `code`, and the report keeps that type. For names like `"address.city"` or `"members.0.email"`, add [`withRowErrors`](../reference/submission#withrowerrors).
+
 If the form also has `withValidation`, `withTimedValidation` or a schema step, put `withReject` after it.
 
 ## Use several submit buttons
@@ -278,7 +293,7 @@ If `onSubmit` needs both `intent` and `reject`, replace `withIntent<SaveIntent>(
 
 ## Cancel a request
 
-The form aborts `signal` when you call `form.reset()` or the component unmounts. Pass it to `fetch`. If `onSubmit` has several steps, call `signal.throwIfAborted()` between them.
+The form aborts `signal` when you call `form.reset()` or the component unmounts. Pass it to `fetch`. If `onSubmit` has several steps, call `signal.throwIfAborted()` between them. After a cancel, `reject` changes nothing and returns an empty report.
 
 Aborting a request doesn't undo work your server has already done.
 

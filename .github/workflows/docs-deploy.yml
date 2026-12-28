@@ -12,12 +12,14 @@ on:
     branches: [main]
     paths:
       - "apps/docs/**"
+      - "comparisons/**"
       - "packages/**"
       - "bun.lock"
       - ".github/workflows/docs-deploy.yml"
   pull_request:
     paths:
       - "apps/docs/**"
+      - "comparisons/**"
       - "packages/**"
       - "bun.lock"
       - ".github/workflows/docs-deploy.yml"

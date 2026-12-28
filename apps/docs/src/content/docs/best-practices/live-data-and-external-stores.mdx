@@ -78,7 +78,7 @@ form.rebase(incoming, (place) => {
 
 Each entry has a `path`, your `value` and the `incoming` one, which is what you need to show both. This comparison fits text, numbers and booleans. For arrays and objects, compare the contents.
 
-With [rows](../composition/rows), give `each` a `keyOf`. Then `rebase` merges row by row, and a row that only one side added or removed is a place of its own. When a merge would be a guess, such as after a reorder, it asks about the whole list.
+With [rows](../composition/rows), use `withRebase(rebaseRows)` and give `each` a `keyOf`. Then `rebase` merges row by row, and a row that only one side added or removed is a place of its own. When a merge would be a guess, such as after a reorder, it asks about the whole list.
 
 `withHistory` forgets its undo steps when the baseline changes.
 
@@ -135,7 +135,7 @@ export const syncedProfile = withFeatures(
 
 The form starts with the store's value. Pass `initial: "form"` to start from the form's defaults instead.
 
-A change in the store replaces the form's values, edits included. If the store also gets server updates, use `withStoreRebase` with the same options. It keeps dirty fields and takes the rest.
+A change in the store replaces the form's values, edits included. If the store also gets server updates, use `withStoreRebase` with the same options. It keeps dirty fields and takes the rest. If the form has rows, pass `{ rows: rebaseRows }` as the second argument.
 
 <Only framework="solid">
 

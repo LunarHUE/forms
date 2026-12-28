@@ -36,6 +36,7 @@ Declares one field. The value can be of any type. An object you pass here is edi
 - Give the type when the default is narrower than the field, as in `field<Role>("viewer")`.
 - Pass another field to extend it. The original stays as it was.
 - Leave out the default and the form asks for it in `defaultValues`.
+- Put a schema after the default, as in `field("", schema)`. `field(schema)` is a type error. For a schema without a default, use [`schemaField(schema)`](./schemas#a-schema-on-one-field).
 
 It takes up to four steps, or three after a schema. For more, wrap the result in another `field`.
 
@@ -52,7 +53,7 @@ const workEmail = field(
 const role = field<Role>("viewer");
 ```
 
-A step is any function that takes a field and returns a copy. The built-in steps are `mask`, `defaultFactory` and the ones on the [Validation](./validation) page.
+A step is any function that takes a field and returns a copy. The built-in steps are `mask`, `defaultFactory` and the ones on the [Validation](./validation) page. Defaults and masks work in any form. A schema or a validation step needs `withValidation` or `withTimedValidation` in the `pipe`, and TypeScript reports the field when it is missing.
 
 ## `fieldset`
 
@@ -77,7 +78,7 @@ const order = defineForm({
 });
 ```
 
-On the mounted form, a group's handle has a `field` of its own, as in `form.field("billing").field("city")`. See [Fieldsets](../composition/fieldsets).
+On the mounted form, a group's handle has a `field` of its own, as in `form.field("billing").field("city")`. To write a component for the group, type its prop as [`FieldsetView<typeof address>`](./types#for-component-props). See [Fieldsets](../composition/fieldsets).
 
 ## `each`
 
@@ -119,7 +120,7 @@ if (first) {
 
 An index outside the list is clamped to it. Writing to a row that is gone does nothing. A write that gives two rows the same key throws and changes nothing.
 
-A `Row` has an `id` for rendering. Compare rows with `===`. A row field's handle has the members of any [field handle](./form#field-handles), except that its `setValue` takes a whole value and no updater or options.
+A `Row` has an `id` for rendering. Compare rows with `===`. A row field's handle has the members of any [field handle](./form#field-handles), except that its `setValue` takes a whole value and no updater or options. [`FieldHandle<T>`](./types#for-component-props) fits it and the handles outside rows.
 
 <Only framework="react">
 

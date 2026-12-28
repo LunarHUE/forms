@@ -5,7 +5,7 @@ section: best-practices
 order: 3
 ---
 
-You pay for the steps you use. A form without `withRows` or `withHistory` doesn't ship their code. The usual way to lose that is one shared module that sets up everything for every form.
+A form without `withRows` or `withHistory` doesn't ship their code. The usual way to lose that is one shared module that sets up everything for every form.
 
 ## Compose for the form you have
 
@@ -29,6 +29,8 @@ When two steps would do, pick the smaller one:
 | Server errors, no submit arguments | `withReject` | `withSubmission` |
 | Submit arguments, no server errors | `withIntent` | `withSubmission` |
 
+Leave out the validation step only for forms without checks or schemas. TypeScript refuses a field that has one until the step is there.
+
 A page that only reads a submitted `FormData` or a query string may not need form state at all. See [Native forms](../basics/native).
 
 ## Add features to one definition
@@ -42,6 +44,8 @@ export const documentEditor = withFeatures(documentForm, withHistory(), withPers
 ```
 
 The sign-in form uses the same `defineForm` and ships neither.
+
+`withRebase()` has no code for rows. A form with `withRows` adds it with `withRebase(rebaseRows)`.
 
 ## Keep the shared UI small
 

@@ -45,6 +45,15 @@ Renders one field. Give it the `name` of a top-level field, or the handle of one
 
 </Only>
 
+To name these in your own components and functions, use one of these types. `T` is a value, as in `FieldView<string>`, or a declaration, as in `FieldView<typeof email>`. `FieldView` also takes the type of a handle.
+
+| Type | What it is |
+| --- | --- |
+| `FieldView<T>` | What the child of `form.Field` gets. |
+| `FieldsetView<typeof group>` | The same for a [fieldset](../composition/fieldsets). `value` is the whole group, and `field(key)` returns the handle of a field in it. |
+| `FieldHandle<T>` | The handle of a field in a form, a group or a row. |
+| `FieldsetHandle<typeof group>` | The handle of a group in any of those. What `form.field` returns for a group with more fields fits too, since its `setValue` merges and keeps them. A larger group in a row, or a prop typed as the `FieldsetHandle` or `FieldsetView` of one, doesn't, since its `setValue` takes the whole group. |
+
 ## Props for native controls
 
 ```ts
@@ -153,7 +162,7 @@ See [Subscriptions](../composition/subscriptions).
 useFormContext(definition?)
 ```
 
-`useFormContext(definition)` returns the form of the closest `FormProvider`, with that definition's types. It throws without a provider, or when the closest form came from another definition. Without an argument it returns whatever form is there, with untyped fields.
+`useFormContext(definition)` returns the form of the closest `FormProvider`, with that definition's types. It throws without a provider, or when the closest form came from another definition. Without an argument it returns whatever form is there, as `AnyMountedForm`. You can read its fields as `unknown`, but you can't write them, call `submit` or pass values to `reset`.
 
 To pass a form as a prop, type it as `FormOf<typeof definition>`.
 
@@ -226,6 +235,10 @@ Mount `contact`, and the form has `<form.TextField name="name" label="Name" />` 
 
 `createFormUI(ui)` returns what you give it and keeps its exact types. `extendFormUI(base, extra)` merges two of them, and the second wins when a name is in both. A component can't have the name of a form member, such as `reset`.
 
+TypeScript checks the components against the finished form. If one in `components` needs a feature that the definition lacks, such as `form.history`, mounting it is an error that names the component. The feature can come [after `withUI`](../composition/field-components#ask-for-a-feature). One in `fields` takes only the names and handles whose value and errors fit its view.
+
+Give a generic component its type when you register it, as in `fields: { Select: Select<Option> }`. See [Field components](../composition/field-components#take-any-value-or-a-list-of-options).
+
 ## Ids
 
 | Function | What it returns |
@@ -235,3 +248,15 @@ Mount `contact`, and the form has `<form.TextField name="name" label="Name" />` 
 | `fieldId(formId, path)` | An id made from a form's id and a field's path. |
 
 `form.Field` makes its own ids, which are unique for each rendered field. You need `optionId` for radios, and `fieldId` only when you build ids without it.
+
+<Only framework="react">
+
+The ids come from `useId`, so the server's match after hydration. If a page has several React roots, give each its own `identifierPrefix`, and pass the same one to the server render and to `hydrateRoot`.
+
+</Only>
+
+<Only framework="solid">
+
+The ids come from `createUniqueId`, so the server's match after hydration. If a page hydrates several Solid roots, give each its own `renderId`, and pass the same one to the server render and to `hydrate`.
+
+</Only>

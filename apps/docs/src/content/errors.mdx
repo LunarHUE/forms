@@ -31,9 +31,28 @@ when you move a row.
 ### Conflicting schema output
 
 A whole-form schema owns the output of its fields. Remove the second schema or
-`submitWhen` from a field it owns. Use `extraFields` for independent keys.
-To combine the results, the schema must return a plain object with no keys
-that collide with those extras.
+`submitWhen` from a field it owns. Give a field that you add in `merge` a name that
+the schema doesn't have. To combine the results, the schema must return a plain
+object with no key of that name.
+
+### Schema keys that can't be listed
+
+The reader couldn't list the keys of the schema in `merge`, so the form can't tell
+the schema's fields from the ones you added. It throws before the schema can drop a
+value. Pass `keysOf` to `withSchema` and return the names the schema takes.
+Without fields in `merge`, the form doesn't need them.
+
+A `withSchema` without a reader or `keysOf` can't make this check. TypeScript then
+refuses added fields, but plain JavaScript gets no error, and a schema that strips
+unknown keys drops their values. Pass `zodReader`, `valibotReader` or `keysOf`.
+
+### Old `schema` and `extraFields` options
+
+`Use fields: merge(schema, fields), not "schema".` means that a config after
+`withSchema` still has an option that `merge` replaced. Move the schema and any
+`extraFields` into `fields: merge(schema, { ... })`. The form throws when it is made,
+since nothing would run the old option's checks. See the migration guide for
+[React](/react/migration#whole-form-schemas) or [Solid](/solid/migration#whole-form-schemas).
 
 <a id="core:features"></a>
 

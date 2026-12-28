@@ -1,0 +1,46 @@
+---
+/*
+ * The Daybook app, running and as source, for three form libraries:
+ *
+ *   import DaybookViewer from "@/components/daybook-viewer/DaybookViewer.astro";
+ *
+ *   <DaybookViewer />
+ *
+ * `screen` and `compare` choose what it opens with. Use it once per page.
+ *
+ * The previews are built separately into public/comparisons/business-app. The
+ * first one's iframe is in the page's HTML and loads without the island.
+ *
+ * The source is not in the page. Each file is highlighted at build time into
+ * its own JSON file, and the island fetches the few it shows.
+ */
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { DaybookViewer } from "./DaybookViewer";
+import { LIBRARIES, type LibraryId, type ScreenId } from "./screens";
+import { IMPLEMENTATIONS, indexSources } from "./sources";
+
+interface Props {
+  /** The screen it opens on. Default `login`. */
+  screen?: ScreenId;
+  /** The two libraries it opens with. The first one is in the preview. */
+  compare?: readonly [LibraryId, LibraryId];
+}
+
+const { screen = "login", compare = ["lunarhue", "tanstack"] } = Astro.props;
+
+const index = indexSources(IMPLEMENTATIONS);
+const built = resolve(process.cwd(), "public/comparisons/business-app");
+const previews = LIBRARIES.map(({ id }) => id).filter((id) => existsSync(resolve(built, id, "index.html")));
+---
+
+<div data-pagefind-ignore class="not-prose my-6">
+  <DaybookViewer
+    client:visible={{ rootMargin: "600px" }}
+    index={index}
+    previews={previews}
+    screen={screen}
+    compare={compare}
+  />
+</div>

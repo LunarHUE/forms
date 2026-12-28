@@ -1,0 +1,32 @@
+---
+/**
+ * The package versions behind a comparison's numbers, in one small line at the
+ * end of the page. The only place that shows them. Renders nothing until the
+ * comparison is built.
+ */
+import type { MeasuredVersion } from "@/lib/comparison-versions";
+
+interface Props {
+  versions: readonly MeasuredVersion[];
+}
+
+const { versions } = Astro.props;
+---
+
+{
+  versions.length > 0 && (
+    <footer
+      data-pagefind-ignore
+      class="mt-8 flex flex-wrap gap-x-4 gap-y-1 text-[13px] leading-5 text-muted-foreground"
+    >
+      <span id="measured-versions">Measured with</span>
+      <ul aria-labelledby="measured-versions" class="contents list-none">
+        {versions.map(({ name, version }) => (
+          <li>
+            {name} <span class="text-foreground tabular-nums">{version}</span>
+          </li>
+        ))}
+      </ul>
+    </footer>
+  )
+}
