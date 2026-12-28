@@ -221,7 +221,7 @@
     },
     "packages/core": {
       "name": "@lunarhue/forms-core",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "devDependencies": {
         "valibot": "catalog:",
         "zod": "catalog:",
@@ -237,7 +237,7 @@
     },
     "packages/react": {
       "name": "@lunarhue/forms-react",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
         "@lunarhue/forms-core": "workspace:^",
       },
@@ -279,7 +279,7 @@
     },
     "packages/solid": {
       "name": "@lunarhue/forms-solid",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
         "@lunarhue/forms-core": "workspace:^",
       },

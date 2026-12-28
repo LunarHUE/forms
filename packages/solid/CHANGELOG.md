@@ -1,5 +1,90 @@
 # @lunarhue/forms-solid
 
+## 0.3.0
+
+### Minor Changes
+
+- [#329](https://github.com/LunarHUE/forms/pull/329) [`e5b9bc3`](https://github.com/LunarHUE/forms/commit/e5b9bc31b99cf7aba06a6aef1b2cd3d89a8cc8da) Thanks [@tristendillon](https://github.com/tristendillon)! - New in 0.3 definitions:
+  
+  - **Validation.** `validate`, `validateWith`, `validateAsync`, `debounce` and `validateRows` put checks on a field, and `validateWhen` and `submitWhen` make them conditional. `withTimedValidation` also checks nested fields and rows on their own blur. A new row shows no errors until the user blurs one of its fields or submits. With `on: "input"`, an edit shows them too.
+  - **Schemas.** Any Standard Schema works on a field, as in `field("", schema)` or `schemaField(schema)`. After `withSchema()`, `fields` also takes schemas directly, and `merge(schema, { ... })` validates the whole form with one schema, refinements and transforms included. The second argument changes the schema's fields or adds new ones. `onSubmit` gets the schema's output.
+  - **Rows.** `form.rows(name)` adds, removes and moves rows by identity, at any depth. Values, errors, `dirty`, `touched`, focus and selection follow a row when it moves. `keyOf` matches rows to server data by your own id.
+  - **Submission.** `submit()` resolves to a result that includes the attempt's `intent`. `withIntent` types submit arguments, `withReject` adds `reject(errors)` for server errors, and `withSubmission` does both. `withRowErrors` puts server errors on nested fields and rows. `handleSubmit(form)` handles a `<form>`, and `useWebSubmit` or `createWebSubmit` gives each button its own arguments. `withEngine` replaces the submission engine, and `latestWins` cancels the pending submission when a new one starts.
+  - **Features.** `withAutosave` saves after a pause in editing. `withStoreRebase` follows an external store without losing unsaved edits. Rebasing merges edits to separate cells and rows. A form with `withRows` passes `rebaseRows`, as in `withRebase(rebaseRows)`.
+  - **Components.** `FormProvider` and `useFormContext` share a mounted form. `select` and `Subscribe` follow part of a form. `FieldView`, `FieldHandle`, `FormView` and `FormOf` type your own components, and `withUI` checks yours against the finished form.
+  
+  Steps you don't import stay out of your bundle. Each package also ships a guide for coding assistants under `skills/`, and development errors point to it.
+
+- [#329](https://github.com/LunarHUE/forms/pull/329) [`e5b9bc3`](https://github.com/LunarHUE/forms/commit/e5b9bc31b99cf7aba06a6aef1b2cd3d89a8cc8da) Thanks [@tristendillon](https://github.com/tristendillon)! - **Breaking:** 0.3 replaces `createForms`, field types and the plugin host with definitions that you build from small steps. Every 0.2 form needs changes.
+  
+  Import `define`, `pipe` and the steps a form needs from your adapter, make the definition outside the component, and mount it with `useForm` in React or `createForm` in Solid.
+  
+  ```tsx
+  import { define, field, handleSubmit, pipe, textProps, useForm, validate, withFields, withValidation } from "@lunarhue/forms-react";
+  
+  const defineForm = pipe(define, withFields, withValidation);
+  
+  const required = validate((value: string) => (value ? undefined : { message: "Required" }));
+  
+  const signUp = defineForm({
+    fields: { name: field("", required) },
+    onSubmit: (values) => console.log(values.name),
+  });
+  
+  export function SignUp() {
+    const form = useForm(signUp);
+    return (
+      <form onSubmit={handleSubmit(form)}>
+        <form.Field name="name">{(name) => <input {...textProps(name)} aria-label="Name" />}</form.Field>
+        <button type="submit">Sign up</button>
+      </form>
+    );
+  }
+  ```
+  
+  The [migration guide](https://github.com/LunarHUE/forms/blob/main/apps/docs/src/content/docs/migration.mdx) goes through each step. In short:
+  
+  | 0.2 | 0.3 |
+  | --- | --- |
+  | `createForms` | `pipe(define, withFields, ...)` |
+  | `defineField` and field components on a form | `createFormUI` and `withUI` |
+  | `forms.fieldset` | `fieldset({ ... })` in `fields` |
+  | `arrays()` and `Items` | `each` and `withRows`, read with `useRows` or `createRows` |
+  | `useField`, `createField` | `useFieldState`, `createFieldState`, or `form.Field` |
+  | `useFormState`, `form.State` | `useSubmitStatus` in React, `form.status()` in Solid, or `Subscribe` |
+  | `inputProps`, `textareaProps` | `textProps` |
+  | Validation on blur by default | `withTimedValidation(fieldTiming())`. `withValidation` checks only on submit. |
+  | `debounced(check, ms)` | `debounce(ms, validateAsync(check))` |
+  | `history()`, `persist()`, `rebase()`, `baselineOnSubmit()` | `withHistory`, `withPersist`, `withRebase`, `withBaselineOnSubmit`, added with `withFeatures` |
+  | `dirty()` | Built in. Fields have `dirty` without a plugin. |
+  | `rules()` and `ruled` | `validateWhen` and `submitWhen`. Hide the field in your component. |
+  | `bind()` | `withStore`, `withStoreRebase`, or `bindField` for one field |
+  | `definePlugin` | `withFeature` for an API on the form, `configOption` for an option in the config |
+  | `masked`, `cleaned`, `displayed` | `field("", mask(format))` |
+  
+  `pipe` was a validator helper in 0.2 and now composes definition steps.
+  
+  `zodReader` and `valibotReader` read only the defaults a schema declares. The 0.2 plugins also started strings at `""`, booleans at `false` and arrays at `[]`. TypeScript now asks for those.
+  
+  TypeScript doesn't report these changes:
+  
+  - A masked field stores the formatted text the user sees. In 0.2 it could store the bare digits.
+  - A submit that the server's errors refuse ends as `rejected`, not `invalid`.
+  - A refused submit no longer moves focus to the first invalid field.
+  - `onSubmit` gets the objects the form holds, so don't change them in place.
+  - `textProps` doesn't set `name` on the input.
+  
+  These have no built-in replacement: `focusOnInvalid`, `useInvalidFields` and `createInvalidFields`, `errorsByKind`, `mapError`, the `disabled` flag on fields, and the props helpers for selects, radios, checkbox groups, numbers and ranges. Use `field.value` and `field.setValue` for those controls.
+  
+  The `/mini`, `/plugins` and `/text` entry points are gone. React 16.8 and 17 still use the `@lunarhue/react-legacy` condition, and Solid 1.8 and 1.9 still import from `@lunarhue/forms-solid/v1`.
+  
+  `@lunarhue/forms-schema`, `@lunarhue/forms-bind` and `@lunarhue/forms-devtools` have no 0.3 release. They need core 0.2, so remove them when you upgrade. `withSchema` and `withStore` replace the first two. Devtools has no replacement.
+
+### Patch Changes
+
+- Updated dependencies [[`e5b9bc3`](https://github.com/LunarHUE/forms/commit/e5b9bc31b99cf7aba06a6aef1b2cd3d89a8cc8da), [`e5b9bc3`](https://github.com/LunarHUE/forms/commit/e5b9bc31b99cf7aba06a6aef1b2cd3d89a8cc8da), [`e5b9bc3`](https://github.com/LunarHUE/forms/commit/e5b9bc31b99cf7aba06a6aef1b2cd3d89a8cc8da)]:
+  - @lunarhue/forms-core@0.3.0
+
 ## 0.2.0
 
 ### Minor Changes
