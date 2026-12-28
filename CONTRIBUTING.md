@@ -21,14 +21,17 @@ Packages read each other from source, so you never build before you test.
 
 ## The checks
 
-Run these checks from the repo root before you
-push.
+The `checks` job in CI runs these in this order. Run them from the repo root
+before you push.
 
 ```sh
 bun run typecheck
 bun run lint
 bun run test
 bun run build
+bun run examples:size --check
+bun run size
+bun scripts/check-feature-retention.mjs
 bun run check:package
 bun run check:consumer-types
 bun test ./packages/core/test/boundaries.test.mjs
@@ -48,13 +51,22 @@ bun run e2e:changed   # the majors your change can reach
 bun run e2e           # every major
 ```
 
-CI runs `e2e:changed` on a pull request and the full suite on `main`, one job
-per browser. Chromium runs every major, and only `e2e (chromium)` must pass
-to merge. Firefox and WebKit run the newest major of each framework (React
-19, Solid 2). A red Firefox or WebKit job still deserves a look before you
-ask for review. Once a week every major runs in all three.
-A pull request into `next/0.3.0` runs only Chromium, and the pull request from
-`next/0.3.0` into `main` runs every major in all three.
+CI has one browser job for Chromium, one for Firefox and one for WebKit.
+
+| Run | What it tests |
+| --- | --- |
+| Pull request into `main` | `e2e:changed`. Firefox and WebKit run only the newest major of each framework (React 19, Solid 2). |
+| Pull request into `next/0.3.0` | `e2e:changed` in Chromium only |
+| Pull request from `next/0.3.0` into `main` | Every major in all three browsers |
+| Push to `main` | Every major in Chromium, and the newest in Firefox and WebKit |
+| Once a week, or a manual run | Every major in all three browsers |
+
+A merge into `main` needs three green checks: `checks`, `e2e (chromium)` and
+`changeset`. A red Firefox or WebKit job still deserves a look before you ask
+for review. If a pull request changes only `.md` files, changesets, issue
+templates or licenses, `checks` and the browser jobs pass without running
+anything. The docs site's `.mdx` pages don't count as docs here.
+
 [e2e/README.md](e2e/README.md) explains how the suite is laid out and how it
 picks.
 
@@ -69,8 +81,8 @@ picks.
    "Keep the caret when a mask reformats", not "fixes" or "Updated mask.ts".
 4. **Add a changeset** if your change reaches a published package. See below.
 
-A pull request merges when the checks and the Chromium browser suite pass and a
-maintainer has read it.
+A pull request merges when the required checks pass and a maintainer has read
+it.
 
 ## Changesets
 
@@ -100,10 +112,10 @@ Maintainers do these, by hand for now.
 
 1. Each merge to `main` updates a "Version Packages" pull request. It collects
    the pending changesets, bumps the versions and writes the changelogs. Merge
-   it when you want a release. It runs the six checks and skips the browser
-   suite, which already ran on the same source on `main`.
-2. Wait for CI on `main`, which runs the browser suite in every browser. Then,
-   on an up-to-date `main`, log in to npm and publish:
+   it when you want a release. It runs `checks` and skips the browser suite,
+   which already ran on the same source on `main`.
+2. Wait for CI on `main`. Then, on an up-to-date `main`, log in to npm and
+   publish:
 
    ```sh
    npm login
@@ -111,20 +123,34 @@ Maintainers do these, by hand for now.
    git push --follow-tags
    ```
 
-`bun run release` builds, packs each package with Bun and publishes the
-tarballs in dependency order. It skips versions already on npm, so it is safe
-to run again after a failure. Never run `npm publish` inside a package
+`bun run release` deletes `.release`, builds, packs each package with Bun and
+publishes the tarballs in dependency order. It skips versions already on npm,
+so it is safe to run again after a failure. Never run `npm publish` inside a package
 folder. That ships `workspace:` versions nobody can install.
 
-Docs deployments are paused during the rewrite. Once the docs app is back in
-the workspace and builds against 0.3, set the repository variable
-`FORMS_DOCS_READY` to `true` to enable previews and release deployments.
+## Docs site
+
+The site is in [`apps/docs`](apps/docs), and its [README](apps/docs/README.md)
+says how to edit and check it. `bun run test` includes its unit tests. No
+workflow runs its `typecheck` or `test:e2e` scripts, so run those yourself.
+
+| Site | What deploys it |
+| --- | --- |
+| Pull request preview | A push to a branch of this repo that touches the docs, comparisons, packages or `bun.lock`. Forks get none. |
+| [next.forms.lunarhue.dev](https://next.forms.lunarhue.dev) | A push to `main` that touches the same files |
+| [forms.lunarhue.dev](https://forms.lunarhue.dev) | A pushed `@lunarhue/forms-core@*` release tag, or a manual run of "Docs production" |
+
+All three deploy only while the repository variable `FORMS_DOCS_READY` is
+`true` and the Cloudflare secrets are set. Otherwise the workflow skips the
+deploy and still passes, so check the variable before you push a release tag. If
+you set it afterwards, run "Docs production" by hand. It deploys the latest
+release tag unless you give it a `ref`.
 
 ## Size
 
-During the 0.3 cutover, pull requests targeting `next/0.3.0` and the draft
-integration PR skip package previews and size reports. The docs app is
-outside the workspace until its examples use the standalone API.
+Every pull request except "Version Packages" gets installable preview packages.
+Every one that changes code also gets a size report, as a comment or, from a
+fork, only in the job summary.
 
 CI enforces size limits and tree shaking. After building, run `bun run size`
 and `bun scripts/check-feature-retention.mjs` to check
@@ -141,8 +167,14 @@ oxlint enforces most of it. The rest:
 - No higher-order components. Share adapter code as plain functions and plain
   components.
 - Comments say why, not what.
-- A message the user can hit goes through `problem()` and gets an entry in
-  [apps/docs/src/content/errors.mdx](apps/docs/src/content/errors.mdx).
+- An error the user can hit goes through a helper that adds the path of the
+  packaged guide in development. Core and Solid throw `misuse(message)`. React
+  uses `problem(code)` and `warn(code)`.
+- When you add or change such an error, update
+  [apps/docs/src/content/errors.mdx](apps/docs/src/content/errors.mdx) and the
+  package's guide under `skills/`. Each React code needs one
+  `<a id="react:<code>"></a>` anchor there, and a test checks that. Don't rename
+  a code, since installed versions link to it.
 
 ## Tests
 
