@@ -1,0 +1,64 @@
+name: GitHub Release
+
+on:
+  push:
+    tags:
+      - "@lunarhue/forms-core@*"
+      - "!@lunarhue/forms-core@*-*"
+
+permissions: {}
+
+concurrency:
+  group: github-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'LunarHUE/forms'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Publish one release for the three packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME##*@}
+          if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected a stable package version" >&2
+            exit 1
+          fi
+
+          # The commits endpoint resolves annotated tags to their commit.
+          commit_for() {
+            gh api "repos/$GH_REPO/commits/$1" --jq .sha
+          }
+          for package in core react solid; do
+            tag="@lunarhue/forms-$package@$version"
+            sha=$(commit_for "$tag")
+            if [[ $sha != "$GITHUB_SHA" ]]; then
+              echo "$tag points to $sha instead of $GITHUB_SHA" >&2
+              exit 1
+            fi
+          done
+
+          release="v$version"
+          existing=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$release" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$release" <<< "$existing"; then
+            if [[ $(commit_for "$release") != "$GITHUB_SHA" ]]; then
+              echo "$release already points to another commit" >&2
+              exit 1
+            fi
+            if gh release view "$release" >/dev/null; then
+              echo "$release already exists"
+              exit 0
+            fi
+          fi
+
+          packages="$GITHUB_SERVER_URL/$GH_REPO/blob/$release/packages"
+          gh release create "$release" --target "$GITHUB_SHA" --title "$release" \
+            --generate-notes --notes "Package changelogs · [Core]($packages/core/CHANGELOG.md) · [React]($packages/react/CHANGELOG.md) · [Solid]($packages/solid/CHANGELOG.md)"

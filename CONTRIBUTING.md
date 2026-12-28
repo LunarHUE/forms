@@ -128,6 +128,13 @@ publishes the tarballs in dependency order. It skips versions already on npm,
 so it is safe to run again after a failure. Never run `npm publish` inside a package
 folder. That ships `workspace:` versions nobody can install.
 
+Push the three package tags together. The stable core tag triggers the
+[GitHub Release workflow](.github/workflows/github-release.yml). It checks that
+the core, React and Solid tags point to the same commit, then creates one
+`vX.Y.Z` release with generated notes and links to the package changelogs.
+Prereleases are excluded. If a package tag was missing, push it and rerun
+the failed workflow. Rerunning leaves an existing release intact.
+
 ## Docs site
 
 The site is in [`apps/docs`](apps/docs), and its [README](apps/docs/README.md)
