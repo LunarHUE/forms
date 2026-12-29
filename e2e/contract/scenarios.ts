@@ -9,7 +9,7 @@ export const scenarios = [
   rowsScenario,
   scenario("submission", "Submit a post", { values: { Title: "" } }),
   maskedScenario,
-  scenario("nested", "Shipping address", { values: { City: "", Street: "" } }),
+  scenario("nested", "Shipping address", { values: { City: "", Street: "", "Recipient 1": "", "Recipient 2": "Ada", "Recipient 3": "Lin" } }),
 ] as const;
 
 export type ScenarioId = (typeof scenarios)[number]["id"];

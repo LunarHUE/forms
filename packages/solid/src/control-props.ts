@@ -1,6 +1,7 @@
 import { applyMask } from "@lunarhue/forms-core/adapter";
 import { errorId, type FormError, type MaskMembers } from "@lunarhue/forms-core";
 import type { FieldIds, ViewableHandle } from "./field.js";
+import { onControlBlur } from "./keep-focus.js";
 import { createTextRef } from "./text-ref.js";
 
 /** What both kinds of control read and write of a field's view. A field of a row or in a fieldset has no `handleBlur`. */
@@ -81,10 +82,11 @@ const controlId = (view: FieldIds, options?: ControlPropsOptions) => options?.id
 const describedBy = (view: FieldIds & { readonly errors: readonly unknown[] }, options?: ControlPropsOptions) =>
   [options?.describedBy, view.errors.length > 0 && errorId(controlId(view, options))].filter(Boolean).join(" ") || undefined;
 
-const blur = (view: Pick<TextFieldView<unknown>, "handleBlur" | "setTouched">) => () => {
+const blur = (view: Pick<TextFieldView<unknown>, "handleBlur" | "setTouched">, format?: () => void) => onControlBlur(() => {
+  format?.();
   if (view.handleBlur) view.handleBlur();
   else view.setTouched();
-};
+});
 
 /**
  * Returns the props that bind an `<input>` or `<textarea>` to the field that
@@ -106,7 +108,6 @@ const blur = (view: Pick<TextFieldView<unknown>, "handleBlur" | "setTouched">) =
  */
 export function textProps(view: TextFieldView<unknown>, options?: ControlPropsOptions): TextFieldProps {
   const { handleInput, formatBlur } = view.handle;
-  const leave = blur(view);
   return {
     ref: createTextRef(view.handle),
     get id() { return controlId(view, options); },
@@ -119,10 +120,7 @@ export function textProps(view: TextFieldView<unknown>, options?: ControlPropsOp
     },
     // Not every browser sends an input event after this one.
     ...(handleInput && { onCompositionEnd: (event) => applyMask(event.currentTarget, handleInput) }),
-    onBlur: () => {
-      formatBlur?.();
-      leave();
-    },
+    onBlur: blur(view, formatBlur),
   };
 }
 

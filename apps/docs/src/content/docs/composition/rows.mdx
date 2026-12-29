@@ -44,6 +44,8 @@ export const team = defineForm({
 
 `form.rows("members")` has the commands, and `createRows` returns an accessor of the current rows for `<For>`. It updates when a row is added, removed or moved, not when someone types in one.
 
+When a row moves and its control keeps focus, `textProps` and `checkboxProps` wait until you leave the control to mark it touched and run blur validation.
+
 </Only>
 
 ```tsx title="team-form.tsx" framework=react

@@ -1,7 +1,9 @@
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { expect, it, vi } from "vitest";
 import {
+  checkboxProps,
   createForm,
+  createRows,
   define,
   each,
   errorId,
@@ -102,6 +104,44 @@ it("binds the field of a row and marks only it touched", async () => {
   blur(second);
   await settle();
   expect(made.mock.lastCall?.[0].map((email) => email.get())).toMatchObject([{ value: "a", touched: false }, { value: "c", touched: true }]);
+});
+
+it.each([false, true])("touches a moved checkbox only if it loses focus (disabled on move: %s)", async (disabled) => {
+  const team = pipe(define, withFields, withRows)({
+    fields: { members: each({ id: field(0), active: field(false) }, { keyOf: ({ id }) => id }) },
+    defaultValues: { members: [{ id: 1, active: false }, { id: 2, active: true }, { id: 3, active: false }] },
+  });
+  const { host } = mount(() => {
+    const form = createForm(team);
+    const members = form.rows("members");
+    const rows = createRows(members);
+    return (
+      <div>
+        <For each={rows()}>{(row) => (
+          <form.Field field={members.field(row, "active")}>
+            {(active) => <input {...checkboxProps(active)} data-touched={String(active.touched)} onKeyDown={() => members.move(row, 2)} />}
+          </form.Field>
+        )}</For>
+      </div>
+    );
+  });
+  const list = getAs(host, "div", HTMLDivElement);
+  const first = get(list, "input");
+  // jsdom drops focus on a move without firing the blur that Chromium fires.
+  const insert = list.insertBefore.bind(list);
+  vi.spyOn(list, "insertBefore").mockImplementation((node, before) => {
+    if (node === first) {
+      blur(first);
+      first.disabled = disabled;
+    }
+    return insert(node, before);
+  });
+  first.focus();
+  first.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true }));
+  await settle();
+  expect(get(list, "input:last-child")).toBe(first);
+  expect(document.activeElement === first).toBe(!disabled);
+  expect(first.dataset.touched).toBe(String(disabled));
 });
 
 it("runs the child once, and wakes only what reads the part that changed", async () => {
