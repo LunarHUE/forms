@@ -91,6 +91,9 @@ label as the field's name, and `aria-describedby` reads the errors after it.
 when what it reads changes. `createTextRef` keeps text typed into an `<input>` or `<textarea>` of the
 server's HTML before Solid hydrated it.
 
+Moving a row with `createRows` keeps the focused control with it. If focus stays there,
+`textProps` and `checkboxProps` leave its touched state and blur validation alone.
+
 ### Submit buttons
 
 `handleSubmit(form)` prevents the native submit and calls `form.submit()`. If
